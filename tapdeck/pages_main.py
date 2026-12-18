@@ -870,8 +870,20 @@ class MainPages:
     def take_screenshot(self):
         # let the panel/overlay disappear first so it isn't in the picture
         self.close_overlay()
-        self.root.after(700, lambda: self.bg(self.session.screenshot,
-                                             lambda r: self.toast(("Saved " + r[1]) if r[0] else ("Screenshot failed: " + r[1][:80]))))
+        def done(r):
+            if r[0]:
+                self.toast("Saved " + r[1])
+                return
+            import re as _re
+            m = _re.search(r"sudo apt install (\S+)", r[1])
+            acts = []
+            if m and not self.preview:
+                pkg = m.group(1)
+                acts.append((f"Install {pkg}", "primary", lambda: self.as_root(
+                    f"install {pkg}", f"DEBIAN_FRONTEND=noninteractive apt-get install -y {pkg}",
+                    lambda rc, out: self.toast(f"{pkg} installed: try Screenshot again" if rc == 0 else out.strip()[-90:]))))
+            self.sheet("Screenshot failed", r[1], acts, close_label="Close")
+        self.root.after(700, lambda: self.bg(self.session.screenshot, done))
 
     def _forget_pw(self):
         self.root_runner.forget()

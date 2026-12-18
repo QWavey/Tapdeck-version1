@@ -118,7 +118,7 @@ def screenshot():
     if pok:
         return True, path
     if not ok and msg == "no suitable tool found":
-        return False, ("no screenshot tool found and " + pmsg + ". Install one: sudo apt install "
+        return False, ("No screenshot tool found, and " + pmsg + ". Install one: sudo apt install "
                        + ("gnome-screenshot" if "GNOME" in d else "spectacle" if "KDE" in d else "scrot"))
     return False, msg if not ok else "the screenshot tool saved nothing"
 
