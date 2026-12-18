@@ -264,13 +264,15 @@ class TapTests(unittest.TestCase):
             return e
 
         def enter(entry):
-            entry.focus_force()
-            self.pump(0.15)
-            entry.event_generate("<Return>")
+            # run the entry's own <Return> binding (generated key events follow the desktop's focus,
+            # which another test window can hold during the full run)
+            import gc
+            dlg = next(o for o in gc.get_objects() if type(o).__name__ == "TextDialog" and o.entry is entry)
+            dlg.submit()                         # exactly what the entry's <Return> binding calls
 
         e = ask(1)
         enter(e)
-        e.event_generate("<Return>")          # second tap on OK while checking
+        enter(e)                              # second tap on OK while checking
         for _ in range(40):                   # the password check runs in a thread: wait for it
             self.pump(0.1)
             if runs:

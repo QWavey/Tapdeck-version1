@@ -93,22 +93,78 @@ class ViewerPage:
         t.configure(state="disabled")
         t.pack(fill="both", expand=True)
         self.text = t
-        # finger scrolling: drag the text up and down (no scrollbar to hit)
-        drag = {"y": None}
+        t.configure(selectbackground=p["acc"], selectforeground=p["on_acc"], inactiveselectbackground=p["acc"],
+                    exportselection=False)
+        # Drag = scroll. Hold (~0.45 s) then drag = mark text; a Copy button appears while text is marked.
+        st = {"y": None, "y0": None, "sel": False, "job": None, "anchor": None}
+        copy_btn = Button(bar, p, "Copy", icon="doc", kind="primary", font=app.f_small, height=50, width=120,
+                          command=lambda: self._copy())
+        self._copy_btn = copy_btn
+
+        def show_copy():
+            has = bool(t.tag_ranges("sel"))
+            if has and not copy_btn.winfo_ismapped():
+                copy_btn.pack(side="left", padx=(0, 8))
+            elif not has and copy_btn.winfo_ismapped():
+                copy_btn.pack_forget()
+
+        def start_select():
+            st["job"], st["sel"] = None, True
+            t.tag_remove("sel", "1.0", "end")
+            t.tag_add("sel", f"{st['anchor']} wordstart", f"{st['anchor']} wordend")   # the word under the finger
+            st["anchor"] = t.index(f"{st['anchor']} wordstart")
+            app.click_sound("nav") if hasattr(app, "click_sound") else None
+            show_copy()
 
         def down(e):
-            drag["y"] = e.y
+            st["y"] = st["y0"] = e.y
+            st["anchor"] = t.index(f"@{e.x},{e.y}")
+            st["job"] = app.root.after(450, start_select)
+            return "break"
 
         def move(e):
-            if drag["y"] is not None:
-                t.yview_scroll(int((drag["y"] - e.y) / 3), "pixels")
-                drag["y"] = e.y
+            if st["sel"]:
+                here = t.index(f"@{e.x},{e.y}")
+                lo, hi = sorted((st["anchor"], here), key=lambda i: tuple(int(x) for x in i.split(".")))
+                t.tag_remove("sel", "1.0", "end")
+                t.tag_add("sel", lo, f"{hi} +1c")
+                show_copy()
+            elif st["y"] is not None:
+                if abs(e.y - st["y0"]) > 8 and st["job"]:
+                    app.root.after_cancel(st["job"])          # it's a scroll, not a hold
+                    st["job"] = None
+                t.yview_scroll(int((st["y"] - e.y) / 3), "pixels")
+                st["y"] = e.y
+            return "break"
+
+        def up(e):
+            if st["job"]:
+                app.root.after_cancel(st["job"])
+                st["job"] = None
+                if abs(e.y - (st["y0"] or e.y)) <= 8 and not st["sel"]:
+                    t.tag_remove("sel", "1.0", "end")         # a plain tap clears the marking
+                    show_copy()
+            st["y"], st["sel"] = None, False
+            return "break"
         t.bind("<ButtonPress-1>", down)
         t.bind("<B1-Motion>", move)
-        t.bind("<ButtonRelease-1>", lambda e: drag.update(y=None))
+        t.bind("<ButtonRelease-1>", up)
+        t.bind("<Double-Button-1>", lambda e: "break")
+        t.bind("<Triple-Button-1>", lambda e: "break")
         lines = text.count("\n") + 1
         tk.Label(bar, text=f"{lines} lines · {human_bytes(_size(self.path))}", bg=p["bg"], fg=p["mut"],
                  font=app.f_small).pack(side="left")
+
+    def _copy(self):
+        t = getattr(self, "text", None)
+        if t is None or not t.tag_ranges("sel"):
+            return
+        text = t.get("sel.first", "sel.last")
+        self.app.root.clipboard_clear()
+        self.app.root.clipboard_append(text)
+        t.tag_remove("sel", "1.0", "end")
+        self._copy_btn.pack_forget()
+        self.app.toast(f"Copied {len(text)} characters")
 
     # ---------------- image
     def _image(self):

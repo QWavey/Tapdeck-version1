@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.11.2
+- Added copying in the text viewer: hold on the text to mark a word, drag to mark more, then tap Copy.
+
 ## 1.11.1
 - Fixed: a song or video kept playing after you left the file viewer.
 - Improved: the terminal is now also tested with a real shell on Linux, so a problem like the typing bug is caught before a release.
