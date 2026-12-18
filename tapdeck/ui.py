@@ -179,6 +179,7 @@ class Pressable(tk.Canvas):
         self.press_t = 0.0
         self._long_job = None
         self._long_fired = False
+        self.kb_focus = False
         self.bind("<ButtonPress-1>", self._down)
         self.bind("<ButtonRelease-1>", self._up)
         self.bind("<Configure>", lambda e: self.redraw())
@@ -246,6 +247,10 @@ class Pressable(tk.Canvas):
             return  # page was left while something was still running
         self.delete("all")
         self.draw(self.pressed)
+        if self.kb_focus:   # keyboard highlight (arrow keys)
+            pal = getattr(self, "pal", None) or {}
+            w, h = self.winfo_width(), self.winfo_height()
+            round_rect(self, 2, 2, w - 2, h - 2, 14, fill="", outline=pal.get("fg", "#ffffff"), width=3)
 
     def draw(self, pressed):
         pass
@@ -668,6 +673,7 @@ class Expander(tk.Frame):
         self.pal, self.build, self.font, self.small = pal, build, font, small
         self.is_open, self.built, self.angle = False, False, 0.0
         self.head = Pressable(self, command=self.toggle, height=52, width=400, bg=pal["bg"])
+        self.head.pal = pal
         self.head.draw = self._draw_head
         self.head.pack(fill="x")
         self.title, self.sub = title, sub

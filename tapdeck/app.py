@@ -41,6 +41,8 @@ class Tapdeck(MainPages):
         root.bind("<Key>", self._key)
         self.reload_apps()
         self.build()
+        from .keynav import KeyNav
+        self.keynav = KeyNav(self)
         self.go("home", reset=True)
         self._tick_status()
         if not self.s["welcomed"]:
@@ -189,6 +191,8 @@ class Tapdeck(MainPages):
         if push:
             self.stack.append((page, kw))
         self.close_overlay(animate=False)
+        if getattr(self, "keynav", None):
+            self.keynav.reset()
         old = self.body
         new = tk.Frame(self.stage, bg=self.pal["bg"])
         new.place(relx=0, rely=0, relwidth=1, relheight=1)

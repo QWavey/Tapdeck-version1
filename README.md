@@ -19,8 +19,11 @@ Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
 ### Simple first, Advanced when you need it
 Every page shows the one or two things you usually want, as big buttons and switches. The deeper options sit in a collapsed **Advanced** drawer at the bottom of the page (tap it to slide it open). **Hold** a tile or an app for extra actions.
 
+### Physical keyboard
+**Arrow keys** move a white highlight between tiles, rows and buttons (lists scroll along), **Tab** / **Shift+Tab** step in reading order, **Enter** or **Space** presses, **Backspace** goes back, **Esc** closes dialogs. Typing letters anywhere jumps into search.
+
 ### Quick settings
-**Tap the status bar** (the ▾ on the right) and a panel slides down: big **Wi-Fi** and **Bluetooth** toggles (hold one to open its full page), a **brightness** slider, and shortcuts to Update, Terminal, Display and Power. Tap outside it, the grip, or Back to close it.
+**Tap the status bar** (the ▾ on the right) and a panel slides down: big **Wi-Fi** and **Bluetooth** toggles (hold one to open its full page), **brightness** and **volume** sliders (tap the speaker to mute), and shortcuts to Update, Terminal, Display and Power. Tap outside it, the grip, or Back to close it.
 
 ### Wi-Fi tile
 Status first: **connected network, mode (Normal / Monitor), signal, channel, IP**, per interface (switch between `wlan0`, `wlan1`, … when you have a USB adapter).
@@ -138,6 +141,13 @@ tapdeck/
   anim.py       animation timing and easing
   preview.py    sample data for --preview
   quick.py      quick settings panel
+  keynav.py     arrow-key / Tab navigation for the physical keyboard
+  qr.py         QR code encoder for sharing Wi-Fi
+  files.py      file listing, rename, trash (freedesktop spec)
+  pages_files.py Files page
+  audio.py      volume and mute (wpctl, pactl, amixer)
+  session.py    lock, log out, screenshot, connection test
+  autostart.py  start at login
   screen.py     brightness, rotation, screen blanking
   monitor.py    CPU, memory, disk, network readings, processes
   pages_extra.py Monitor and Display pages

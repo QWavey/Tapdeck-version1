@@ -1,0 +1,161 @@
+"""Physical-keyboard navigation: arrows move a highlight between tiles and buttons,
+Tab / Shift+Tab step in reading order, Enter or Space presses, Backspace goes back.
+Text fields keep their own keys."""
+import tkinter as tk
+
+from .ui import Pressable, ScrollArea
+
+
+class KeyNav:
+    def __init__(self, app):
+        self.app = app
+        self.focus = None
+        r = app.root
+        for key, fn in (("<Up>", lambda: self.move(0, -1)), ("<Down>", lambda: self.move(0, 1)),
+                        ("<Left>", lambda: self.move(-1, 0)), ("<Right>", lambda: self.move(1, 0)),
+                        ("<Tab>", lambda: self.step(1)), ("<ISO_Left_Tab>", lambda: self.step(-1)),
+                        ("<Shift-Tab>", lambda: self.step(-1)), ("<Return>", self.press),
+                        ("<KP_Enter>", self.press), ("<space>", self.press), ("<BackSpace>", app.back)):
+            try:
+                r.bind(key, self._guard(fn))
+            except tk.TclError:
+                pass   # keysym not known on this platform (ISO_Left_Tab is X11-only)
+
+    def _guard(self, fn):
+        def handler(e):
+            if isinstance(e.widget, (tk.Entry, tk.Text)):
+                return None          # let text fields handle their own keys
+            fn()
+            return "break"
+        return handler
+
+    # ---------------- candidates
+    def _scope(self):
+        return self.app.overlay if self.app.overlay is not None else self.app.root
+
+    def candidates(self):
+        res = []
+
+        def walk(w):
+            for c in w.winfo_children():
+                if isinstance(c, Pressable) and c.command and c.winfo_ismapped() and self._on_screen(c):
+                    res.append(c)
+                walk(c)
+        walk(self._scope())
+        return res
+
+    def _on_screen(self, w):
+        root = self.app.root
+        x, y = w.winfo_rootx() - root.winfo_rootx(), w.winfo_rooty() - root.winfo_rooty()
+        if x + w.winfo_width() <= 0 or x >= root.winfo_width():
+            return False   # off-screen side (pages sliding)
+        area = self._area(w)
+        if area is None:
+            return 0 <= y + w.winfo_height() // 2 <= root.winfo_height()
+        # inside a scroll area every row counts: moving to one scrolls it into view
+        return area.winfo_ismapped()
+
+    @staticmethod
+    def _area(w):
+        while w is not None:
+            if isinstance(w, ScrollArea):
+                return w
+            w = getattr(w, "master", None)
+        return None
+
+    @staticmethod
+    def _center(w):
+        return w.winfo_rootx() + w.winfo_width() / 2, w.winfo_rooty() + w.winfo_height() / 2
+
+    # ---------------- moving
+    def _set(self, w):
+        old = self.focus
+        self.focus = w
+        if old is not None and old is not w:
+            try:
+                old.kb_focus = False
+                old.redraw()
+            except tk.TclError:
+                pass
+        if w is not None:
+            w.kb_focus = True
+            self._reveal(w)
+            w.redraw()
+
+    def _valid(self):
+        f = self.focus
+        try:
+            return f is not None and f.winfo_exists() and f.winfo_ismapped() and f in self.candidates()
+        except tk.TclError:
+            return False
+
+    def move(self, dx, dy):
+        cands = self.candidates()
+        if not cands:
+            return
+        if not self._valid():
+            self._set(sorted(cands, key=lambda c: (round(self._center(c)[1] / 20), self._center(c)[0]))[0])
+            return
+        fx, fy = self._center(self.focus)
+        # stay inside the current scroll list while it has something in that direction;
+        # only leave it (e.g. for the nav bar) at its end
+        area = self._area(self.focus)
+        if area is not None:
+            same = [c for c in cands if self._area(c) is area]
+            pick = self._best(same, fx, fy, dx, dy)
+            if pick is not None:
+                self._set(pick)
+                return
+        pick = self._best(cands, fx, fy, dx, dy)
+        if pick is not None:
+            self._set(pick)
+
+    def _best(self, cands, fx, fy, dx, dy):
+        best, best_score = None, None
+        for c in cands:
+            if c is self.focus:
+                continue
+            cx, cy = self._center(c)
+            along = (cx - fx) * dx + (cy - fy) * dy          # distance in the arrow's direction
+            if along <= 4:
+                continue
+            across = abs((cy - fy) if dx else (cx - fx))      # sideways offset
+            score = along + 2.5 * across
+            if best_score is None or score < best_score:
+                best, best_score = c, score
+        return best
+
+    def step(self, d):
+        cands = sorted(self.candidates(), key=lambda c: (round(self._center(c)[1] / 20), self._center(c)[0]))
+        if not cands:
+            return
+        i = cands.index(self.focus) if self._valid() else (-1 if d > 0 else 0)
+        self._set(cands[(i + d) % len(cands)])
+
+    def press(self):
+        if self._valid() and self.focus.command:
+            w = self.focus
+            w.press_t = 1.0
+            w.redraw()
+            w._animate_press(0.0, 200)
+            self.app.root.after(60, w.command)
+        else:
+            self.move(0, 1)
+
+    def _reveal(self, w):
+        area = self._area(w)
+        if area is None:
+            return
+        inner = area.inner
+        y = w.winfo_rooty() - inner.winfo_rooty()
+        h = w.winfo_height()
+        view_h = area.canvas.winfo_height()
+        total = max(1, inner.winfo_reqheight())
+        top = area.canvas.yview()[0] * total
+        if y < top:
+            area.canvas.yview_moveto(max(0, y - 8) / total)
+        elif y + h > top + view_h:
+            area.canvas.yview_moveto((y + h - view_h + 8) / total)
+
+    def reset(self):
+        self.focus = None

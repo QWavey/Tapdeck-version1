@@ -81,5 +81,24 @@ class TapTests(unittest.TestCase):
         self.assertEqual(self.app.stack[-1][0], "home")
 
 
+    def test_keyboard_navigation(self):
+        from tapdeck.ui import Tile
+        key = lambda k: (self.root.event_generate(f"<{k}>"), self.pump(0.3))
+        self.root.focus_force()
+        key("Down")
+        f = self.app.keynav.focus
+        self.assertIsInstance(f, Tile)
+        self.assertEqual(f.label, "All A–Z")
+        key("Right")
+        self.assertEqual(self.app.keynav.focus.label, "Favourites")
+        key("Return")
+        self.pump(0.4)
+        self.assertEqual(self.app.stack[-1][0], "favourites")
+        key("BackSpace")
+        self.pump(0.4)
+        self.assertEqual(self.app.stack[-1][0], "home")
+        self.assertEqual(self.errors, [])
+
+
 if __name__ == "__main__":
     unittest.main()
