@@ -43,6 +43,18 @@ FALLBACK = ["x-terminal-emulator", "qterminal", "konsole", "xfce4-terminal", "gn
 
 HOLD_MODES = ("auto", "close", "wait")
 
+# called after anything was launched (Tapdeck steps aside in on-top mode)
+LAUNCH_HOOKS = []
+
+
+def notify_launch():
+    for fn in list(LAUNCH_HOOKS):
+        try:
+            fn()
+        except Exception:
+            pass
+
+
 RUN_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or os.path.expanduser("~/.cache"), "tapdeck")
 
 
@@ -128,6 +140,7 @@ def open_in_terminal(title, command, preferred="auto", hold="auto"):
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as exc:
         return False, f"Could not start {term}: {exc}"
+    notify_launch()
     return True, f"Opened in {term}"
 
 

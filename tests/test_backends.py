@@ -476,3 +476,26 @@ class SelfUpdateTests(unittest.TestCase):
             with self.assertRaises(su.UpdateError):
                 su._safe_extract(t, out)
             self.assertFalse(os.path.exists(os.path.join(d, "evil.sh")))
+
+
+class StartupTests(unittest.TestCase):
+    def test_scripts_and_validation(self):
+        from tapdeck import startup
+        self.assertIn("User=kali", startup.autologin_script("sddm", True, "kali", "plasma"))
+        self.assertIn("Session=plasma.desktop", startup.autologin_script("sddm", True, "kali", "plasma"))
+        self.assertIn("rm -f", startup.autologin_script("lightdm", False, "kali"))
+        self.assertIn("tapdeck-bak", startup.autologin_script("gdm", True, "kali"))
+        with self.assertRaises(ValueError):
+            startup.autologin_script("sddm", True, "kali; reboot")
+        with self.assertRaises(ValueError):
+            startup.autologin_script(None, True, "kali")
+        # a weird session name is dropped rather than written into the config
+        self.assertNotIn("Session=", startup.autologin_script("sddm", True, "kali", "x;y"))
+
+    def test_status_reads_drop_in(self):
+        from tapdeck import startup
+        files = {"/etc/X11/default-display-manager": "/usr/bin/sddm\n",
+                 startup.SDDM_FILE: "[Autologin]\nUser=kali\nRelogin=false\n"}
+        with mock.patch.object(startup, "_read", lambda p: files.get(p)):
+            st = startup.autologin_status()
+        self.assertEqual(st, {"dm": "sddm", "enabled": True, "user": "kali"})

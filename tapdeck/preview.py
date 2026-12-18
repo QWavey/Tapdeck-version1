@@ -253,6 +253,9 @@ class PreviewRoot:
                 ("python3.13", "3.13.5-2", "3.13.4-1"), ("raspi-firmware", "1.20251201", "1.20251015"))] + ["@@DONE"]
             self._play(lines, on_line, on_done)
             return
+        if script.startswith("#preview-autologin"):
+            self.tk.after(600, lambda: on_done and on_done(0, ""))
+            return
         if "dpkg --configure -a" in script:
             self._play(["@@STEP 1 2 Finishing interrupted installs", "@@STEP 2 2 Fixing broken dependencies",
                         "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.", "@@DONE"], on_line, on_done)
@@ -461,3 +464,21 @@ class PreviewSelfUpdate:
 
     def restart_command(self):
         return None
+
+
+class PreviewStartup:
+    state = {"dm": "sddm", "enabled": False, "user": "kali"}
+
+    def autologin_status(self):
+        time.sleep(0.3)
+        return dict(PreviewStartup.state)
+
+    def current_user(self):
+        return "kali"
+
+    def current_session(self):
+        return "plasmax11"
+
+    def autologin_script(self, dm, on, user, session=None):
+        PreviewStartup.state.update(enabled=on, user=user)
+        return "#preview-autologin"

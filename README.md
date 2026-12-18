@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.3)
+# Tapdeck version 1 (1.4)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -104,8 +104,8 @@ On the PocketTerm35, as your normal user (not root):
 ```bash
 git clone https://github.com/QWavey/Tapdeck-version1.git
 cd Tapdeck-version1
-./install.sh              # app menu entry "Tapdeck"
-./install.sh --autostart  # also start it when you log in
+./install.sh              # app menu entry "Tapdeck", starts at login
+./install.sh --boot       # also log in automatically at boot and keep Tapdeck on top
 ./install.sh --extras     # also install optional helpers that are missing (brightnessctl, udisks2, iw, ...)
 ```
 

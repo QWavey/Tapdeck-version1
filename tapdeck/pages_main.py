@@ -449,18 +449,106 @@ class MainPages:
             ("setup", "PocketTerm35 setup", "display overlay, KDE, network, touch", lambda: self.go("setup")),
             ("refresh", "Reload app list", f"{len(self.apps)} apps from the desktop menu", self._reload),
             ("power", "Power", "reboot, power off, lock, log out", lambda: self.go("sys_power")),
+            ("door", "Startup", "boot straight into Tapdeck, stay on top", lambda: self.go("sys_startup")),
             ("info", "About", "version, desktop, settings file", lambda: self.go("sys_about")),
         ]
         for icon, title, sub, cmd in items:
             Row(area.inner, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,
                 height=66, width=500).pack(fill="x")
-        tk.Frame(area.inner, bg=p["bg"], height=6).pack()
-        from . import autostart
-        SwitchRow(area.inner, p, "Start Tapdeck at login", "opens full screen after you log in",
-                  self.preview_autostart if self.preview else autostart.enabled(), self._autostart,
-                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 8))
+
 
     preview_autostart = False
+
+    def _autostart_on(self):
+        if self.preview:
+            return MainPages.preview_autostart
+        from . import autostart
+        return autostart.enabled()
+
+    def page_sys_startup(self):
+        self.header("Startup")
+        f = self.scroll().inner
+        p = self.pal
+        Button(f, p, "Boot straight into Tapdeck", icon="power", kind="primary", font=self.f_key, height=68,
+               width=400, command=self._kiosk_all).pack(fill="x", pady=(2, 4))
+        tk.Label(f, text="Turns on all three switches below: the PocketTerm logs in by itself when it starts, "
+                         "Tapdeck opens, and it stays on top of everything.", bg=p["bg"], fg=p["mut"],
+                 font=self.f_small, wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=(0, 8))
+        self._login_row = SwitchRow(f, p, "Start Tapdeck at login", "opens full screen after you log in",
+                                    self._autostart_on(), self._autostart, font=self.f_bold, small=self.f_small)
+        self._login_row.pack(fill="x", pady=(0, 4))
+        self._auto_row = SwitchRow(f, p, "Log in automatically at boot", "checking the login manager…", False,
+                                   self._autologin, font=self.f_bold, small=self.f_small)
+        self._auto_row.pack(fill="x", pady=(0, 4))
+        self._auto_row.switch.disabled = True
+        self._top_row = SwitchRow(f, p, "Stay on top of everything", "full screen above other windows; steps aside "
+                                  "while an app you opened is in front", self.s["on_top"], self._on_top,
+                                  font=self.f_bold, small=self.f_small)
+        self._top_row.pack(fill="x", pady=(0, 4))
+        tk.Label(f, text="Esc or the nav bar still work in on-top mode. Turn it off here at any time.",
+                 bg=p["bg"], fg=p["mut"], font=self.f_small, wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=6)
+        token = object()
+        self._startup_token = token
+
+        def show(st):
+            if self._startup_token is not token or not self._auto_row.winfo_exists() or not isinstance(st, dict):
+                return
+            self._autologin_state = st
+            sw = self._auto_row.switch
+            if st["dm"]:
+                sw.disabled = False
+                sw.set(st["enabled"], animate=False)
+                who = st["user"] or self.startup.current_user()
+                self._auto_row.set_sub(f"login manager: {st['dm'].upper()} · user {who}")
+            else:
+                self._auto_row.set_sub("no SDDM, LightDM or GDM found; set it in your login manager")
+            sw.redraw()
+        self.bg(self.startup.autologin_status, show)
+
+    def _autologin(self, on, then=None):
+        st = getattr(self, "_autologin_state", None)
+        if not st or not st["dm"]:
+            return
+        user = self.startup.current_user()
+        try:
+            script = self.startup.autologin_script(st["dm"], on, user, self.startup.current_session())
+        except ValueError as exc:
+            self.toast(str(exc))
+            self._auto_row.switch.set(not on)
+            return
+        sw = self._auto_row.switch
+        sw.set_busy(True)
+
+        def done(rc, out):
+            if sw.winfo_exists():
+                sw.set_busy(False)
+                if rc != 0:
+                    sw.set(not on)
+            self.toast((f"Automatic login {'on' if on else 'off'} for {user}") if rc == 0 else out.strip()[-100:])
+            if then and rc == 0:
+                then()
+        self.as_root("change automatic login", script, done,
+                     on_cancel=lambda: (sw.set_busy(False), sw.set(not on)))
+
+    def _on_top(self, on):
+        self.s.set("on_top", on)
+        self.apply_on_top()
+        self.toast("Tapdeck stays on top" if on else "Normal window behaviour")
+
+    def _kiosk_all(self):
+        self._autostart(True)
+        if self._login_row.winfo_exists():
+            self._login_row.switch.set(True)
+        self.s.set("on_top", True)
+        if self._top_row.winfo_exists():
+            self._top_row.switch.set(True)
+        self.apply_on_top()
+        st = getattr(self, "_autologin_state", None)
+        if st and st["dm"] and not st["enabled"]:
+            self._auto_row.switch.set(True)
+            self._autologin(True, then=lambda: self.toast("Done: the PocketTerm now boots straight into Tapdeck"))
+        else:
+            self.toast("Done: Tapdeck starts at login and stays on top")
 
     def _autostart(self, on):
         if self.preview:

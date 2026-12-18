@@ -73,6 +73,8 @@ def open_default(path):
     try:
         subprocess.Popen(["xdg-open", path], start_new_session=True, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        from .terminal import notify_launch
+        notify_launch()
         return True, ""
     except OSError as exc:
         return False, str(exc)

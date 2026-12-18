@@ -1,0 +1,106 @@
+"""Boot straight into Tapdeck: automatic login through the display manager (SDDM, LightDM,
+GDM), plus Tapdeck's XDG autostart. Turning autologin off removes exactly what was added.
+
+SDDM and LightDM get a small drop-in file of their own; GDM's daemon.conf is edited in its
+[daemon] section (a backup is kept as daemon.conf.tapdeck-bak). Scripts run as root."""
+import getpass
+import os
+import re
+import shlex
+
+USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+SDDM_FILE = "/etc/sddm.conf.d/zz-tapdeck-autologin.conf"
+LIGHTDM_FILE = "/etc/lightdm/lightdm.conf.d/50-tapdeck-autologin.conf"
+GDM_FILE = "/etc/gdm3/daemon.conf"
+SESSION_DIRS = ["/usr/share/xsessions", "/usr/share/wayland-sessions"]
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def display_manager():
+    """'sddm' | 'lightdm' | 'gdm' | None"""
+    dm = (_read("/etc/X11/default-display-manager") or "").strip()
+    for name in ("sddm", "lightdm", "gdm"):
+        if name in os.path.basename(dm):
+            return name
+    for name, unit in (("sddm", "sddm.service"), ("lightdm", "lightdm.service"), ("gdm", "gdm.service"),
+                       ("gdm", "gdm3.service")):
+        if os.path.realpath("/etc/systemd/system/display-manager.service").endswith(unit):
+            return name
+    return None
+
+
+def current_user():
+    try:
+        return getpass.getuser()
+    except Exception:
+        return os.environ.get("USER", "")
+
+
+def current_session():
+    """The session file name (without .desktop) of the running desktop, if it can be found."""
+    for name in (os.environ.get("DESKTOP_SESSION"), os.environ.get("XDG_SESSION_DESKTOP")):
+        if not name:
+            continue
+        name = os.path.basename(name)
+        for d in SESSION_DIRS:
+            if os.path.exists(os.path.join(d, name + ".desktop")):
+                return name
+    return None
+
+
+def autologin_status():
+    """{"dm", "enabled", "user"}"""
+    dm = display_manager()
+    enabled, user = False, None
+    if dm == "sddm":
+        txt = _read(SDDM_FILE) or ""
+        m = re.search(r"^User=(.+)$", txt, re.M)
+        enabled, user = bool(m), (m.group(1).strip() if m else None)
+    elif dm == "lightdm":
+        txt = _read(LIGHTDM_FILE) or ""
+        m = re.search(r"^autologin-user=(.+)$", txt, re.M)
+        enabled, user = bool(m), (m.group(1).strip() if m else None)
+    elif dm == "gdm":
+        txt = _read(GDM_FILE) or ""
+        enabled = bool(re.search(r"^AutomaticLoginEnable\s*=\s*true", txt, re.M | re.I))
+        m = re.search(r"^AutomaticLogin\s*=\s*(.+)$", txt, re.M)
+        user = m.group(1).strip() if m else None
+    return {"dm": dm, "enabled": enabled, "user": user}
+
+
+def autologin_script(dm, on, user, session=None):
+    """Root script that turns automatic login on or off for `user`."""
+    if not USER_RE.match(user or ""):
+        raise ValueError("bad user name")
+    if session is not None and not re.match(r"^[\w.+-]{1,64}$", session):
+        session = None
+    q = shlex.quote
+    if dm == "sddm":
+        if not on:
+            return f"rm -f {q(SDDM_FILE)}"
+        body = f"[Autologin]\nUser={user}\n" + (f"Session={session}.desktop\n" if session else "") + "Relogin=false\n"
+        return f"mkdir -p /etc/sddm.conf.d && printf %s {q(body)} > {q(SDDM_FILE)}"
+    if dm == "lightdm":
+        if not on:
+            return f"rm -f {q(LIGHTDM_FILE)}"
+        body = (f"[Seat:*]\nautologin-user={user}\nautologin-user-timeout=0\n"
+                + (f"autologin-session={session}\n" if session else ""))
+        return (f"mkdir -p /etc/lightdm/lightdm.conf.d && printf %s {q(body)} > {q(LIGHTDM_FILE)} && "
+                f"(getent group autologin >/dev/null && gpasswd -a {q(user)} autologin >/dev/null || true)")
+    if dm == "gdm":
+        f = q(GDM_FILE)
+        drop = f"sed -i -E '/^#?\\s*AutomaticLogin(Enable)?\\s*=/d' {f}"
+        if not on:
+            return f"[ -f {f} ] && {drop} || true"
+        add = (f"if grep -q '^\\[daemon\\]' {f}; then sed -i '/^\\[daemon\\]/a AutomaticLoginEnable=true\\n"
+               f"AutomaticLogin={user}' {f}; else printf '\\n[daemon]\\nAutomaticLoginEnable=true\\n"
+               f"AutomaticLogin={user}\\n' >> {f}; fi")
+        return f"[ -f {f}.tapdeck-bak ] || cp -p {f} {f}.tapdeck-bak; {drop}; {add}"
+    raise ValueError("no supported display manager (SDDM, LightDM or GDM) found")

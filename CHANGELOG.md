@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+- **Check for new Tapdeck updates** (Update page): finds the newest GitHub release, shows its notes, installs it and restarts. Uses `gh` when logged in, or a GitHub token (Update → Advanced) while the repository is private.
+- **Startup** page (System): **Boot straight into Tapdeck** = start at login + log in automatically at boot (SDDM, LightDM or GDM) + **stay on top of everything**. Tapdeck steps aside while an app you opened is in front and comes back after.
+- `install.sh` now starts Tapdeck at login by default (`--no-autostart` to skip); `install.sh --boot` also sets automatic login and on-top mode.
+- Clearer Update page: **Update now** runs apt update itself; **Only check** just lists what would change.
+
 ## 1.3.0
 New
 - **Quick settings**: tap the status bar for Wi-Fi and Bluetooth toggles, brightness, volume and mute, shortcuts and a screenshot button.

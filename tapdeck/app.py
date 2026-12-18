@@ -43,6 +43,10 @@ class Tapdeck(MainPages):
         self.build()
         from .keynav import KeyNav
         self.keynav = KeyNav(self)
+        from . import terminal as _term
+        _term.LAUNCH_HOOKS.append(lambda: self.call_soon(self.step_aside))
+        root.bind("<FocusIn>", self._regain_top, add="+")
+        self.apply_on_top()
         self.go("home", reset=True)
         self._tick_status()
         if not self.s["welcomed"]:
@@ -57,6 +61,7 @@ class Tapdeck(MainPages):
             self.files_backend = preview.PreviewFiles()
             self.audio = preview.PreviewAudio()
             self.selfupdate = preview.PreviewSelfUpdate()
+            self.startup = preview.PreviewStartup()
             self.net = preview.PreviewNet()
             self.bt = preview.PreviewBt()
             self.root_runner = preview.PreviewRoot(self.root, self.net)
@@ -69,19 +74,49 @@ class Tapdeck(MainPages):
             from . import audio, files
             self.files_backend = files
             self.audio = audio
-            from . import selfupdate
+            from . import selfupdate, startup
             self.selfupdate = selfupdate
+            self.startup = startup
             self.root_runner = privileged.Root(self.root)
             self.snapshot = sysinfo.snapshot
             self.app_dirs = None
 
     # ------------------------------------------------------------ window and style
+    # ------------------------------------------------------------ on-top (kiosk) mode
+    def apply_on_top(self):
+        on = self.s["on_top"]
+        self._geometry()
+        try:
+            self.root.attributes("-topmost", bool(on))
+            if on:
+                self.root.lift()
+        except tk.TclError:
+            pass
+
+    def step_aside(self):
+        """An app was opened: let its window be seen (Tapdeck goes below until you come back)."""
+        if not self.s["on_top"]:
+            return
+        self._aside_until = time.monotonic() + 2.0   # ignore focus blips while the app window opens
+        try:
+            self.root.attributes("-topmost", False)
+            self.root.lower()
+        except tk.TclError:
+            pass
+
+    def _regain_top(self, e=None):
+        if self.s["on_top"] and time.monotonic() > getattr(self, "_aside_until", 0):
+            try:
+                self.root.attributes("-topmost", True)
+            except tk.TclError:
+                pass
+
     def _geometry(self):
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         fs = self.s["fullscreen"]
         if self.args.windowed:
             fs = "off"
-        elif self.args.fullscreen:
+        elif self.args.fullscreen or self.s["on_top"]:
             fs = "on"
         full = fs == "on" or (fs == "auto" and sw <= 800 and sh <= 600)
         if full:
