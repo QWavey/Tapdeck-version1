@@ -395,7 +395,10 @@ class WifiPage:
         cur = self.cur()
         app._section(holder, f"Interface {cur['name']}")
         self._kv(holder, [("MAC address", d.get("mac")), ("Driver", d.get("driver")),
-                          ("Country", d.get("country")), ("Modes", ", ".join(d.get("modes") or []))])
+                          ("Modes", ", ".join(d.get("modes") or []))])
+        Row(holder, p, "Wi-Fi country", f"now: {d.get('country') or 'unknown'} · sets allowed channels and power",
+            icon="web", font=app.f_bold, small=app.f_small, height=62, width=500,
+            command=lambda: self._set_country(d.get("country") or "")).pack(fill="x", pady=(0, 4))
         name = cur.get("connection")
         if conn and name:
             app._section(holder, f"This network: {name}")
@@ -471,6 +474,19 @@ class WifiPage:
             show("")
         else:
             app.bg(lambda: app.net.saved_password(conn_name), got)
+
+    def _set_country(self, current):
+        app = self.app
+
+        def done(code, dlg):
+            dlg.close()
+            code = code.strip().upper()
+            app.as_root("set the Wi-Fi country", f"iw reg set {code}",
+                        lambda rc, out: (app.toast(f"Wi-Fi country set to {code}" if rc == 0 else _short(out)),
+                                         self.alive() and self.load()))
+        app.ask_text("Wi-Fi country", "Two letters, e.g. DE, AT, CH, GB, US (lasts until reboot)",
+                     initial=current if current not in ("00", "") else "", ok_label="Set", on_submit=done,
+                     validate=lambda t: None if re.fullmatch(r"[A-Za-z]{2}", t.strip()) else "Use two letters, e.g. DE")
 
     def _saved_menu(self, n):
         app, name = self.app, n["name"]
