@@ -909,6 +909,13 @@ class MainPages:
                 f"Session: {os.environ.get('XDG_SESSION_TYPE', 'unknown')}\n"
                 f"Terminal: {terminal.pick_terminal(self.s['terminal']) or 'none'}\n"
                 f"Settings: {self.s.path}")
+        row = tk.Frame(f, bg=p["bg"])
+        row.pack(fill="x", pady=(4, 8))
+        news = [x for x in self.ACTIONS if x[4] == "news"][0]
+        Button(row, p, "What's new", icon="info", font=self.f_bold, height=56, width=200,
+               command=lambda: self.run_action(news)).pack(side="left", expand=True, fill="x")
+        Button(row, p, "Setup wizard", icon="star", font=self.f_bold, height=56, width=200,
+               command=self.welcome).pack(side="left", expand=True, fill="x", padx=(8, 0))
         tk.Label(f, text=text, bg=p["bg"], fg=p["fg"], font=self.f_body, justify="left", anchor="nw",
                  wraplength=600).pack(fill="both", expand=True)
 

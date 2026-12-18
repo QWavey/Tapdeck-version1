@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.3
+- Added "What's new" and "Setup wizard" buttons on System → About.
+- Added Fan, Setup wizard, Tap sounds and What's new to Search.
+- Changed: the Monitor's Temperature card shows the fan speed.
+- Improved: "What's new" lines end on a whole word.
+
 ## 1.10.2
 - Fixed: a fast tap on the search keyboard while the page changed could crash that screen.
 - Changed: the Display page names the brightness method in use (Soft Brightness Plus, backlight, …).
