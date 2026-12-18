@@ -6,12 +6,15 @@ import tkinter.font as tkfont
 from . import term
 from .ui import Button, Keyboard
 
-TBG, TFG = "#0f1012", "#e6e4df"
+# Concept #1 "Graphite Gold" (picked from concepts/terminal-palettes.html): mid-grey background,
+# yellow text. The shell colours a command green while you type once it knows it (zsh syntax
+# highlighting) -> shown blue; unknown commands are red. [ OK ] stays green (bright green).
+TBG, TFG, CHROME = "#2b2d31", "#f2d36b", "#1f2023"
 PALETTE = {
-    "black": "#2a2c30", "red": "#f0524f", "green": "#2fbf71", "brown": "#f2c200", "yellow": "#f2c200",
-    "blue": "#4d8dff", "magenta": "#e2397a", "cyan": "#1fb5a8", "white": "#d8d6d0",
-    "brightblack": "#6b6f76", "brightred": "#ff7a75", "brightgreen": "#5fe39a", "brightbrown": "#ffd84d",
-    "brightyellow": "#ffd84d", "brightblue": "#7fb0ff", "brightmagenta": "#ff6fa8", "brightcyan": "#52e0d3",
+    "black": "#3a3d42", "red": "#ff6b6b", "green": "#4d9bff", "brown": "#f2c200", "yellow": "#f2c200",
+    "blue": "#8cc8ff", "magenta": "#ff79c6", "cyan": "#6fe3d6", "white": "#e8e6e1",
+    "brightblack": "#80848c", "brightred": "#ff8a8a", "brightgreen": "#5fd38a", "brightbrown": "#ffe07a",
+    "brightyellow": "#ffe07a", "brightblue": "#a9d6ff", "brightmagenta": "#ff9ad5", "brightcyan": "#9af0e6",
     "brightwhite": "#ffffff",
 }
 KEYROW = [("Esc", "Escape"), ("Tab", "Tab"), ("Ctrl", "ctrl"), ("Alt", "alt"), ("↑", "Up"), ("↓", "Down"),
@@ -42,10 +45,10 @@ class TerminalPage:
         self.cw = max(1, self.font.measure("M"))
         self.ch = max(1, self.font.metrics("linespace"))
         # top bar: tabs, new, keyboard, more
-        self.top = tk.Frame(app.body, bg=p["bar"])
+        self.top = tk.Frame(app.body, bg=CHROME)
         self.top.pack(fill="x")
         self.canvas = tk.Canvas(app.body, bg=TBG, highlightthickness=0, takefocus=1)
-        self.bottom = tk.Frame(app.body, bg=p["bar"])
+        self.bottom = tk.Frame(app.body, bg=CHROME)
         self.bottom.pack(side="bottom", fill="x")
         self.canvas.pack(fill="both", expand=True)
         self._keyrow()
@@ -86,20 +89,20 @@ class TerminalPage:
             if not s.alive:
                 title += " ✓" if s.exit_code == 0 else " ✗"
             Button(self.top, p, title, kind="primary" if i == a.term_cur else "normal", font=a.f_small,
-                   height=36, width=110, bg=p["bar"], command=lambda i=i: self._switch(i)).pack(side="left", padx=(4, 0), pady=3)
-        Button(self.top, p, "+", font=a.f_bold, height=36, width=40, bg=p["bar"],
+                   height=36, width=110, bg=CHROME, command=lambda i=i: self._switch(i)).pack(side="left", padx=(4, 0), pady=3)
+        Button(self.top, p, "+", font=a.f_bold, height=36, width=40, bg=CHROME,
                command=lambda: (a.term_new("Shell", None, show=False), self._switch(len(a.sessions) - 1))).pack(side="left", padx=4)
-        Button(self.top, p, "⋯", font=a.f_bold, height=36, width=44, bg=p["bar"], command=self._more).pack(side="right", padx=(0, 4))
+        Button(self.top, p, "⋯", font=a.f_bold, height=36, width=44, bg=CHROME, command=self._more).pack(side="right", padx=(0, 4))
         Button(self.top, p, "", icon="kbd", kind="primary" if self.kb_on else "normal", font=a.f_bold, height=36,
-               width=50, bg=p["bar"], command=self._toggle_kb).pack(side="right", padx=4)
+               width=50, bg=CHROME, command=self._toggle_kb).pack(side="right", padx=4)
 
     def _keyrow(self):
         a, p = self.app, self.app.pal
-        self.row = tk.Frame(self.bottom, bg=p["bar"])
+        self.row = tk.Frame(self.bottom, bg=CHROME)
         self.row.pack(fill="x", padx=2, pady=2)
         self.mods = {}
         for label, key in KEYROW:
-            b = Button(self.row, p, label, font=a.f_small, height=38, width=44, bg=p["bar"],
+            b = Button(self.row, p, label, font=a.f_small, height=38, width=44, bg=CHROME,
                        command=lambda k=key: self._softkey(k))
             b.pack(side="left", expand=True, fill="x", padx=1)
             if key in ("ctrl", "alt"):
@@ -247,52 +250,66 @@ class TerminalPage:
         self.app.root.after(40, self._loop)
 
     def _draw(self, s):
+        """Redraw only rows that changed since the last frame (smooth on the Pi)."""
         c = self.canvas
         with s.lock:
             s.dirty = False
             buf = s.screen.buffer
             rows, cols = s.screen.lines, s.screen.columns
             cur = s.screen.cursor
-            lines = [[buf[y][x] for x in range(cols)] for y in range(rows)]
+            lines = [[(ch.data, ch.fg, ch.bg, ch.bold, ch.reverse, ch.underscore) for ch in (buf[y][x] for x in range(cols))]
+                     for y in range(rows)]
             cx, cy, hidden = cur.x, cur.y, cur.hidden
             at_bottom = not getattr(s.screen, "history", None) or s.screen.history.position >= s.screen.history.size
-        c.delete("all")
+        cache = getattr(self, "_rows", None)
+        if cache is None or getattr(self, "_rows_for", None) is not s or len(cache) != rows:
+            c.delete("all")
+            cache = self._rows = [None] * rows
+            self._rows_for = s
         ox, oy = 4, 3
         for y, line in enumerate(lines):
+            sig = tuple(line)
+            if cache[y] == sig:
+                continue
+            cache[y] = sig
+            tag = f"r{y}"
+            c.delete(tag)
             x = 0
             while x < cols:
-                ch = line[x]
-                fg, bg = colour(ch.fg, TFG), colour(ch.bg, TBG)
-                if ch.reverse:
+                data, fgv, bgv, bold, rev, under = line[x]
+                fg, bg = colour(fgv, TFG), colour(bgv, TBG)
+                if rev:
                     fg, bg = bg, fg
-                bold = ch.bold
-                start, text = x, [ch.data]
+                start, text = x, [data]
                 x += 1
                 while x < cols:
-                    n = line[x]
-                    nfg, nbg = colour(n.fg, TFG), colour(n.bg, TBG)
-                    if n.reverse:
+                    d2, f2, b2, bo2, r2, u2 = line[x]
+                    nfg, nbg = colour(f2, TFG), colour(b2, TBG)
+                    if r2:
                         nfg, nbg = nbg, nfg
-                    if (nfg, nbg, n.bold) != (fg, bg, bold):
+                    if (nfg, nbg, bo2, u2) != (fg, bg, bold, under):
                         break
-                    text.append(n.data)
+                    text.append(d2)
                     x += 1
                 px, py = ox + start * self.cw, oy + y * self.ch
                 if bg != TBG:
-                    c.create_rectangle(px, py, px + (x - start) * self.cw, py + self.ch, fill=bg, outline="")
+                    c.create_rectangle(px, py, px + (x - start) * self.cw, py + self.ch, fill=bg, outline="", tags=tag)
                 t = "".join(text).rstrip()
                 if t:
-                    c.create_text(px, py, text=t, anchor="nw", fill=fg, font=self.bold if bold else self.font)
+                    c.create_text(px, py, text=t, anchor="nw", fill=fg, font=self.bold if bold else self.font, tags=tag)
+                    if under:
+                        c.create_line(px, py + self.ch - 2, px + len(t) * self.cw, py + self.ch - 2, fill=fg, tags=tag)
+        c.delete("cursor", "overlay")
         if not hidden and s.alive and at_bottom:
             px, py = ox + cx * self.cw, oy + cy * self.ch
-            c.create_rectangle(px, py, px + self.cw, py + self.ch, outline=self.app.pal["acc"], width=2)
+            c.create_rectangle(px, py, px + self.cw, py + self.ch, fill=TFG, outline="", stipple="gray50", tags="cursor")
         if not at_bottom:
             c.create_text(c.winfo_width() - 8, 6, text="scrolled back · drag down", anchor="ne",
-                          fill=self.app.pal["acc"], font=self.app.f_small)
+                          fill=self.app.pal["acc"], font=self.app.f_small, tags="overlay")
         if not s.alive:
             w, h = c.winfo_width(), c.winfo_height()
-            c.create_rectangle(0, h - 56, w, h, fill="#1b1c1f", outline="")
+            c.create_rectangle(0, h - 56, w, h, fill=CHROME, outline="", tags="overlay")
             msg = "finished" if s.exit_code == 0 else f"ended (exit {s.exit_code})"
-            c.create_text(12, h - 28, text=f"{s.title} {msg}", anchor="w", fill=TFG, font=self.app.f_bold)
-            c.create_text(w * 0.62, h - 28, text="Restart", fill=self.app.pal["acc"], font=self.app.f_bold)
-            c.create_text(w * 0.86, h - 28, text="Close", fill=self.app.pal["acc"], font=self.app.f_bold)
+            c.create_text(12, h - 28, text=f"{s.title} {msg}", anchor="w", fill=TFG, font=self.app.f_bold, tags="overlay")
+            c.create_text(w * 0.62, h - 28, text="Restart", fill="#4d9bff", font=self.app.f_bold, tags="overlay")
+            c.create_text(w * 0.86, h - 28, text="Close", fill="#4d9bff", font=self.app.f_bold, tags="overlay")

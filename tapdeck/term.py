@@ -168,8 +168,14 @@ class DemoSession:
                       b"\x1b[97m[\x1b[91m FAIL \x1b[97m]\x1b[0m example of a failed check (preview)\r\n"
                       b"\x1b[97m[\x1b[92m SUCCESS \x1b[97m]\x1b[0m Tapdeck is installed.\r\n")
         else:
+            P = b"\x1b[1;33mkali@pocketterm\x1b[0m:\x1b[34m~\x1b[0m$ "
             intro += (b"Preview terminal: typing works, commands are not run.\r\n"
-                      b"\x1b[33mhtop  nano  nmap  wireshark  \x1b[44;97m colours \x1b[0m  \x1b[1mbold\x1b[0m\r\n")
+                      + P + b"\x1b[32mls\x1b[0m -la Downloads\r\n"
+                      b"\x1b[34mdrwxr-xr-x\x1b[0m  kali  4096  \x1b[34mcaptures/\x1b[0m\r\n"
+                      b"-rw-r--r--  kali   420  notes.txt\r\n"
+                      + P + b"\x1b[4;31mlss\x1b[0m\r\nzsh: command not found: lss\r\n"
+                      b"\x1b[97m[\x1b[92m  OK  \x1b[97m]\x1b[0m network-manager\r\n"
+                      b"\x1b[97m[\x1b[91m FAIL \x1b[97m]\x1b[0m python3-pyte\r\n")
         self.stream.feed(intro + b"\x1b[1;32mkali@pocketterm\x1b[0m:\x1b[1;34m~\x1b[0m$ ")
 
     def write(self, data):
