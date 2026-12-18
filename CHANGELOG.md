@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1
+- Root marker also works with Kali's zsh prompt (`┌──(root㉿kali)`), not only `root@host`.
+- Tests for `exit` closing the tab and for both root prompts.
+
 ## 1.7.0
 - **Terminal look**: concept #1 "Graphite Gold" (grey background, yellow text; recognized commands blue, unknown red, underlined), smoother drawing (only changed rows).
 - **`exit` closes the tab** (and the terminal page when it was the last one). **Root sessions** show `root` in green and a `#` on the tab.

@@ -261,14 +261,22 @@ class TerminalPage:
             cur = s.screen.cursor
             lines = [[(ch.data, ch.fg, ch.bg, ch.bold, ch.reverse, ch.underscore) for ch in (buf[y][x] for x in range(cols))]
                      for y in range(rows)]
-            # a root shell (after sudo -i / sudo su): paint 'root' in the prompt green and mark the tab
-            for line in lines:
-                if "".join(c[0] for c in line[:5]) == "root@":
-                    for i in range(4):
-                        line[i] = (line[i][0], "brightgreen", line[i][2], True, False, False)
+            # a root shell (after sudo -i / sudo su): paint 'root' green and mark the tab.
+            # Prompts: bash 'root@host:~#', Kali zsh '┌──(root㉿kali)-[~]' on the line above the cursor.
+            def mark(line):
+                text = "".join(c[0] for c in line)
+                for start in ((0,) if text.startswith("root@") else ()) + tuple(
+                        i + 1 for i in [text.find("(root㉿"), text.find("(root@")] if i >= 0):
+                    for i in range(start, min(start + 4, len(line))):
+                        d = line[i]
+                        line[i] = (d[0], "brightgreen", d[2], True, False, False)
+                    return True
+                return False
+            rootish = [mark(line) for line in lines]
+            near = [y for y in (cur.y, cur.y - 1) if 0 <= y < rows]
             cur_text = "".join(c[0] for c in lines[cur.y]) if 0 <= cur.y < rows else ""
             was_root = getattr(s, "is_root", False)
-            s.is_root = cur_text.startswith("root@") or cur_text.lstrip().startswith("#") and "@" not in cur_text
+            s.is_root = any(rootish[y] for y in near) or cur_text.lstrip().startswith("#") and "@" not in cur_text
             if s.is_root != was_root:
                 self.app.root.after(0, self._tabs)
             cx, cy, hidden = cur.x, cur.y, cur.hidden

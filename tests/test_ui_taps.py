@@ -176,6 +176,11 @@ class TapTests(unittest.TestCase):
             shell.dirty = True
         self.pump(0.4)
         self.assertTrue(getattr(shell, "is_root", False), "root prompt is detected")
+        with shell.lock:                       # Kali's zsh two-line prompt for root
+            shell.stream.feed("\r\n┌──(root㉿kali)-[~]\r\n└─# ".encode())
+            shell.dirty = True
+        self.pump(0.4)
+        self.assertTrue(shell.is_root, "Kali zsh root prompt is detected")
         shell.close()                          # like typing `exit`
         self.pump(0.6)
         self.assertEqual(app.sessions, [], "exit closes the shell's tab")
