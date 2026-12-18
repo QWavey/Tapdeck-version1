@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.9
+- Fixed: typing in the Tapdeck terminal could open Search instead (and Backspace could go back): on the Terminal page every key now goes to the shell.
+- Fixed: when Tapdeck takes the focus back, it returns to the terminal or text field you were in.
+
 ## 1.10.8
 - Fixed: the desktop's top bar could show over Tapdeck: full screen is put back again (broken in 1.10.6), and in on-top mode Tapdeck takes the focus back after ~3 s, which hides the bar (not while an app you opened is in front).
 - Changed: Wi-Fi join failures are explained in plain words (out of range, Wi-Fi off, no IP address, no answer, adapter busy).

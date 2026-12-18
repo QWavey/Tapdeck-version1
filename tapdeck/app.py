@@ -42,6 +42,8 @@ class Tapdeck(MainPages):
         Pressable.gestures = Gestures(root)
         root.bind("<Escape>", lambda e: self.back())
         root.bind("<Key>", self._key)
+        root.bind_all("<FocusIn>", lambda e: setattr(self, "_last_focus", e.widget)
+                      if isinstance(e.widget, tk.Widget) and e.widget is not self.root else None, add="+")
         self.reload_apps()
         self.build()
         from .keynav import KeyNav
@@ -202,7 +204,11 @@ class Tapdeck(MainPages):
                 self.root.attributes("-fullscreen", True)     # makes the window manager re-apply it
                 self.root.attributes("-topmost", True)
                 self.root.lift()
-                self.root.focus_force()
+                # give the focus back to the widget that had it (the terminal, a text field), not
+                # to the bare window: keys typed then would go to "type to search" instead
+                last = getattr(self, "_last_focus", None)
+                target = last if last is not None and last.winfo_exists() else self.root
+                target.focus_force()
             except tk.TclError:
                 pass
 
@@ -480,8 +486,27 @@ class Tapdeck(MainPages):
         page, kw = self.stack[-1] if self.stack else ("home", {})
         self.go(page, push=False, direction=0, **kw)
 
+    def terminal_key(self, e):
+        """On the Terminal page every key belongs to the shell, even when the keyboard focus
+        slipped to the window itself. Returns True when the key was sent there."""
+        if self.overlay is not None or not self.stack or self.stack[-1][0] != "terminal":
+            return False
+        page = getattr(self, "current_page", None)
+        if page is None or not hasattr(page, "_key") or isinstance(e.widget, (tk.Entry, tk.Text)):
+            return False
+        try:
+            if e.widget is getattr(page, "canvas", None):
+                return False                     # the terminal got it itself already
+            page._key(e)
+            page.canvas.focus_set()              # and keep the focus there from now on
+        except tk.TclError:
+            return False
+        return True
+
     def _key(self, e):
         # typing a letter anywhere outside a text field starts a search
+        if self.terminal_key(e):
+            return "break"
         if isinstance(e.widget, (tk.Entry, tk.Text)) or self.overlay:
             return
         if e.char and e.char.isprintable() and e.char.strip() and not (e.state & 0x4):

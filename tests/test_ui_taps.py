@@ -88,6 +88,28 @@ class TapTests(unittest.TestCase):
         self.assertTrue(called, "... and still puts full screen back")
         app._want_full = False
 
+    def test_typing_on_terminal_page_goes_to_the_shell(self):
+        from tapdeck import term
+        if term.pyte is None:
+            self.skipTest("pyte not installed")
+        app = self.app
+        app.open_terminal()
+        self.pump(0.6)
+        self.assertEqual(app.stack[-1][0], "terminal")
+        sess = app.sessions[app.term_cur]
+        got = []
+        orig = sess.write
+        sess.write = lambda data: (got.append(data), orig(data))
+        app.root.focus_force()                     # the focus slipped to the window itself
+        self.pump(0.2)
+        for ch in "ls":
+            app.root.event_generate("<Key>", keysym=ch, when="now")
+        app.root.event_generate("<KeyPress-BackSpace>", when="now")
+        self.pump(0.3)
+        self.assertEqual(app.stack[-1][0], "terminal", "typing must not jump to Search or go Back")
+        self.assertIn(b"l", got)
+        self.assertIn(b"\x7f", got)
+
     def test_wizard_next_back_theme_skip(self):
         from tapdeck import wizard
         self.app.s.set("welcomed", False)

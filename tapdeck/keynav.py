@@ -25,6 +25,8 @@ class KeyNav:
         def handler(e):
             if isinstance(e.widget, (tk.Entry, tk.Text)):
                 return None          # let text fields handle their own keys
+            if getattr(self.app, "terminal_key", None) and self.app.terminal_key(e):
+                return "break"       # the Terminal page: arrows, Enter, Backspace go to the shell
             fn()
             return "break"
         return handler
