@@ -94,6 +94,9 @@ python -m tapdeck --preview --windowed      # or double-click preview.bat on Win
 
 Preview mode runs the real interface with **sample** apps, Wi-Fi networks, Bluetooth devices and a simulated update, and shows a **PREVIEW** badge. It changes nothing on your PC: no Wi-Fi, Bluetooth, apt or sudo calls. Any password of 4+ characters is accepted, Wi-Fi passwords need 8+, and `wlan0` refuses monitor mode while `wlan1` accepts it, so you can see both cases. Windows and macOS Python include Tk already.
 
+## Testing on the device
+Preview mode checks the screens; hardware has to be tried on the PocketTerm. [docs/DEVICE-TEST.md](docs/DEVICE-TEST.md) is a step-by-step checklist (Wi-Fi, monitor mode, hotspot, Bluetooth, update, rotation, each desktop).
+
 ## Install
 
 On the PocketTerm35, as your normal user (not root):

@@ -260,9 +260,13 @@ class MainPages:
                          relief="flat", highlightthickness=2, highlightcolor=p["acc"], highlightbackground=p["line"])
         entry.pack(side="left", fill="x", expand=True, ipady=8)
         state = {"kb": True}
+        pending = {"job": None}
         results = ScrollArea(self.body, bg=p["bg"])
 
         def render(*_):
+            pending["job"] = None
+            if not results.inner.winfo_exists():
+                return   # the page was left before the delayed redraw ran
             for w in results.inner.winfo_children():
                 w.destroy()
             found = catalog.search(self.apps, var.get())
@@ -312,7 +316,11 @@ class MainPages:
 
         entry.bind("<Key>", physical)
         entry.bind("<Return>", lambda e: key("\n"))
-        pending = {"job": None}
+        def cancel_pending(_e=None):
+            if pending["job"]:
+                self.root.after_cancel(pending["job"])
+                pending["job"] = None
+        results.bind("<Destroy>", cancel_pending, add="+")
 
         def render_soon(*_):
             if pending["job"]:
