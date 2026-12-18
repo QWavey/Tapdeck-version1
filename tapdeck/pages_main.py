@@ -7,7 +7,7 @@ from . import anim, catalog, setupwrap, terminal
 from .pages_conn import BluetoothPage, UpdatePage, WifiPage
 from .pages_extra import MonitorPage
 from .settings import ACCENTS, THEMES
-from .ui import Button, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
+from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
 
 
 class MainPages:
@@ -37,14 +37,41 @@ class MainPages:
                 last = app.letter
                 tk.Label(parent, text=last, bg=self.pal["bg"], fg=self.pal["acc"], font=self.f_bold,
                          anchor="w").pack(fill="x", padx=6, pady=(8, 0))
-            Row(parent, self.pal, app.name, app.comment, icon="term", font=self.f_bold, small=self.f_small,
-                command=lambda a=app: self.go("app", app_id=a.id), height=64, width=500).pack(fill="x")
+            self.app_row(parent, app)
+
+    def app_row(self, parent, app, sub=None):
+        fav = app.id in self.s["favourites"]
+        Row(parent, self.pal, app.name, sub if sub is not None else app.comment, icon="star" if fav else "term",
+            font=self.f_bold, small=self.f_small, command=lambda a=app: self.go("app", app_id=a.id),
+            on_long=lambda a=app: self.app_menu(a), height=64, width=500).pack(fill="x")
+
+    def app_menu(self, app):
+        fav = app.id in self.s["favourites"]
+        self.sheet(app.name, app.comment or app.command(), [
+            ("Open", "primary", lambda: self.launch(app)),
+            ("Remove from favourites" if fav else "Add to favourites", "normal", lambda: self.toggle_fav(app)),
+            ("Details", "normal", lambda: self.go("app", app_id=app.id))])
+
+    def toggle_fav(self, app, quiet=False):
+        favs = [x for x in self.s["favourites"] if x != app.id]
+        added = app.id not in self.s["favourites"]
+        if added:
+            favs.append(app.id)
+        self.s.set("favourites", favs)
+        if not quiet:
+            self.toast(f"{app.name} {'added to' if added else 'removed from'} favourites")
+        self.refresh()
+
+    def _note_recent(self, app):
+        rec = [app.id] + [x for x in self.s["recent"] if x != app.id]
+        self.s.set("recent", rec[:8])
 
     @staticmethod
     def _n(n):
         return f"{n} app" if n == 1 else f"{n} apps"
 
     def launch(self, app):
+        self._note_recent(app)
         if self.preview:
             self.toast(f"Preview: {app.name} would open in a terminal")
             return
@@ -72,7 +99,9 @@ class MainPages:
             upd = "last: " + self.s["last_update"].split(",")[0]
         else:
             upd = "apt full-upgrade"
+        nfav = len([a for a in self.apps if a.id in self.s["favourites"]])
         tiles = [("az", "All A–Z", self._n(len(self.apps)), lambda: self.go("all")),
+                 ("star", "Favourites", f"{nfav} + recent" if nfav else "hold an app to add", lambda: self.go("favourites")),
                  ("wifi", "Wi-Fi", ssid or "status & networks", lambda: self.go("wifi")),
                  ("bt", "Bluetooth", "power & devices", lambda: self.go("bluetooth")),
                  ("update", "Update", upd, lambda: self.go("update")),
@@ -80,6 +109,8 @@ class MainPages:
         for c in self.cats:
             tiles.append((c.icon, c.label, self._n(len(c.apps)), lambda c=c: self.go("category", key=c.key)))
         tiles.append(("sys", "System", "look, setup, power", lambda: self.go("system")))
+        hidden = set(self.s["hidden_tiles"])
+        tiles = [t for t in tiles if t[1] not in hidden or t[1] in ("All A–Z", "System")]
         tile_h = 170 if cols <= 3 else 140
         for i, (icon, label, sub, cmd) in enumerate(tiles):
             t = Tile(grid, p, icon, label, sub, command=cmd, hot=(i == 0), font=self.f_tile, small=self.f_small,
@@ -92,6 +123,26 @@ class MainPages:
                      font=self.f_body).grid(row=99, column=0, columnspan=cols, pady=8)
 
     # ------------------------------------------------------------ lists
+    def home_tile_names(self):
+        return (["Favourites", "Wi-Fi", "Bluetooth", "Update", "Monitor"] + [c.label for c in self.cats])
+
+    def page_favourites(self):
+        favs = [a for a in self.apps if a.id in self.s["favourites"]]
+        by_id = {a.id: a for a in self.apps}
+        recent = [by_id[i] for i in self.s["recent"] if i in by_id]
+        self.header("Favourites")
+        f = self.scroll().inner
+        p = self.pal
+        if not favs:
+            tk.Label(f, text="No favourites yet. Hold any app in a list (or tap the star on its page) to add it.",
+                     bg=p["bg"], fg=p["mut"], font=self.f_body, wraplength=580, justify="left", anchor="w").pack(fill="x", pady=8, padx=4)
+        for a in favs:
+            self.app_row(f, a)
+        if recent:
+            self._section(f, "Recently opened")
+            for a in recent:
+                self.app_row(f, a)
+
     def page_all(self):
         self.header("All apps", f"{len(self.apps)} · A–Z")
         self.letter_rows(self.scroll().inner, self.apps)
@@ -127,7 +178,10 @@ class MainPages:
         row.pack(side="bottom", fill="x")
         Button(row, p, "Open", icon="term", command=lambda: self.launch(app), kind="primary", font=self.f_key,
                height=72, width=260).pack(side="left", expand=True, fill="x", padx=(0, 8))
-        Button(row, p, "Back", command=self.back, font=self.f_key, height=72, width=200).pack(side="left", expand=True, fill="x")
+        fav = app.id in self.s["favourites"]
+        Button(row, p, "★" if fav else "☆", command=lambda: self.toggle_fav(app), kind="primary" if fav else "normal",
+               font=self.f_key, height=72, width=90).pack(side="left", padx=(0, 8))
+        Button(row, p, "Back", command=self.back, font=self.f_key, height=72, width=160).pack(side="left", expand=True, fill="x")
 
     # ------------------------------------------------------------ search
     def page_search(self, initial=""):
@@ -151,8 +205,7 @@ class MainPages:
             elif not found:
                 tk.Label(results.inner, text="No match.", bg=p["bg"], fg=p["mut"], font=self.f_body).pack(pady=12)
             for a in found[:40]:
-                Row(results.inner, p, a.name, a.comment, font=self.f_bold, small=self.f_small,
-                    command=lambda a=a: self.go("app", app_id=a.id), height=60, width=500).pack(fill="x")
+                self.app_row(results.inner, a)
             results.scroll_top()
 
         def key(k):
@@ -262,6 +315,16 @@ class MainPages:
         self._section(f, "Full screen")
         Segmented(f, p, [("auto", "Auto"), ("on", "On"), ("off", "Window")], self.s["fullscreen"],
                   lambda v: (self.s.set("fullscreen", v), self._geometry()), font=self.f_bold).pack(fill="x")
+        def build_tiles(body):
+            tk.Label(body, text="All A–Z and System always stay.", bg=p["bg"], fg=p["mut"], font=self.f_small,
+                     anchor="w").pack(fill="x", padx=4, pady=(4, 4))
+            for name in self.home_tile_names():
+                SwitchRow(body, p, name, "", name not in self.s["hidden_tiles"],
+                          lambda v, n=name: self.s.set("hidden_tiles", [x for x in self.s["hidden_tiles"] if x != n] + ([] if v else [n])),
+                          font=self.f_bold, small=self.f_small, height=54).pack(fill="x", pady=(0, 3))
+        tk.Frame(f, bg=p["bg"], height=8).pack()
+        Expander(f, p, "Home screen tiles", build_tiles, font=self.f_bold, small=self.f_small,
+                 sub="show or hide each tile").pack(fill="x")
         self._section(f, "Behaviour")
         for key, title, sub in (("animations", "Animations", "slides, switches, press feedback"),
                                 ("show_status", "Status bar", "network, temperature, clock at the top"),

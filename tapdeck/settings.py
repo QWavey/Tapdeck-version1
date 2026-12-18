@@ -18,6 +18,9 @@ DEFAULTS = {
     "setup_script": "",
     "animations": True,
     "last_update": "",
+    "favourites": [],          # app ids
+    "recent": [],              # app ids, newest first
+    "hidden_tiles": [],        # home tile keys the user turned off
 }
 
 ACCENTS = {
