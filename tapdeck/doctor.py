@@ -16,6 +16,36 @@ def _safe(fn, default="error"):
         return f"{default}: {exc}"
 
 
+def usb_c_port():
+    """What is plugged into the Pi's USB-C (dwc2) controller. Decides whether a plug-and-play USB
+    link to a PC is possible: the port can only be a USB device if nothing needs it as a host."""
+    import glob
+    for bus in glob.glob("/sys/bus/usb/devices/usb*"):
+        try:
+            drv = os.path.basename(os.readlink(os.path.join(bus, "device", "driver")))
+        except OSError:
+            continue
+        if drv != "dwc2":
+            continue
+        n = os.path.basename(bus)[3:]
+        devs = []
+        for d in glob.glob(f"/sys/bus/usb/devices/{n}-*"):
+            if ":" in os.path.basename(d):
+                continue
+            try:
+                with open(os.path.join(d, "product")) as fh:
+                    devs.append(fh.read().strip())
+            except OSError:
+                devs.append(os.path.basename(d))
+        if devs:
+            return (f"host mode, in use by: {', '.join(devs)} -> a USB link to a PC is NOT possible "
+                    "without losing that device")
+        return "host mode, nothing plugged in -> a plug-and-play USB link to a PC IS possible"
+    if os.path.exists("/sys/class/udc") and os.listdir("/sys/class/udc"):
+        return "device mode available (" + ", ".join(os.listdir("/sys/class/udc")) + ")"
+    return "no dwc2 USB-C controller found"
+
+
 def report():
     from . import audio, bt, catalog, monitor, net, screen, sysinfo, terminal
     from .settings import config_file
@@ -59,6 +89,7 @@ def report():
     a = _safe(audio.status, {})
     add(f"  audio       {a.get('tool') if isinstance(a, dict) else a}")
     add(f"  status bar  {_safe(sysinfo.snapshot)}")
+    add(f"  usb-c port  {_safe(usb_c_port)}")
     thr = _safe(monitor.throttled)
     add(f"  pi power    {'fine' if thr == [] else (thr if thr else 'unknown (no vcgencmd)')}")
     return "\n".join(lines)
