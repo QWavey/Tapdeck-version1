@@ -762,7 +762,8 @@ class Slider(tk.Canvas):
         w, h = self.winfo_width(), self.winfo_height()
         r = h / 2
         th = 10
-        round_rect(self, r - th / 2, r - th / 2, w - r + th / 2, r + th / 2, th / 2, fill=p["tile2"], outline="")
+        track = anim.mix(self["bg"], p["fg"], 0.18)   # visible on light, dark and contrast themes
+        round_rect(self, r - th / 2, r - th / 2, w - r + th / 2, r + th / 2, th / 2, fill=track, outline="")
         x = r + (w - 2 * r) * self.value
         round_rect(self, r - th / 2, r - th / 2, max(x, r + th / 2), r + th / 2, th / 2, fill=p["acc"], outline="")
         self.create_oval(x - r + 6, 6, x + r - 6, h - 6, fill="#ffffff", outline=p["acc"], width=3)
