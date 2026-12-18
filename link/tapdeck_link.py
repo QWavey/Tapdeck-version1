@@ -87,15 +87,16 @@ class LinkApp:
         self.addr.pack(side="left", fill="x", expand=True, ipady=6)
         self.addr.insert(0, "192.168.")
         self._btn(row, "Connect", lambda: self.ask_password(self.addr.get().strip())).pack(side="left", padx=(8, 0))
-        self._refresh_list()
+        self._list_token = object()          # only the newest start screen keeps refreshing
+        self._refresh_list(self._list_token)
 
     def _btn(self, parent, text, cmd, primary=True):
         return tk.Button(parent, text=text, command=cmd, font=BOLD, relief="flat", cursor="hand2",
                          bg=ACC if primary else TILE, fg="#141414" if primary else FG,
                          activebackground="#d9ae00", padx=14, pady=6)
 
-    def _refresh_list(self):
-        if not self.list.winfo_exists() or self.client:
+    def _refresh_list(self, token):
+        if token is not self._list_token or not self.list.winfo_exists() or self.client:
             return
         for w in self.list.winfo_children():
             w.destroy()
@@ -108,7 +109,7 @@ class LinkApp:
             tk.Label(r, text=info.get("name", ip), bg=TILE, fg=FG, font=BOLD, anchor="w").pack(side="left")
             tk.Label(r, text=f"  {ip} · Tapdeck {info.get('version', '?')}", bg=TILE, fg=MUT, font=FONT).pack(side="left")
             self._btn(r, "Connect", lambda ip=ip, port=info.get("port", 5900): self.ask_password(f"{ip}:{port}")).pack(side="right")
-        self.root.after(1500, self._refresh_list)
+        self.root.after(1500, self._refresh_list, token)
 
     def ask_password(self, address):
         if not address:
