@@ -893,7 +893,7 @@ class MainPages:
 
     def _restart(self):
         self.shutdown()
-        args = [a for a in sys.argv[1:]]
+        args = [a for a in sys.argv[1:] if a.startswith("--")]    # only Tapdeck's own flags
         os.execv(sys.executable, [sys.executable, "-m", "tapdeck"] + args)
 
     def page_sys_about(self):
