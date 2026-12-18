@@ -609,30 +609,64 @@ class BluetoothPage:
 
 # ====================================================================== Update
 class UpdatePage:
+    """Simple: one Update button (and Check). Advanced: upgrade mode, autoremove, clean, repair."""
+
     def __init__(self, app):
         self.app = app
         self.show_log = False
         app.header("System update")
-        self.box = tk.Frame(app.body, bg=app.pal["bg"])
-        self.box.pack(fill="both", expand=True, padx=12, pady=(0, 8))
+        self.area = app.scroll()
+        self.box = self.area.inner
+        self.reboot = False
+        app.bg(lambda: app.reboot_required(), self._reboot_known)
         self.render()
+
+    def _reboot_known(self, need):
+        self.reboot = need is True
+        if self.box.winfo_exists() and (self.app.update_job is None or self.app.update_job.state != "running"):
+            self.render()
 
     def render(self):
         app, p = self.app, self.app.pal
+        if not self.box.winfo_exists():
+            return
         for w in self.box.winfo_children():
             w.destroy()
         job = app.update_job
         last = app.s["last_update"]
-        if job is None:
-            _card(app, self.box, "update", "Ready to update",
-                  [f"Last update: {last}" if last else "Not updated from Tapdeck yet",
-                   "Runs apt update, full-upgrade, autoremove and clean in the background. No terminal."])
+        if self.reboot and not (job and job.state == "running"):
+            bar = tk.Frame(self.box, bg="#f2a200", padx=12, pady=8)
+            bar.pack(fill="x", pady=(0, 6))
+            tk.Label(bar, text="A restart is needed to finish the last update.", bg="#f2a200", fg="#141414",
+                     font=app.f_bold, anchor="w").pack(side="left", fill="x", expand=True)
+            Button(bar, p, "Reboot", kind="danger", font=app.f_bold, height=44, width=110, bg="#f2a200",
+                   command=lambda: app.confirm("Reboot now?", "Unsaved work in other apps is lost.", "Reboot",
+                                               lambda: app._power("reboot"), danger=True)).pack(side="right")
+        if job is None or job.state != "running":
+            if job is None:
+                _card(app, self.box, "update", "Ready to update",
+                      [f"Last update: {last}" if last else "Not updated from Tapdeck yet",
+                       "Runs in the background. No terminal."])
+            else:
+                ok = job.state == "done"
+                took = int((job.finished or time.time()) - job.started)
+                _card(app, self.box, "shield" if ok else "x", job.summary(),
+                      [f"Finished in {took // 60} min {took % 60} s" if ok else job.detail],
+                      "#2fbf71" if ok else "#f0524f")
+                if ok and job.kind == "check" and job.upgradable:
+                    self._upgradable_list(job.upgradable)
             Button(self.box, p, "Update now", icon="update", kind="primary", font=app.f_key, height=72, width=400,
-                   command=self.start).pack(fill="x", pady=(8, 0))
-            return
-        if job.state == "running":
+                   command=lambda: self.start("update")).pack(fill="x", pady=(8, 0))
+            row = tk.Frame(self.box, bg=p["bg"])
+            row.pack(fill="x", pady=(8, 0))
+            Button(row, p, "Check for updates", icon="search", font=app.f_bold, height=56, width=240,
+                   command=lambda: self.start("check")).pack(side="left", expand=True, fill="x", padx=(0, 6))
+            if job is not None:
+                Button(row, p, "Hide details" if self.show_log else "Show details", font=app.f_bold, height=56,
+                       width=200, command=self.toggle_log).pack(side="left", expand=True, fill="x")
+        else:
             _card(app, self.box, "refresh", f"Step {max(1, job.step)} of {job.total}: {job.step_label}",
-                  ["Keep the PocketTerm powered. You can leave this page; the update keeps going."])
+                  ["Keep the PocketTerm powered. You can leave this page; it keeps going."])
             self.bar = ProgressBar(self.box, p, height=16)
             self.bar.pack(fill="x", pady=(6, 4))
             self.bar.set(job.progress)
@@ -641,36 +675,56 @@ class UpdatePage:
             self.detail = tk.Label(self.box, text="", bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w",
                                    justify="left", wraplength=600)
             self.detail.pack(fill="x")
-        else:
-            ok = job.state == "done"
-            took = int((job.finished or time.time()) - job.started)
-            _card(app, self.box, "shield" if ok else "x", job.summary(),
-                  [f"Finished in {took // 60} min {took % 60} s" if ok else job.detail], "#2fbf71" if ok else "#f0524f")
-            row = tk.Frame(self.box, bg=p["bg"])
-            row.pack(fill="x", pady=(8, 0))
-            Button(row, p, "Run again" if ok else "Try again", icon="refresh", kind="primary", font=app.f_bold,
-                   height=60, width=200, command=self.start).pack(side="left", expand=True, fill="x", padx=(0, 6))
-            Button(row, p, "Hide details" if self.show_log else "Show details", font=app.f_bold, height=60, width=200,
-                   command=self.toggle_log).pack(side="left", expand=True, fill="x")
-        if job.state == "running":
             Button(self.box, p, "Hide details" if self.show_log else "Show details", font=app.f_bold, height=52,
                    width=200, command=self.toggle_log).pack(fill="x", pady=(8, 0))
-        if self.show_log:
+        if self.show_log and job is not None:
             self.log = tk.Text(self.box, bg=p["bar"], fg=p["fg"], font=("DejaVu Sans Mono", app.f_small[1]),
-                               relief="flat", height=8, wrap="char", highlightthickness=0)
-            self.log.pack(fill="both", expand=True, pady=(8, 0))
+                               relief="flat", height=9, wrap="char", highlightthickness=0)
+            self.log.pack(fill="x", pady=(8, 0))
             self.log.insert("end", "\n".join(filter(None, (_log_line(l) for l in job.log[-300:]))))
             self.log.see("end")
             self.log.configure(state="disabled")
+        if job is None or job.state != "running":
+            tk.Frame(self.box, bg=p["bg"], height=6).pack()
+            Expander(self.box, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
+                     sub="upgrade mode, cleanup, repair").pack(fill="x", pady=(4, 10))
         self.update_view()
-        if self._on_change not in job.listeners:
+        if job is not None and self._on_change not in job.listeners:
             job.listeners.append(self._on_change)
+
+    def _upgradable_list(self, items):
+        app, p = self.app, self.app.pal
+        lst = tk.Frame(self.box, bg=p["tile"], padx=12, pady=6)
+        lst.pack(fill="x", pady=(0, 4))
+        for name, new, old in items[:25]:
+            r = tk.Frame(lst, bg=p["tile"])
+            r.pack(fill="x")
+            tk.Label(r, text=name, bg=p["tile"], fg=p["fg"], font=app.f_small, anchor="w").pack(side="left")
+            tk.Label(r, text=(f"{old} → " if old else "") + new, bg=p["tile"], fg=p["mut"], font=app.f_small,
+                     anchor="e").pack(side="right")
+        if len(items) > 25:
+            tk.Label(lst, text=f"… and {len(items) - 25} more", bg=p["tile"], fg=p["mut"], font=app.f_small,
+                     anchor="w").pack(fill="x")
+
+    def _advanced(self, body):
+        app, p = self.app, self.app.pal
+        for key, title, sub in (("upd_full", "Full upgrade", "like apt full-upgrade; off = safe 'apt upgrade' "
+                                                               "that never removes packages"),
+                                ("upd_autoremove", "Remove unused packages", "apt autoremove after upgrading"),
+                                ("upd_clean", "Clean the download cache", "apt clean; frees space on the SD card")):
+            SwitchRow(body, p, title, sub, app.s[key], lambda v, k=key: app.s.set(k, v), font=app.f_bold,
+                      small=app.f_small).pack(fill="x", pady=(0, 4))
+        Row(body, p, "Repair interrupted installs", "dpkg --configure -a, then fix broken dependencies",
+            icon="tool", font=app.f_bold, small=app.f_small, command=lambda: self.start("repair"),
+            height=62, width=500).pack(fill="x", pady=(4, 0))
 
     def _on_change(self):
         if not self.box.winfo_exists():
             raise RuntimeError("page gone")  # removes this listener
         job = self.app.update_job
         if job.state != "running" or getattr(self, "_shown_step", None) != job.step:
+            if job.state != "running":
+                self.app.bg(self.app.reboot_required, self._reboot_known)
             self.render()
             return
         self.update_view()
@@ -683,7 +737,7 @@ class UpdatePage:
         self.bar.set(job.progress)
         self.pct.configure(text=f"{int(job.progress * 100)} %")
         self.detail.configure(text=job.detail)
-        if self.show_log and self.log.winfo_exists():
+        if self.show_log and getattr(self, "log", None) is not None and self.log.winfo_exists():
             l = _log_line(job.log[-1]) if job.log else ""
             if l:
                 self.log.configure(state="normal")
@@ -695,24 +749,29 @@ class UpdatePage:
         self.show_log = not self.show_log
         self.render()
 
-    def start(self):
+    def start(self, kind="update"):
         app = self.app
         if app.update_job and app.update_job.state == "running":
             return
+        s = app.s
+        script = {"update": lambda: updater.build_script(s["upd_full"], s["upd_autoremove"], s["upd_clean"]),
+                  "check": lambda: updater.CHECK_SCRIPT, "repair": lambda: updater.REPAIR_SCRIPT}[kind]()
+        reason = {"update": "update the system", "check": "check for updates", "repair": "repair the package system"}[kind]
 
         def go():
             job = updater.UpdateJob()
+            job.kind = kind
             app.update_job = job
 
             def done(rc, out):
                 job.finish(rc)
-                if rc == 0:
+                if rc == 0 and kind == "update":
                     app.s.set("last_update", time.strftime("%d %b %Y, %H:%M"))
                 app.toast(job.summary())
-            app.root_runner.run(updater.SCRIPT, on_line=job.feed, on_done=done)
+            app.root_runner.run(script, on_line=job.feed, on_done=done)
             if self.box.winfo_exists():
                 self.render()
-        app.as_root("update the system", None, None, then=go)
+        app.as_root(reason, None, None, then=go)
 
 
 def _ip_ok(text):

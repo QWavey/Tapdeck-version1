@@ -21,6 +21,9 @@ DEFAULTS = {
     "favourites": [],          # app ids
     "recent": [],              # app ids, newest first
     "hidden_tiles": [],        # home tile keys the user turned off
+    "upd_full": True,          # full-upgrade (else safe upgrade)
+    "upd_autoremove": True,
+    "upd_clean": True,
 }
 
 ACCENTS = {

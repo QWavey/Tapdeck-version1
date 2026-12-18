@@ -360,6 +360,12 @@ class Tapdeck(MainPages):
         """Full-screen text input with the on-screen keyboard. on_submit(text, dialog)."""
         return TextDialog(self, title, prompt, on_submit, secret, ok_label, initial, on_cancel, validate)
 
+    def reboot_required(self):
+        if self.preview:
+            return bool(getattr(self.root_runner, "updated", False))
+        from .updater import reboot_required
+        return reboot_required()
+
     def open_quick(self):
         if self.overlay is None:
             from .quick import open_quick

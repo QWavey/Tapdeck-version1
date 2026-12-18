@@ -211,10 +211,27 @@ class PreviewRoot:
             self.net.mode[iface] = "monitor" if state == "on" else "managed"
             self.tk.after(900, lambda: on_done and on_done(0, f"{iface} switched"))
             return
+        if "@@UPGRADABLE" in script:
+            lines = ["@@STEP 1 1 Refreshing package lists"] + [f"dlstatus:{i}:{i * 20}:Retrieving file {i} of 5" for i in range(1, 6)]
+            lines += ["@@UPGRADABLE"] + [f"{n}/kali-rolling {v} arm64 [upgradable from: {o}]" for n, v, o in (
+                ("libc6", "2.41-9", "2.41-7"), ("openssl", "3.5.1-1", "3.5.0-2"), ("firefox-esr", "128.6.0esr-1", "128.5.1esr-1"),
+                ("python3.13", "3.13.5-2", "3.13.4-1"), ("raspi-firmware", "1.20251201", "1.20251015"))] + ["@@DONE"]
+            self._play(lines, on_line, on_done)
+            return
+        if "dpkg --configure -a" in script:
+            self._play(["@@STEP 1 2 Finishing interrupted installs", "@@STEP 2 2 Fixing broken dependencies",
+                        "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.", "@@DONE"], on_line, on_done)
+            return
         if "@@STEP" in script:
+            self.updated = True
             self._fake_update(on_line, on_done)
             return
         self.tk.after(500, lambda: on_done and on_done(0, ""))
+
+    def _play(self, lines, on_line, on_done):
+        for i, l in enumerate(lines):
+            self.tk.after(220 * (i + 1), lambda l=l: on_line and on_line(l))
+        self.tk.after(220 * (len(lines) + 2), lambda: on_done and on_done(0, ""))
 
     def _fake_update(self, on_line, on_done):
         lines = ["@@STEP 1 4 Refreshing package lists"]

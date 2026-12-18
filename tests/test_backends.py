@@ -176,3 +176,32 @@ class MonitorTests(unittest.TestCase):
             r = s.sample()
         self.assertAlmostEqual(r["cpu"], 50.0)  # 100 busy of 200 total ticks
         self.assertEqual(len(r["cores"]), 1)
+
+
+class UpdateOptionTests(unittest.TestCase):
+    def test_build_script_options(self):
+        safe = updater.build_script(full=False, autoremove=False, clean=False)
+        self.assertIn("-y upgrade", safe)
+        self.assertNotIn("full-upgrade", safe)
+        self.assertNotIn("autoremove", safe)
+        self.assertIn("@@STEP 2 2", safe)
+
+    def test_check_parses_upgradable(self):
+        j = updater.UpdateJob()
+        j.kind = "check"
+        for l in ["@@STEP 1 1 Refreshing package lists", "@@UPGRADABLE",
+                  "libc6/kali-rolling 2.41-9 arm64 [upgradable from: 2.41-7]",
+                  "openssl/kali-rolling 3.5.1-1 arm64 [upgradable from: 3.5.0-2]", "@@DONE"]:
+            j.feed(l)
+        j.finish(0)
+        self.assertEqual(j.upgradable[0], ("libc6", "2.41-9", "2.41-7"))
+        self.assertEqual(j.summary(), "2 updates available")
+
+    def test_summary_by_label_when_autoremove_off(self):
+        j = updater.UpdateJob()
+        for l in ["@@STEP 1 3 Refreshing package lists", "@@STEP 2 3 Upgrading packages",
+                  "4 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.",
+                  "@@STEP 3 3 Cleaning the package cache"]:
+            j.feed(l)
+        j.finish(0)
+        self.assertEqual(j.summary(), "Up to date · 4 packages upgraded")
