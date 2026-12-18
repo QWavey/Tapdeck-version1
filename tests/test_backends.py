@@ -327,3 +327,31 @@ class ProgramTests(unittest.TestCase):
         for exec_line, prog in cases.items():
             with self.subTest(exec_line=exec_line):
                 self.assertEqual(App("x", "x", "", exec_line, True).program(), prog)
+
+
+class EjectTests(unittest.TestCase):
+    def test_removable_mount_walks_up(self):
+        from tapdeck import files
+        mounts = {"/media/kali/STICK"}
+        with mock.patch.object(files.os.path, "ismount", lambda p: p in mounts or p == "/"), \
+                mock.patch.object(files.os.path, "abspath", lambda p: p):
+            self.assertEqual(files.removable_mount("/media/kali/STICK/a/b.txt"), "/media/kali/STICK")
+            self.assertIsNone(files.removable_mount("/home/kali/Downloads"))
+
+    def test_eject_falls_back_to_udisksctl(self):
+        from tapdeck import files
+        calls = []
+
+        def fake_run(argv, timeout=20):
+            calls.append(argv[:2])
+            if argv[0] == "gio":
+                return 1, "gio failed"
+            if argv[0] == "findmnt":
+                return 0, "/dev/sda1\n"
+            return 0, ""
+        with mock.patch.object(files.shutil, "which", lambda n: "/usr/bin/" + n), \
+                mock.patch.object(files, "run_user", fake_run):
+            ok, _ = files.eject("/media/kali/STICK")
+        self.assertTrue(ok)
+        self.assertIn(["udisksctl", "unmount"], calls)
+        self.assertIn(["udisksctl", "power-off"], calls)

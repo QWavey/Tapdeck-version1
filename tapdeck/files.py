@@ -157,3 +157,33 @@ def kind(entry):
     if ext in (".pcap", ".pcapng", ".cap"):
         return "capture"
     return "file"
+
+
+def removable_mount(path):
+    """The mount point of a removable drive that `path` is on, or None."""
+    p = os.path.abspath(path)
+    while True:
+        if os.path.ismount(p) and (p.startswith("/media/") or p.startswith("/run/media/")):
+            return p
+        parent = os.path.dirname(p)
+        if parent == p:
+            return None
+        p = parent
+
+
+def eject(mount_point):
+    """Unmount (and power off) a removable drive. Returns (ok, message)."""
+    if shutil.which("gio"):
+        rc, out = run_user(["gio", "mount", "-e", mount_point], timeout=30)
+        if rc == 0:
+            return True, ""
+    if shutil.which("udisksctl") and shutil.which("findmnt"):
+        rc, dev = run_user(["findmnt", "-no", "SOURCE", mount_point])
+        dev = dev.strip()
+        if rc == 0 and dev.startswith("/dev/"):
+            rc, out = run_user(["udisksctl", "unmount", "-b", dev], timeout=30)
+            if rc != 0:
+                return False, out or "unmount failed (is a file still open?)"
+            run_user(["udisksctl", "power-off", "-b", dev], timeout=30)
+            return True, ""
+    return False, "no gio or udisksctl to eject with"

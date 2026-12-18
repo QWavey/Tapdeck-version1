@@ -55,7 +55,7 @@ Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **
 **Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use.
 
 ### Files tile
-Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures and USB drives. Tap a file: **Open** (default app), **Edit in terminal** (nano, for text files), **Rename**, **Details**, **Move to trash** (the desktop's Trash, so you can restore it). **Advanced**: hidden files, sort by name / newest / largest, new folder, terminal here.
+Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures and USB drives. Tap a file: **Open** (default app), **Edit in terminal** (nano, for text files), **Rename**, **Details**, **Move to trash** (the desktop's Trash, so you can restore it). **Advanced**: hidden files, sort by name / newest / largest, new folder, terminal here. On a USB drive an **Eject** button unmounts it and powers it down so it can be pulled safely.
 
 ### Quick extras
 Quick settings has a **Screenshot** button (saved to `~/Pictures/Screenshots`). Wi-Fi → Advanced has **Test connection** (router, DNS, internet). The first start shows a short welcome tour; Look & feel → Advanced brings it back and has **Reset all settings**.
@@ -106,6 +106,7 @@ git clone https://github.com/QWavey/Tapdeck-version1.git
 cd Tapdeck-version1
 ./install.sh              # app menu entry "Tapdeck"
 ./install.sh --autostart  # also start it when you log in
+./install.sh --extras     # also install optional helpers that are missing (brightnessctl, udisks2, iw, ...)
 ```
 
 The only system package it needs is `python3-tk`. The installer asks for sudo once to install it if it's missing. Everything else goes into your home folder:

@@ -3,14 +3,16 @@
 #   ./install.sh              install, add an app menu entry
 #   ./install.sh --autostart  also start Tapdeck when you log in (KDE, GNOME, XFCE)
 #   ./install.sh --no-deps    skip the apt step (python3-tk)
+#   ./install.sh --extras     also install optional helpers (brightness, eject, Wi-Fi tools)
 set -euo pipefail
 
-AUTOSTART=0; DEPS=1
+AUTOSTART=0; DEPS=1; EXTRAS=0
 for a in "$@"; do
   case "$a" in
     --autostart) AUTOSTART=1 ;;
     --no-deps) DEPS=0 ;;
-    -h|--help) sed -n '2,5p' "$0"; exit 0 ;;
+    --extras) EXTRAS=1 ;;
+    -h|--help) sed -n '2,6p' "$0"; exit 0 ;;
     *) echo "Unknown option: $a"; exit 2 ;;
   esac
 done
@@ -34,6 +36,23 @@ if ! python3 -c 'import tkinter' 2>/dev/null; then
   fi
 fi
 fc-list 2>/dev/null | grep -qi "DejaVu Sans" || echo "    tip: sudo apt install fonts-dejavu-core for the intended font"
+
+if [ "$EXTRAS" = 1 ]; then
+  # tool -> package; only missing ones are installed
+  WANT=""
+  for pair in nmcli:network-manager iw:iw rfkill:rfkill bluetoothctl:bluez brightnessctl:brightnessctl \
+              iwgetid:wireless-tools udisksctl:udisks2 xdg-open:xdg-utils xrandr:x11-xserver-utils; do
+    tool=${pair%%:*}; pkg=${pair#*:}
+    command -v "$tool" >/dev/null 2>&1 || WANT="$WANT $pkg"
+  done
+  if [ -n "$WANT" ]; then
+    echo "    installing optional helpers:$WANT"
+    # shellcheck disable=SC2086
+    sudo apt-get install -y $WANT
+  else
+    echo "    optional helpers already installed"
+  fi
+fi
 
 mkdir -p "$DEST" "$BIN" "$APPS" "$ICONS"
 rm -rf "$DEST/tapdeck"

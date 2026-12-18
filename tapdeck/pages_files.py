@@ -28,6 +28,10 @@ class FilesPage:
         parent = os.path.dirname(self.path.rstrip("/\\")) or "/"
         Button(top, p, "Up", icon="back", command=lambda: app.go("files", path=parent), font=app.f_small,
                height=44, width=86).pack(side="left")
+        mount = fs.removable_mount(self.path)
+        if mount:
+            Button(top, p, "Eject", icon="power", command=lambda: self._eject(mount), kind="primary",
+                   font=app.f_small, height=44, width=100).pack(side="right")
         tk.Label(top, text=_short(self.path, self.home), bg=p["bg"], fg=p["fg"], font=app.f_bold, anchor="w").pack(
             side="left", fill="x", expand=True, padx=10)
         pl = tk.Frame(app.body, bg=p["bg"])
@@ -124,6 +128,19 @@ class FilesPage:
         ok, msg = terminal.open_in_terminal("Terminal", f"cd {shlex.quote(path)} && exec \"${{SHELL:-bash}}\" -l",
                                             self.app.s["terminal"], "close")
         self.app.toast(msg)
+
+    def _eject(self, mount):
+        app = self.app
+        app.toast("Ejecting…")
+
+        def done(res):
+            ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
+            if ok:
+                app.toast("Safe to remove the drive")
+                app.go("files", path=app.files_backend.home())
+            else:
+                app.toast(msg[:110])
+        app.bg(lambda: app.files_backend.eject(mount), done)
 
     def _rename(self, e):
         app = self.app
