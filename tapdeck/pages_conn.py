@@ -801,7 +801,7 @@ class UpdatePage:
                                                lambda: app._power("reboot"), danger=True)).pack(side="right")
         if job is None or job.state != "running":
             if job is None and self.online is False:
-                _card(app, self.box, "wifi", "No internet connection",
+                _card(app, self.box, "wifi_off", "No internet connection",
                       ["Updates need the internet. Connect to Wi-Fi or plug in a cable, then come back.",
                        f"Last update: {last}" if last else "Not updated from Tapdeck yet"], "#f2a200")
                 Button(self.box, p, "Open Wi-Fi", icon="wifi", kind="primary", font=app.f_key, height=64, width=400,

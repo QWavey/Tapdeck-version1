@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.6
+- Changed: a failed screenshot shows the whole reason, with a button to install the missing tool.
+- Changed: the Update page's "No internet connection" card shows the crossed-out Wi-Fi icon.
+- Improved: closing Tapdeck stops every pending timer.
+
 ## 1.10.5
 - Fixed: Screenshot said "no suitable tool found": it now also uses the desktop's own screenshot service (GNOME/KDE Wayland; GNOME may ask once to allow it), and updates install the right screenshot tool.
 - Fixed: Wi-Fi plug-in notices show "monitor mode: yes/no" again.
