@@ -1112,6 +1112,10 @@ def _log_line(line):
 
 
 def _short(text):
+    from .net import explain_nmcli
+    nice = explain_nmcli(text)
+    if nice:
+        return nice
     lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
     msg = lines[-1] if lines else "Failed"
     msg = msg.replace("Error: ", "")

@@ -117,6 +117,7 @@ class Tapdeck(MainPages):
         if not self.s["on_top"]:
             return
         self._aside_until = time.monotonic() + 2.0   # ignore focus blips while the app window opens
+        self._aside = True                          # don't pull focus back while that app is in use
         try:
             self.root.attributes("-topmost", False)
             self.root.lower()
@@ -125,6 +126,7 @@ class Tapdeck(MainPages):
 
     def _regain_top(self, e=None):
         if self.s["on_top"] and time.monotonic() > getattr(self, "_aside_until", 0):
+            self._aside = False                     # you came back to Tapdeck
             try:
                 self.root.attributes("-topmost", True)
             except tk.TclError:
@@ -176,7 +178,33 @@ class Tapdeck(MainPages):
         if getattr(self, "_closing", False):
             return
         self._check_full()
-        self._full_job = self.root.after(1500, self._full_tick)
+        self._keep_front()
+        self._tick_full_job = self.root.after(1500, self._full_tick)
+
+    def _keep_front(self):
+        """GNOME and KDE show their top bar over a full-screen window as soon as it loses focus.
+        In on-top mode, take focus back (and re-assert full screen) when nothing of ours has it,
+        unless an app you opened from Tapdeck is in front."""
+        if not (self.s["on_top"] and getattr(self, "_want_full", False)) or getattr(self, "_aside", False):
+            self._unfocused = 0
+            return
+        try:
+            has_focus = self.root.focus_get() is not None
+        except (tk.TclError, KeyError):
+            has_focus = True                    # a focused popup Tk doesn't know: leave it alone
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        covered = self.root.winfo_rooty() <= 0 and self.root.winfo_height() >= sh and self.root.winfo_width() >= sw
+        self._unfocused = 0 if (has_focus and covered) else getattr(self, "_unfocused", 0) + 1
+        if self._unfocused >= 2:                # ~3 s: not a passing blip
+            self._unfocused = 0
+            try:
+                self.root.attributes("-fullscreen", False)
+                self.root.attributes("-fullscreen", True)     # makes the window manager re-apply it
+                self.root.attributes("-topmost", True)
+                self.root.lift()
+                self.root.focus_force()
+            except tk.TclError:
+                pass
 
     def _apply_cursor(self):
         """No mouse pointer on the touchscreen (full screen); normal pointer in a window."""
@@ -336,7 +364,7 @@ class Tapdeck(MainPages):
                 s.close()          # hang up programs running in Tapdeck terminals
             except Exception:
                 pass
-        for name in ("_tick_job", "_clock_job", "_full_job"):
+        for name in ("_tick_job", "_clock_job", "_full_job", "_tick_full_job"):
             job = getattr(self, name, None)
             if job:
                 try:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.8
+- Fixed: the desktop's top bar could show over Tapdeck: full screen is put back again (broken in 1.10.6), and in on-top mode Tapdeck takes the focus back after ~3 s, which hides the bar (not while an app you opened is in front).
+- Changed: Wi-Fi join failures are explained in plain words (out of range, Wi-Fi off, no IP address, no answer, adapter busy).
+
 ## 1.10.7
 - Changed: a failed system update says what went wrong in plain words (no internet, another installer running, interrupted install, storage full, wrong clock, expired signing key, mirror busy), with a button that fixes it where possible.
 

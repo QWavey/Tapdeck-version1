@@ -174,6 +174,29 @@ def set_radio(on):
     return _act(["nmcli", "radio", "wifi", "on" if on else "off"])
 
 
+NM_PROBLEMS = [
+    (("no network with ssid",), "That network is not in range any more. Refresh the list and try again."),
+    (("wi-fi is disabled", "radio is disabled", "wireless is disabled"), "Wi-Fi is switched off. Turn it on first."),
+    (("ip configuration could not be reserved", "no ip", "dhcp"),
+     "Joined the network, but it gave no IP address. The router may be full or need a login page."),
+    (("timeout", "timed out"), "The network did not answer. Move closer to the router and try again."),
+    (("802.1x", "supplicant"), "The network refused the login (wrong password or an enterprise network)."),
+    (("not authorized", "insufficient privileges"), "Your user may not change Wi-Fi without the sudo password."),
+    (("no suitable device", "device not managed", "is not available"),
+     "This Wi-Fi adapter is busy or not managed (monitor mode?). Switch it back to managed mode."),
+    (("networkmanager is not running", "could not create nmclient"), "NetworkManager is not running."),
+]
+
+
+def explain_nmcli(out):
+    """Plain-language reason for an nmcli failure, or None."""
+    low = (out or "").lower()
+    for pats, msg in NM_PROBLEMS:
+        if any(p in low for p in pats):
+            return msg
+    return None
+
+
 def connect(ssid, password=None, iface=None, hidden=False):
     if ssid in known_networks() and not password:
         return _act(["nmcli", "connection", "up", "id", ssid], timeout=60)

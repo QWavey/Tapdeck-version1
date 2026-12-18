@@ -56,6 +56,38 @@ class TapTests(unittest.TestCase):
         from tapdeck.ui import Button
         return self.find(Button, lambda b: b.text == label and str(b).startswith(str(self.app.overlay)))
 
+    def test_on_top_takes_focus_back_but_not_from_an_opened_app(self):
+        app = self.app
+        app.s.set("on_top", True)
+        app._want_full = True
+        calls = []
+        app.root.focus_get = lambda: None                       # something else has focus
+        app.root.focus_force = lambda: calls.append("focus")
+        app._keep_front()
+        self.assertEqual(calls, [], "one tick is a blip")
+        app._keep_front()
+        self.assertEqual(calls, ["focus"], "after ~3 s Tapdeck takes focus back (the top bar hides)")
+        app.step_aside()                                        # you opened an app from Tapdeck
+        for _ in range(4):
+            app._keep_front()
+        self.assertEqual(calls, ["focus"], "an app you opened keeps the focus")
+        app._aside_until = 0
+        app._regain_top()                                       # you came back to Tapdeck
+        self.assertFalse(app._aside)
+        app.s.set("on_top", False)
+
+    def test_fullscreen_watchdog_schedules_refull(self):
+        """Regression (1.10.6): the watchdog's own timer blocked the 'put full screen back' timer."""
+        app = self.app
+        called = []
+        app._refull = lambda: (called.append(1), setattr(app, "_full_job", None))
+        app._want_full = True                      # the window is not full screen in this test
+        app._full_tick()                           # the watchdog has been running for a while ...
+        app._full_tick()
+        self.pump(0.6)
+        self.assertTrue(called, "... and still puts full screen back")
+        app._want_full = False
+
     def test_wizard_next_back_theme_skip(self):
         from tapdeck import wizard
         self.app.s.set("welcomed", False)
