@@ -819,7 +819,8 @@ class UpdatePage:
                       "#2fbf71" if ok else "#f0524f")
                 if ok and job.kind == "check" and job.upgradable:
                     self._upgradable_list(job.upgradable)
-            Button(self.box, p, "Update now", icon="update", kind="primary", font=app.f_key, height=72, width=400,
+            Button(self.box, p, "Update now", icon="update", kind="normal" if self.online is False else "primary",
+                   font=app.f_key, height=72, width=400,
                    command=lambda: self.start("update")).pack(fill="x", pady=(8, 0))
             row = tk.Frame(self.box, bg=p["bg"])
             row.pack(fill="x", pady=(8, 0))
