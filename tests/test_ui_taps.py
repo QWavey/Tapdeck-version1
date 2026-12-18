@@ -187,6 +187,21 @@ class TapTests(unittest.TestCase):
         self.assertNotEqual(app.stack[-1][0], "terminal", "and leaves the terminal page when it was the last tab")
         self.assertEqual(self.errors, [])
 
+    def test_update_runs_in_tapdeck_terminal_even_with_desktop_setting(self):
+        from tapdeck import term
+        if term.pyte is None:
+            self.skipTest("pyte not installed")
+        app = self.app
+        app.s.set("apps_in", "desktop")
+        sess = app.term_new("Update v9", "bash /tmp/x/install.sh", force=True)
+        self.pump(0.4)
+        self.assertIsNotNone(sess, "forced sessions stay in the Tapdeck terminal")
+        self.assertIn(sess, app.sessions)
+        app.term_kill(sess)
+        self.pump(0.3)
+        self.assertFalse(sess.alive)
+        self.assertEqual(self.errors, [])
+
     def _all(self, w):
         out = []
         for c in w.winfo_children():

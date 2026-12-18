@@ -1,5 +1,6 @@
 """Terminal page: renders a term.Session (pyte screen) on a Canvas, with session tabs, a touch
 key row (Esc, Tab, Ctrl, Alt, arrows) and the on-screen keyboard. Physical keys go straight in."""
+import sys
 import tkinter as tk
 import tkinter.font as tkfont
 
@@ -211,7 +212,9 @@ class TerminalPage:
 
     def _key(self, e):
         ctrl = bool(e.state & 0x4) or self.ctrl
-        alt = bool(e.state & 0x20000) or bool(e.state & 0x8) and e.keysym not in ("Alt_L", "Alt_R") or self.alt
+        # Alt is Mod1 (0x8) on X11; on Windows Tk reports Alt as 0x20000 and 0x8 means NumLock
+        alt_mask = 0x20000 if sys.platform == "win32" else 0x8
+        alt = bool(e.state & alt_mask) or self.alt
         if e.keysym in ("Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Caps_Lock"):
             return "break"
         s = self.session()

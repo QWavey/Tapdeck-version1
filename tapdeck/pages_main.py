@@ -142,9 +142,10 @@ class MainPages:
     def term_usable(self):
         return termmod.pyte is not None and (self.preview or termmod.available())
 
-    def term_new(self, title, command, show=True, on_done=None, cwd=None):
-        """Start a session in the Tapdeck terminal (falls back to the desktop's terminal)."""
-        if not self.term_usable() or self.s["apps_in"] == "desktop" and show and command is not None:
+    def term_new(self, title, command, show=True, on_done=None, cwd=None, force=False):
+        """Start a session in the Tapdeck terminal (falls back to the desktop's terminal).
+        force=True: always the Tapdeck terminal when it works (updates need to see the result)."""
+        if not self.term_usable() or (not force and self.s["apps_in"] == "desktop" and show and command is not None):
             self.open_external(title, command)
             return None
 

@@ -944,7 +944,7 @@ class UpdatePage:
                     if sess.exit_code == 0:
                         app.confirm("Tapdeck updated", f"{tag} is installed. Restart Tapdeck to use it?", "Restart",
                                     lambda: self._restart_new(su))
-                app.term_new(f"Update {tag}", f"bash {shlex.quote(src)}/install.sh", on_done=finished)
+                app.term_new(f"Update {tag}", f"bash {shlex.quote(src)}/install.sh", on_done=finished, force=True)
             app.toast(f"Downloading {tag}…")
             app.bg(lambda: su.prepare_release(tag, app.s["github_token"] or os.environ.get("GITHUB_TOKEN")), ready)
             return

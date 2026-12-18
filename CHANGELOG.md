@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.3
+- Fixed: Tapdeck updates went to the desktop's terminal when *Apps open in* was set to it, so the Restart prompt never came; updates now always run in the Tapdeck terminal.
+- Fixed: in the terminal, NumLock counted as Alt on Windows (preview), adding Esc to every key. Alt is now read per platform.
+
 ## 1.7.2
 - **System on-screen keyboard on/off** switch in Look & feel. Turning it back on restores exactly the keyboard Tapdeck turned off (GNOME, KDE/Maliit, onboard, squeekboard).
 - Terminal top bar: **Root** (a shell becomes root with `sudo -i`, the password is asked in the terminal; an app reopens with sudo in a new tab) and **Kill** (asks, then force-stops everything in that tab).
