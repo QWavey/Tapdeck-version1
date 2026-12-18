@@ -362,6 +362,39 @@ class Tapdeck(MainPages):
         box.update_idletasks()
         self._slide_in(box, relx=0, rely=1.0, relwidth=1, anchor="sw")
 
+    def show_qr(self, title, payload, lines=()):
+        """Full-screen QR code (white card so phones can read it on any theme)."""
+        from .qr import encode
+        p = self.pal
+        try:
+            m = encode(payload)
+        except ValueError as exc:
+            self.toast(str(exc))
+            return
+        ov = self._open_overlay()
+        ov.bind("<ButtonRelease-1>", lambda e: self.close_overlay() if e.widget is ov else None)
+        box = tk.Frame(ov, bg="#ffffff", padx=14, pady=10)
+        n = len(m) + 8                      # 4-module quiet zone each side
+        avail = max(160, min(self.root.winfo_height() - 150, 330))
+        cell = max(3, avail // n)
+        cv = tk.Canvas(box, width=n * cell, height=n * cell, bg="#ffffff", highlightthickness=0)
+        cv.pack(side="left")
+        for y, row in enumerate(m):
+            for x, dark in enumerate(row):
+                if dark:
+                    cv.create_rectangle((x + 4) * cell, (y + 4) * cell, (x + 5) * cell, (y + 5) * cell,
+                                        fill="#000000", outline="")
+        side = tk.Frame(box, bg="#ffffff")
+        side.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        tk.Label(side, text=title, bg="#ffffff", fg="#141414", font=self.f_title, anchor="w", justify="left",
+                 wraplength=200).pack(fill="x")
+        for line in lines:
+            tk.Label(side, text=line, bg="#ffffff", fg="#333333", font=self.f_small, anchor="w", justify="left",
+                     wraplength=200).pack(fill="x", pady=(4, 0))
+        Button(side, p, "Close", command=self.close_overlay, font=self.f_bold, height=56, width=180,
+               bg="#ffffff").pack(side="bottom", fill="x")
+        self._slide_in(box, relx=0.5, rely=0.5, anchor="center")
+
     def ask_text(self, title, prompt, on_submit, secret=False, ok_label="OK", initial="", on_cancel=None,
                  validate=None, keep_open=False):
         """Full-screen text input with the on-screen keyboard. on_submit(text, dialog)."""

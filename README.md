@@ -28,7 +28,7 @@ Status first: **connected network, mode (Normal / Monitor), signal, channel, IP*
 - **Monitor mode** switch. Tapdeck checks `iw phy` and greys the switch out when the adapter can't do it. (The Pi's built-in Wi-Fi usually can't; most USB adapters can.) Turning it off puts the interface back in normal mode and hands it back to NetworkManager.
 - **Networks** list, strongest first: tap one to **Connect**, **Disconnect** or **Forget**. Secured networks ask for the password on a full on-screen keyboard (shift, numbers, symbols, Show/Hide). **Other network…** joins a hidden one.
 - **Hotspot** switch: share this PocketTerm as a Wi-Fi network. First time it asks for a name and fills in a random 10-character password you can change.
-- Each network's menu shows channel and band (2.4 / 5 / 6 GHz) and a **Details** view (BSSID, rate).
+- Each network's menu shows channel and band (2.4 / 5 / 6 GHz) and a **Details** view (BSSID, rate). Saved networks have **Share (QR code)**: a phone camera scans it and joins. The hotspot has **Show QR code to join** too. The QR encoder is built in (`tapdeck/qr.py`, no extra packages).
 - Ethernet status underneath.
 - **Advanced**: the interface's MAC address, driver, regulatory country and supported modes; for the connected network **connect automatically**, **random MAC address**, **IP settings** (DHCP, static address with gateway and DNS, or custom DNS only) and **show saved password**; hotspot name and password.
 
@@ -47,6 +47,12 @@ Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **
 
 ### Favourites
 **Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use.
+
+### Files tile
+Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures and USB drives. Tap a file: **Open** (default app), **Edit in terminal** (nano, for text files), **Rename**, **Details**, **Move to trash** (the desktop's Trash, so you can restore it). **Advanced**: hidden files, sort by name / newest / largest, new folder, terminal here.
+
+### Quick extras
+Quick settings has a **Screenshot** button (saved to `~/Pictures/Screenshots`). Wi-Fi → Advanced has **Test connection** (router, DNS, internet). The first start shows a short welcome tour; Look & feel → Advanced brings it back and has **Reset all settings**.
 
 ### Display (System → Display)
 **Brightness** (real backlight via `brightnessctl` or sysfs, otherwise `xrandr` software dimming) and **Keep screen on**. **Advanced**: **rotation** (normal, left, right, upside down; the touchscreen is turned with it) with a 12-second **Keep / turn back** countdown so a wrong choice fixes itself, and **turn the screen off after** 1–30 min. Rotation uses `xrandr` on X11 and `kscreen-doctor` on KDE Wayland; the screen-off timer is X11 only (`xset`).
@@ -69,7 +75,8 @@ The app list is **not hardcoded**. Tapdeck reads the standard desktop menu entri
 | **Terminal** | Automatic or a fixed terminal (konsole, gnome-terminal, ptyxis, kgx, xfce4-terminal, qterminal, xterm and more), and what happens when an app ends: **Smart** / Close / Wait |
 | **PocketTerm35 setup** | Runs [`setup.sh`](https://github.com/QWavey/Unofficial-Setup-Waveshare-PocketTerm35) in a terminal with on/off switches for KDE, NetworkManager, Wi-Fi and reboot, plus a live check list: overlay lines, .dtbo file, Goodix touch, multitouch rule, eth0/wlan0 managed, systemd-networkd masked |
 | **Reload app list** | Re-reads the desktop menu |
-| **Power** | Reboot, power off (both ask first), forget the sudo password, restart or quit Tapdeck |
+| **Power** | Reboot, power off (both ask first), lock screen, log out, forget the sudo password, restart or quit Tapdeck |
+| **Start Tapdeck at login** | Switch; writes or removes `~/.config/autostart/tapdeck.desktop` |
 
 **Smart** closes the terminal when the app ends normally, and keeps it open when the app failed or ended within 3 seconds, so you can read the error or usage text.
 

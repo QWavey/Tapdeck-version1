@@ -266,6 +266,8 @@ class WifiPage:
         else:
             acts.append(("Connect", "primary", lambda: self._connect(n)))
         if n["known"]:
+            acts.append(("Share (QR code)", "normal", lambda: self._share(ssid, n["security"])))
+        if n["known"]:
             acts.append(("Forget network", "danger", lambda: self._nm(app.net.forget, (ssid,),
                                                                       ["nmcli", "connection", "delete", "id", ssid],
                                                                       ok_msg=f"Forgot {ssid}")))
@@ -418,9 +420,39 @@ class WifiPage:
         hs = self.st.get("hotspot")
         if hs is not None:
             app._section(holder, "Hotspot")
+            if hs.get("exists"):
+                Row(holder, p, "Show QR code to join", "phones scan it to connect to the hotspot", icon="wifi",
+                    font=app.f_bold, small=app.f_small, height=62, width=500,
+                    command=lambda: self._share(netmod.HOTSPOT, "WPA", ssid=hs.get("ssid"))).pack(fill="x")
             Row(holder, p, "Hotspot name & password", f"now: {hs['ssid']}" if hs.get("ssid") else "not set up yet",
                 icon="wifi", font=app.f_bold, small=app.f_small, height=62, width=500,
                 command=lambda: self._ask_hotspot(lambda ssid, pw: self._start_hotspot(ssid, pw))).pack(fill="x")
+
+    def _share(self, conn_name, security, ssid=None):
+        """Show a QR code phones can scan to join. Needs the saved password (may ask for sudo)."""
+        from .qr import wifi_payload
+        app = self.app
+        ssid = ssid or conn_name
+
+        def show(pw):
+            pw = (pw or "").strip()
+            app.show_qr(ssid, wifi_payload(ssid, pw or None, security or "WPA"),
+                        [f"Password: {pw}" if pw else "Open network", "Point a phone camera at the code to join."])
+
+        def got(res):
+            ok, out, needs_root = res
+            if ok:
+                show(out)
+            elif needs_root:
+                script = f"nmcli -s -g 802-11-wireless-security.psk connection show id {shlex.quote(conn_name)}"
+                app.as_root("read the Wi-Fi password for the QR code", script,
+                            lambda rc, o: show(o if rc == 0 else ""))
+            else:
+                show("")
+        if not security:
+            show("")
+        else:
+            app.bg(lambda: app.net.saved_password(conn_name), got)
 
     def _conn_test(self):
         app = self.app
