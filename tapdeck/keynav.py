@@ -158,7 +158,7 @@ class KeyNav:
             w.press_t = 1.0
             w.redraw()
             w._animate_press(0.0, 200)
-            self.app.root.after(60, w.command)
+            self.app.root.after(60, w._fire)
         else:
             self.move(0, 1)
 

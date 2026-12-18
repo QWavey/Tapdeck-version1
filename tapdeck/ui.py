@@ -261,7 +261,17 @@ class Pressable(tk.Canvas):
             # screen and destroys this very widget, and Tk can't free a callback owned by a
             # widget that is destroyed while the callback runs ("can't delete Tcl command").
             Pressable.last_tap = self          # the app keeps it lit while the next page slides in
-            self._root().after(40, self.command)
+            self._root().after(40, self._fire)
+
+    def _fire(self):
+        """Run the command, unless this control vanished meanwhile (its page was replaced
+        within those 40 ms): a stale tap must not act on the new screen."""
+        try:
+            alive = self.winfo_exists()
+        except tk.TclError:
+            alive = False
+        if alive and self.command:
+            self.command()
 
     def _animate_press(self, target, ms):
         """Fade press_t (0 = idle, 1 = pressed); subclasses blend colours with it."""
