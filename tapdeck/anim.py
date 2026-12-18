@@ -16,6 +16,9 @@ def ease_in_out(t):
 class Animation:
     def __init__(self, widget, ms, step, done=None, ease=ease_out):
         self.widget, self.ms, self.step, self.done, self.ease = widget, ms, step, done, ease
+        # timers live on the root window: `done` may destroy `widget` (toasts, old pages),
+        # and a widget-owned Tk callback can't be freed once its widget is gone
+        self.host = widget._root()
         self.job = None
         self.t0 = time.monotonic()
         if not ENABLED or ms <= 0:
@@ -36,7 +39,7 @@ class Animation:
             if self.done:
                 self.done()
         else:
-            self.job = self.widget.after(FRAME_MS, self._tick)
+            self.job = self.host.after(FRAME_MS, self._tick)
 
     def _finish(self):
         self.step(1.0)
@@ -46,7 +49,7 @@ class Animation:
     def cancel(self):
         if self.job:
             try:
-                self.widget.after_cancel(self.job)
+                self.host.after_cancel(self.job)
             except Exception:
                 pass
             self.job = None

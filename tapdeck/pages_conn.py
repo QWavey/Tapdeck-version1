@@ -412,12 +412,28 @@ class WifiPage:
                 command=lambda: self._ip_settings(name, conn), height=62, width=500).pack(fill="x")
             Row(holder, p, "Show saved password", "reads it from NetworkManager", icon="key", font=app.f_bold,
                 small=app.f_small, command=lambda: self._show_pw(name), height=62, width=500).pack(fill="x")
+        app._section(holder, "Troubleshooting")
+        Row(holder, p, "Test connection", "router → DNS → internet (contacts deb.debian.org)", icon="refresh",
+            font=app.f_bold, small=app.f_small, command=self._conn_test, height=62, width=500).pack(fill="x")
         hs = self.st.get("hotspot")
         if hs is not None:
             app._section(holder, "Hotspot")
             Row(holder, p, "Hotspot name & password", f"now: {hs['ssid']}" if hs.get("ssid") else "not set up yet",
                 icon="wifi", font=app.f_bold, small=app.f_small, height=62, width=500,
                 command=lambda: self._ask_hotspot(lambda ssid, pw: self._start_hotspot(ssid, pw))).pack(fill="x")
+
+    def _conn_test(self):
+        app = self.app
+        app.toast("Testing connection…")
+
+        def show(res):
+            if not isinstance(res, list):
+                app.toast("Test failed")
+                return
+            lines = [("✓ " if ok else "✗ ") + f"{step}: {detail}" for step, ok, detail in res]
+            verdict = "Everything works" if all(r[1] for r in res) else "Something is wrong"
+            app.sheet(verdict, "\n".join(lines), [], close_label="Close")
+        app.bg(app.session.connection_test, show)
 
     def _modify(self, name, props, reapply=True):
         app = self.app

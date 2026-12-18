@@ -348,3 +348,21 @@ class PreviewMonitor:
             return False, "belongs to another user", True
         self.procs = [x for x in self.procs if x["pid"] != pid]
         return True, "", False
+
+
+class PreviewSession:
+    def lock(self):
+        time.sleep(0.3)
+        return True, ""
+
+    def logout(self):
+        return True, ""
+
+    def screenshot(self):
+        time.sleep(0.5)
+        return True, "~/Pictures/Screenshots/tapdeck-sample.png"
+
+    def connection_test(self):
+        time.sleep(1.5)
+        return [("Router 192.168.1.1", True, "3 ms"), ("DNS lookup", True, "debian.org → 151.101.2.132 in 24 ms"),
+                ("Internet", True, "reached deb.debian.org in 41 ms")]

@@ -368,6 +368,9 @@ class MainPages:
                 "Reboot?", "Unsaved work in other apps is lost.", "Reboot", lambda: self._power("reboot"), danger=True)),
             ("power", "Power off", "shut the PocketTerm down", lambda: self.confirm(
                 "Power off?", "Unsaved work in other apps is lost.", "Power off", lambda: self._power("poweroff"), danger=True)),
+            ("lock", "Lock screen", "the desktop's lock screen", self._lock),
+            ("door", "Log out", "end this desktop session", lambda: self.confirm(
+                "Log out?", "All apps in this session close.", "Log out", self._logout, danger=True)),
             ("key", "Forget sudo password", "Tapdeck keeps it in memory until you quit", self._forget_pw),
             ("refresh", "Restart Tapdeck", "reload the launcher", self._restart),
             ("x", "Quit Tapdeck", "close the launcher", self.root.destroy),
@@ -375,6 +378,18 @@ class MainPages:
         for icon, title, sub, cmd in rows:
             Row(f, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,
                 height=66, width=500, chevron=False).pack(fill="x")
+
+    def _lock(self):
+        self.bg(self.session.lock, lambda r: None if r[0] else self.toast("Lock failed: " + r[1][:80]))
+
+    def _logout(self):
+        self.bg(self.session.logout, lambda r: None if r[0] else self.toast("Log out failed: " + r[1][:80]))
+
+    def take_screenshot(self):
+        # let the panel/overlay disappear first so it isn't in the picture
+        self.close_overlay()
+        self.root.after(700, lambda: self.bg(self.session.screenshot,
+                                             lambda r: self.toast(("Saved " + r[1]) if r[0] else ("Screenshot failed: " + r[1][:80]))))
 
     def _forget_pw(self):
         self.root_runner.forget()

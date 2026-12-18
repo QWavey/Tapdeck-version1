@@ -103,7 +103,7 @@ class MonitorPage:
                             (f" · load {load[0]:.2f} {load[1]:.2f} {load[2]:.2f}" if load else ""))
         if self.adv and self.adv["frame"].winfo_exists():
             self._adv_update(s)
-        self.area.after(self.INTERVAL, self._tick)
+        self.app.root.after(self.INTERVAL, self._tick)
 
     # ---------------- advanced
     def _advanced(self, body):

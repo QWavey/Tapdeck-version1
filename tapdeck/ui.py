@@ -16,6 +16,7 @@ ICONS = {
     "sniff": [("c", 17, 17, 11), ("l", 25, 25, 36, 36), ("l", 10, 17, 13, 17, 15, 12, 19, 22, 21, 17, 24, 17)],
     "bt": [("l", 12, 12, 28, 28, 20, 35, 20, 5, 28, 12, 12, 28)],
     "update": [("a", 20, 20, 14, 100, 260), ("l", 20, 13, 20, 27), ("l", 14, 21, 20, 27, 26, 21)],
+    "lock": [("r", 8, 18, 24, 17), ("a", 20, 18, 7, 0, 180), ("l", 13, 18, 13, 14), ("l", 27, 18, 27, 14), ("d", 20, 26, 2)],
     "star": [("l", 20, 4, 24.7, 14.6, 36, 15.6, 27.5, 23.3, 30, 34.6, 20, 28.7, 10, 34.6, 12.5, 23.3, 4, 15.6, 15.3, 14.6, 20, 4)],
     "chart": [("l", 5, 5, 5, 35, 35, 35), ("l", 10, 27, 17, 18, 23, 23, 33, 10)],
     "web": [("c", 20, 20, 15), ("l", 5, 20, 35, 20), ("a", 20, 20, 15, 60, 60), ("l", 20, 5, 20, 35)],
@@ -194,11 +195,11 @@ class Pressable(tk.Canvas):
         self._long_fired = False
         self._animate_press(1.0, 70)
         if self.on_long:
-            self._long_job = self.after(self.LONG_MS, self._fire_long)
+            self._long_job = self._root().after(self.LONG_MS, self._fire_long)
 
     def _cancel_long(self):
         if self._long_job:
-            self.after_cancel(self._long_job)
+            self._root().after_cancel(self._long_job)
             self._long_job = None
 
     def _fire_long(self):
@@ -221,7 +222,10 @@ class Pressable(tk.Canvas):
             return
         # only fire if the finger is still over the control
         if 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height() and self.command:
-            self.after(40, self.command)
+            # Schedule on the root window, not on this widget: the command often rebuilds the
+            # screen and destroys this very widget, and Tk can't free a callback owned by a
+            # widget that is destroyed while the callback runs ("can't delete Tcl command").
+            self._root().after(40, self.command)
 
     def _animate_press(self, target, ms):
         """Fade press_t (0 = idle, 1 = pressed); subclasses blend colours with it."""
@@ -426,7 +430,7 @@ class ScrollArea(tk.Frame):
 
     def stop_fling(self):
         if self._fling_job:
-            self.after_cancel(self._fling_job)
+            self._root().after_cancel(self._fling_job)
             self._fling_job = None
 
     def fling(self, v):
@@ -437,7 +441,7 @@ class ScrollArea(tk.Frame):
                 self._fling_job = None
                 return
             self.scroll_by(v)
-            self._fling_job = self.after(16, step, v * 0.92)
+            self._fling_job = self._root().after(16, step, v * 0.92)
         step()
 
 
@@ -486,7 +490,7 @@ class Switch(Pressable):
             return
         self._phase = i
         self.redraw()
-        self.after(60, self._pulse, i + 1)
+        self._root().after(60, self._pulse, i + 1)
 
     def draw(self, pressed):
         p = self.pal
@@ -555,7 +559,7 @@ class Spinner(tk.Canvas):
         self.create_arc(w, w, s - w, s - w, start=self.angle, extent=100, style="arc",
                         outline=self.pal["acc"], width=w)
         self.angle = (self.angle - 12) % 360
-        self.after(30, self._spin)
+        self._root().after(30, self._spin)
 
     def stop(self):
         self.running = False
@@ -588,7 +592,7 @@ class ProgressBar(tk.Canvas):
             self.shown += (self.value - self.shown) * 0.18
             fw = max(h, self.shown * w)
             round_rect(self, 0, 0, fw, h, h / 2, fill=self.pal["acc"], outline="")
-        self.after(30, self._loop)
+        self._root().after(30, self._loop)
 
 
 # ---------------------------------------------------------------- on-screen keyboard

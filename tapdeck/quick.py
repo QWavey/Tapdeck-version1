@@ -28,7 +28,7 @@ class QuickToggle(Pressable):
             return
         self._phase = i
         self.redraw()
-        self.after(60, self._pulse, i + 1)
+        self._root().after(60, self._pulse, i + 1)
 
     def draw(self, pressed):
         p = self.pal
@@ -109,6 +109,8 @@ def open_quick(app):
     for i, (icon, label, fn) in enumerate(shortcuts):
         Button(sc, p, label, icon=icon, command=lambda fn=fn: (app.close_overlay(), fn()), font=app.f_small,
                height=56, width=120, bg=p["tile"]).pack(side="left", expand=True, fill="x", padx=(0 if i == 0 else 6, 0))
+    Button(panel, p, "Screenshot", icon="image", command=app.take_screenshot, font=app.f_small, height=50,
+           width=300, bg=p["tile"]).pack(fill="x", pady=(8, 0))
     grip = tk.Canvas(panel, height=18, bg=p["tile"], highlightthickness=0)
     grip.pack(fill="x", pady=(10, 0))
     grip.bind("<Configure>", lambda e: (grip.delete("all"), round_rect(grip, e.width / 2 - 28, 6, e.width / 2 + 28, 12, 3,
