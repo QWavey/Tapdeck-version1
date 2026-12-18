@@ -335,19 +335,20 @@ class Tapdeck(MainPages):
                font=self.f_bold, height=64, width=200, bg=p["tile"]).pack(side="left", expand=True, fill="x")
         self._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.86)
 
-    def sheet(self, title, sub, actions):
-        """Action sheet from the bottom: actions = [(label, kind, fn)]. Cancel is added."""
+    def sheet(self, title, sub, actions, close_label="Cancel"):
+        """Action sheet from the bottom: actions = [(label, kind, fn)]. A close button is added."""
         p = self.pal
         ov = self._open_overlay()
         ov.bind("<ButtonRelease-1>", lambda e: self.close_overlay() if e.widget is ov else None)
         box = tk.Frame(ov, bg=p["tile"], padx=16, pady=14)
         tk.Label(box, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(fill="x")
         if sub:
-            tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small, anchor="w").pack(fill="x", pady=(0, 8))
+            tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small if actions else self.f_body, anchor="w",
+                     justify="left", wraplength=600).pack(fill="x", pady=(0, 8))
         for label, kind, fn in actions:
             Button(box, p, label, command=lambda fn=fn: (self.close_overlay(), fn()), kind=kind, font=self.f_bold,
                    height=60, width=400, bg=p["tile"]).pack(fill="x", pady=3)
-        Button(box, p, "Cancel", command=self.close_overlay, font=self.f_bold, height=56, width=400,
+        Button(box, p, close_label, command=self.close_overlay, font=self.f_bold, height=56, width=400,
                bg=p["tile"]).pack(fill="x", pady=(8, 0))
         box.update_idletasks()
         self._slide_in(box, relx=0, rely=1.0, relwidth=1, anchor="sw")

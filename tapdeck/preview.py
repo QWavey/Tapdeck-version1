@@ -42,8 +42,11 @@ class PreviewNet:
         time.sleep(1.2 if rescan else 0.2)
         if not self.radio:
             return []
+        chans = [("6", "2437 MHz"), ("36", "5180 MHz"), ("11", "2462 MHz"), ("1", "2412 MHz"), ("44", "5220 MHz"), ("6", "2437 MHz")]
         return [{"ssid": s, "signal": sig, "security": sec, "in_use": s == PreviewNet.current,
-                 "known": s in self.known} for s, sig, sec in self.nets]
+                 "known": s in self.known, "bssid": "AA:BB:CC:10:20:%02X" % i,
+                 "chan": chans[i % len(chans)][0], "freq": chans[i % len(chans)][1], "rate": "130 Mbit/s"}
+                for i, (s, sig, sec) in enumerate(self.nets)]
 
     def known_networks(self):
         return set(self.known)
@@ -77,6 +80,47 @@ class PreviewNet:
         self.known.discard(ssid)
         if PreviewNet.current == ssid:
             PreviewNet.current = None
+        return True, "", False
+
+    # ---- advanced
+    settings = {}
+    hotspot = {"exists": False, "active": False, "ssid": None}
+
+    def iface_details(self, iface):
+        return {"mac": "B8:27:EB:12:34:56" if iface == "wlan0" else "00:C0:CA:AB:CD:EF",
+                "driver": "brcmfmac" if iface == "wlan0" else "rt2800usb", "country": "DE",
+                "modes": ["managed", "AP"] if iface == "wlan0" else ["managed", "AP", "monitor"]}
+
+    def connection_settings(self, name):
+        return dict(self.settings.setdefault(name, {
+            "connection.autoconnect": "yes", "802-11-wireless.cloned-mac-address": "", "ipv4.method": "auto",
+            "ipv4.addresses": "", "ipv4.gateway": "", "ipv4.dns": ""}))
+
+    def modify(self, name, props, reapply=True):
+        time.sleep(0.6)
+        self.connection_settings(name)
+        self.settings[name].update(props)
+        return True, "", False
+
+    def saved_password(self, name):
+        return True, "sample-password-123", False
+
+    def hotspot_state(self):
+        return dict(PreviewNet.hotspot)
+
+    def hotspot_on(self, iface, ssid=None, password=None):
+        time.sleep(1.0)
+        if ssid:
+            PreviewNet.hotspot.update(exists=True, ssid=ssid)
+        if not PreviewNet.hotspot["exists"]:
+            return False, "no hotspot profile yet", False
+        PreviewNet.hotspot["active"] = True
+        PreviewNet.current = None
+        return True, "", False
+
+    def hotspot_off(self):
+        time.sleep(0.5)
+        PreviewNet.hotspot["active"] = False
         return True, "", False
 
     def monitor_script(self, iface, on):

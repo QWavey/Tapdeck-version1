@@ -74,6 +74,33 @@ class WifiTests(unittest.TestCase):
         self.assertIn("managed yes", net.monitor_script("wlan1", False))
 
 
+class WifiAdvancedTests(unittest.TestCase):
+    def test_band(self):
+        self.assertEqual(net.band("2437 MHz"), "2.4 GHz")
+        self.assertEqual(net.band("5180 MHz"), "5 GHz")
+        self.assertEqual(net.band("6115 MHz"), "6 GHz")
+        self.assertEqual(net.band(""), "")
+
+    def test_connection_settings(self):
+        out = "yes\nrandom\nmanual\n192.168.1.50/24\n192.168.1.1\n1.1.1.1,9.9.9.9\n"
+        with mock.patch.object(net, "run_user", lambda argv, timeout=20: (0, out)):
+            c = net.connection_settings("Home")
+        self.assertEqual(c["802-11-wireless.cloned-mac-address"], "random")
+        self.assertEqual(c["ipv4.dns"], "1.1.1.1,9.9.9.9")
+
+    def test_hotspot_argv_keeps_password_last(self):
+        argv = net.hotspot_argv("wlan0", "My Hotspot", "pw12345678")
+        self.assertEqual(argv[-2:], ["password", "pw12345678"])
+        self.assertIn("Tapdeck-Hotspot", argv)
+
+    def test_scan_extra_fields(self):
+        line = "*:Home:78:WPA2:AA\\:BB\\:CC\\:DD\\:EE\\:FF:36:5180 MHz:270 Mbit/s\n"
+        table = {"nmcli -t -f IN-USE": (0, line), "nmcli -t -f NAME,TYPE": (0, "")}
+        with mock.patch.object(net, "run_user", fake_run(table)):
+            n = net.scan("wlan0")[0]
+        self.assertEqual((n["bssid"], n["chan"], n["freq"]), ("AA:BB:CC:DD:EE:FF", "36", "5180 MHz"))
+
+
 class BluetoothTests(unittest.TestCase):
     def test_status_and_devices(self):
         table = {"rfkill list bluetooth": (0, "0: hci0: Bluetooth\n\tSoft blocked: no\n\tHard blocked: no"),

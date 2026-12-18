@@ -1,11 +1,14 @@
 """Wi-Fi, Bluetooth and Update pages. Slow calls run in worker threads (app.bg); the
 page re-renders when they finish, as long as it is still the page on screen."""
+import secrets
 import shlex
+import string
 import time
 import tkinter as tk
 
+from . import net as netmod
 from . import updater
-from .ui import (Button, ProgressBar, Row, Segmented, Spinner, SwitchRow, draw_icon)
+from .ui import (Button, Expander, ProgressBar, Row, Segmented, Spinner, SwitchRow, draw_icon)
 
 MODE_NAMES = {"managed": "Normal (managed)", "monitor": "Monitor", "AP": "Access point", "unknown": "Unknown"}
 
@@ -69,6 +72,11 @@ class WifiPage:
 
         def work():
             st = net.status()
+            if st.get("nm"):
+                try:
+                    st["hotspot"] = net.hotspot_state()
+                except Exception:
+                    st["hotspot"] = None
             nets = None
             if scan and st.get("radio") and st["wifi"]:
                 iface = self.iface if any(w["name"] == self.iface for w in st["wifi"]) else None
@@ -104,7 +112,10 @@ class WifiPage:
         self.iface = cur["name"]
         app._wifi_iface = self.iface
         mon = cur["mode"] == "monitor"
-        if st["radio"] is False:
+        hs_on = bool((st.get("hotspot") or {}).get("active"))
+        if hs_on and not mon:
+            title, color = f"Hotspot \"{st['hotspot']['ssid']}\" is on", p["acc"]
+        elif st["radio"] is False:
             title, color = "Wi-Fi is off", p["mut"]
         elif mon:
             title, color = "Monitor mode", "#f2a200"
@@ -123,7 +134,9 @@ class WifiPage:
                 lines.append(" · ".join(extra))
         if cur["ip"]:
             lines.append(f"IP {cur['ip']}")
-        if not mon and not cur["connection"]:
+        if hs_on and not mon:
+            lines.append("Other devices can join it. Turn the hotspot off to use Wi-Fi again.")
+        elif not mon and not cur["connection"]:
             lines.append(f"State: {cur['state']}")
         _card(app, f, "wifi", title, lines, color)
 
@@ -143,6 +156,12 @@ class WifiPage:
             self.mon_row.switch.disabled = True
             self.mon_row.switch.redraw()
         self.mon_row.pack(fill="x", pady=(0, 4))
+        hs = st.get("hotspot")
+        if st["nm"] and hs is not None and not mon:
+            hsub = (f"sharing \"{hs['ssid']}\" from {self.iface}" if hs["active"]
+                    else ("others can join this PocketTerm" if not hs["exists"] else f"off · \"{hs['ssid']}\""))
+            self.hs_row = SwitchRow(f, p, "Hotspot", hsub, hs["active"], self._hotspot, font=app.f_bold, small=app.f_small)
+            self.hs_row.pack(fill="x", pady=(0, 4))
 
         if not st["nm"]:
             tk.Label(f, text="NetworkManager (nmcli) is not installed, so networks can't be listed here.",
@@ -174,6 +193,9 @@ class WifiPage:
             app._section(f, "Ethernet")
             Row(f, p, e["name"], e["state"] + (f" · {e['ip']}" if e["ip"] else ""), icon="net", font=app.f_bold,
                 small=app.f_small, chevron=False, height=58, width=500).pack(fill="x")
+        tk.Frame(f, bg=p["bg"], height=8).pack()
+        Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
+                 sub="MAC, IP, DNS, hotspot, details").pack(fill="x", pady=(4, 10))
 
     # ---------------- actions
     def _pick_iface(self, name):
@@ -247,6 +269,14 @@ class WifiPage:
                                                                       ["nmcli", "connection", "delete", "id", ssid],
                                                                       ok_msg=f"Forgot {ssid}")))
         sub = f"{n['security'] or 'Open network'} · signal {n['signal']}%"
+        if n.get("chan"):
+            sub += f" · channel {n['chan']} ({netmod.band(n.get('freq'))})"
+        acts.append(("Details", "normal", lambda: app.sheet(
+            ssid, "\n".join(x for x in (
+                f"BSSID: {n.get('bssid') or '?'}",
+                f"Channel {n.get('chan') or '?'} · {n.get('freq') or '?'} · {netmod.band(n.get('freq'))}",
+                f"Rate: {n.get('rate') or '?'}", f"Security: {n['security'] or 'none (open)'}",
+                f"Signal: {n['signal']}%") if x), [], close_label="Close")))
         app.sheet(ssid, sub, acts)
 
     def _connect(self, n, hidden=False):
@@ -280,6 +310,175 @@ class WifiPage:
                 return
             self._after_action(ok, f"Connected to {ssid}" if ok else _short(out))
         app.bg(lambda: app.net.connect(ssid, pw or None, self.iface, hidden), done)
+
+    # ---------------- hotspot
+    def _hotspot(self, on):
+        app = self.app
+        sw = self.hs_row.switch
+        hs = self.st.get("hotspot") or {}
+        if not on:
+            sw.set_busy(True)
+            self._nm(app.net.hotspot_off, (), ["nmcli", "connection", "down", "id", netmod.HOTSPOT],
+                     busy_switch=sw, ok_msg="Hotspot off")
+            return
+        if hs.get("exists"):
+            self._start_hotspot(None, None)
+            return
+        self._ask_hotspot(lambda ssid, pw: self._start_hotspot(ssid, pw), on_cancel=lambda: sw.set(False))
+
+    def _ask_hotspot(self, then, on_cancel=None):
+        app = self.app
+        suggestion = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(10))
+
+        def got_name(name, dlg):
+            dlg.close()
+            name = name.strip() or "PocketTerm"
+            app.ask_text("Hotspot password", "At least 8 characters (a random one is filled in)", secret=False,
+                         initial=suggestion, ok_label="Start", on_cancel=on_cancel,
+                         validate=lambda pw: None if len(pw) >= 8 else "At least 8 characters",
+                         on_submit=lambda pw, d2: (d2.close(), then(name, pw)))
+        app.ask_text("Hotspot name", "What others see in their Wi-Fi list", initial=(self.st.get("hotspot") or {}).get("ssid") or "PocketTerm",
+                     ok_label="Next", on_submit=got_name, on_cancel=on_cancel)
+
+    def _start_hotspot(self, ssid, pw):
+        app = self.app
+        sw = getattr(self, "hs_row", None) and self.hs_row.switch
+        if sw and sw.winfo_exists():
+            sw.set_busy(True)
+        app.toast("Starting hotspot…")
+        root_script = None
+        if ssid and pw:
+            argv = netmod.hotspot_argv(self.iface, ssid, "PLACEHOLDER")[:-1]
+            root_script = (f"nmcli connection delete id {netmod.HOTSPOT} >/dev/null 2>&1; read -r PW; "
+                           + " ".join(shlex.quote(a) for a in argv) + ' "$PW"')
+        else:
+            root_script = f"nmcli connection up id {netmod.HOTSPOT} ifname {shlex.quote(self.iface)}"
+        self._nm(app.net.hotspot_on, (self.iface, ssid, pw), [], busy_switch=sw if sw and sw.winfo_exists() else None,
+                 ok_msg="Hotspot on", root_script=root_script, stdin_text=(pw + "\n") if pw else None)
+
+    # ---------------- advanced drawer
+    def _advanced(self, body):
+        app, p = self.app, self.app.pal
+        holder = tk.Frame(body, bg=p["bg"])
+        holder.pack(fill="x")
+        _loading(app, holder, "Reading details…")
+        cur = self.cur()
+        net = app.net
+
+        def work():
+            d = net.iface_details(cur["name"])
+            conn = net.connection_settings(cur["connection"]) if cur.get("connection") else None
+            return d, conn
+        app.bg(work, lambda res: self._advanced_show(holder, res))
+
+    def _kv(self, parent, rows):
+        p, app = self.app.pal, self.app
+        box = tk.Frame(parent, bg=p["tile"], padx=14, pady=8)
+        box.pack(fill="x", pady=(0, 6))
+        for k, v in rows:
+            r = tk.Frame(box, bg=p["tile"])
+            r.pack(fill="x", pady=1)
+            tk.Label(r, text=k, bg=p["tile"], fg=p["mut"], font=app.f_small, width=14, anchor="w").pack(side="left")
+            tk.Label(r, text=v or "–", bg=p["tile"], fg=p["fg"], font=app.f_small, anchor="w", justify="left",
+                     wraplength=400).pack(side="left", fill="x", expand=True)
+
+    def _advanced_show(self, holder, res):
+        if not holder.winfo_exists():
+            return
+        app, p = self.app, self.app.pal
+        for w in holder.winfo_children():
+            w.destroy()
+        d, conn = res
+        cur = self.cur()
+        app._section(holder, f"Interface {cur['name']}")
+        self._kv(holder, [("MAC address", d.get("mac")), ("Driver", d.get("driver")),
+                          ("Country", d.get("country")), ("Modes", ", ".join(d.get("modes") or []))])
+        name = cur.get("connection")
+        if conn and name:
+            app._section(holder, f"This network: {name}")
+            SwitchRow(holder, p, "Connect automatically", "join when in range", conn["connection.autoconnect"] == "yes",
+                      lambda v: self._modify(name, {"connection.autoconnect": "yes" if v else "no"}, reapply=False),
+                      font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 4))
+            SwitchRow(holder, p, "Random MAC address", "use a new random MAC for this network",
+                      conn["802-11-wireless.cloned-mac-address"] == "random",
+                      lambda v: self._modify(name, {"802-11-wireless.cloned-mac-address": "random" if v else "permanent"}),
+                      font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 4))
+            if conn["ipv4.method"] == "manual":
+                ip_sub = f"Static {conn['ipv4.addresses']} · gw {conn['ipv4.gateway'] or '–'} · dns {conn['ipv4.dns'] or '–'}"
+            else:
+                ip_sub = "Automatic (DHCP)" + (f" · dns {conn['ipv4.dns']}" if conn["ipv4.dns"] else "")
+            Row(holder, p, "IP settings", ip_sub, icon="net", font=app.f_bold, small=app.f_small,
+                command=lambda: self._ip_settings(name, conn), height=62, width=500).pack(fill="x")
+            Row(holder, p, "Show saved password", "reads it from NetworkManager", icon="key", font=app.f_bold,
+                small=app.f_small, command=lambda: self._show_pw(name), height=62, width=500).pack(fill="x")
+        hs = self.st.get("hotspot")
+        if hs is not None:
+            app._section(holder, "Hotspot")
+            Row(holder, p, "Hotspot name & password", f"now: {hs['ssid']}" if hs.get("ssid") else "not set up yet",
+                icon="wifi", font=app.f_bold, small=app.f_small, height=62, width=500,
+                command=lambda: self._ask_hotspot(lambda ssid, pw: self._start_hotspot(ssid, pw))).pack(fill="x")
+
+    def _modify(self, name, props, reapply=True):
+        app = self.app
+        argv = netmod.modify_argv(name, props)
+        script = " ".join(shlex.quote(a) for a in argv)
+        if reapply:
+            script += f" && nmcli connection up id {shlex.quote(name)}"
+        app.toast("Applying…")
+        self._nm(app.net.modify, (name, props, reapply), argv, ok_msg="Saved", root_script=script)
+
+    def _ip_settings(self, name, conn):
+        app = self.app
+
+        def dhcp():
+            self._modify(name, {"ipv4.method": "auto", "ipv4.addresses": "", "ipv4.gateway": "", "ipv4.dns": ""})
+
+        def static():
+            vals = {}
+
+            def ask_dns(gw, d):
+                d.close()
+                vals["gw"] = gw.strip()
+                app.ask_text("DNS servers", "e.g. 1.1.1.1 9.9.9.9 (empty = from the router)",
+                             initial=conn["ipv4.dns"].replace(",", " "), ok_label="Save",
+                             on_submit=lambda dns, d2: (d2.close(), self._modify(name, {
+                                 "ipv4.method": "manual", "ipv4.addresses": vals["ip"], "ipv4.gateway": vals["gw"],
+                                 "ipv4.dns": ",".join(dns.split())})))
+
+            def ask_gw(ip, d):
+                d.close()
+                ip = ip.strip()
+                vals["ip"] = ip if "/" in ip else ip + "/24"
+                app.ask_text("Gateway", "Usually your router, e.g. 192.168.1.1", initial=conn["ipv4.gateway"],
+                             ok_label="Next", on_submit=ask_dns, validate=_ip_ok)
+            app.ask_text("Static IP address", "Address with prefix, e.g. 192.168.1.50/24",
+                         initial=conn["ipv4.addresses"].split(",")[0] if conn["ipv4.addresses"] else "",
+                         ok_label="Next", on_submit=ask_gw, validate=_cidr_ok)
+
+        def dns_only():
+            app.ask_text("DNS servers", "Keep DHCP for the address, use these DNS servers",
+                         initial=conn["ipv4.dns"].replace(",", " "), ok_label="Save",
+                         on_submit=lambda dns, d: (d.close(), self._modify(name, {"ipv4.dns": ",".join(dns.split()),
+                                                                                  "ipv4.ignore-auto-dns": "yes" if dns.strip() else "no"})))
+        app.sheet("IP settings", name, [("Automatic (DHCP)", "primary" if conn["ipv4.method"] != "manual" else "normal", dhcp),
+                                        ("Static address…", "primary" if conn["ipv4.method"] == "manual" else "normal", static),
+                                        ("Custom DNS only…", "normal", dns_only)])
+
+    def _show_pw(self, name):
+        app = self.app
+
+        def done(res):
+            ok, out, needs_root = res
+            if ok:
+                app.sheet(name, f"Password: {out}", [], close_label="Close")
+            elif needs_root:
+                script = f"nmcli -s -g 802-11-wireless-security.psk connection show id {shlex.quote(name)}"
+                app.as_root("read the saved Wi-Fi password", script,
+                            lambda rc, o: app.sheet(name, f"Password: {o.strip()}" if rc == 0 and o.strip()
+                                                    else "No password saved (open network?)", [], close_label="Close"))
+            else:
+                app.toast(_short(out))
+        app.bg(lambda: app.net.saved_password(name), done)
 
     def _hidden(self):
         def got_name(name, dlg):
@@ -514,6 +713,28 @@ class UpdatePage:
             if self.box.winfo_exists():
                 self.render()
         app.as_root("update the system", None, None, then=go)
+
+
+def _ip_ok(text):
+    import ipaddress
+    t = text.strip()
+    if not t:
+        return None
+    try:
+        ipaddress.IPv4Address(t)
+        return None
+    except ValueError:
+        return "Not an IPv4 address"
+
+
+def _cidr_ok(text):
+    import ipaddress
+    t = text.strip()
+    try:
+        ipaddress.IPv4Interface(t if "/" in t else t + "/24")
+        return None
+    except ValueError:
+        return "Use an address like 192.168.1.50/24"
 
 
 def _log_line(line):

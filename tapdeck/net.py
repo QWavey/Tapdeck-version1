@@ -121,7 +121,7 @@ def status():
 
 
 def scan(iface=None, rescan=True):
-    argv = ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list",
+    argv = ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY,BSSID,CHAN,FREQ,RATE", "device", "wifi", "list",
             "--rescan", "yes" if rescan else "no"]
     if iface:
         argv += ["ifname", iface]
@@ -133,7 +133,9 @@ def scan(iface=None, rescan=True):
             continue  # hidden networks have no SSID
         ssid = f[1]
         n = {"ssid": ssid, "in_use": f[0].strip() == "*", "signal": int(f[2]) if f[2].isdigit() else 0,
-             "security": f[3].strip() if f[3].strip() not in ("", "--") else ""}
+             "security": f[3].strip() if f[3].strip() not in ("", "--") else "",
+             "bssid": f[4] if len(f) > 4 else "", "chan": f[5] if len(f) > 5 else "",
+             "freq": f[6] if len(f) > 6 else "", "rate": f[7] if len(f) > 7 else ""}
         old = nets.get(ssid)
         if not old or n["in_use"] or (n["signal"] > old["signal"] and not old["in_use"]):
             nets[ssid] = n
@@ -211,3 +213,94 @@ def monitor_script(iface, on):
             f"ip link set {iface} up\n"
             f"nmcli device set {iface} managed yes 2>/dev/null || true\n"
             f"echo '{iface} is back in normal mode'\n")
+
+
+# ------------------------------------------------------------ advanced
+HOTSPOT = "Tapdeck-Hotspot"
+
+
+def band(freq):
+    m = re.match(r"(\d+)", freq or "")
+    if not m:
+        return ""
+    mhz = int(m.group(1))
+    return "2.4 GHz" if mhz < 3000 else ("5 GHz" if mhz < 5925 else "6 GHz")
+
+
+def iface_details(iface):
+    d = {"mac": None, "driver": None, "country": None, "modes": []}
+    try:
+        with open(f"/sys/class/net/{iface}/address") as fh:
+            d["mac"] = fh.read().strip()
+    except OSError:
+        pass
+    import os
+    link = f"/sys/class/net/{iface}/device/driver"
+    if os.path.islink(link):
+        d["driver"] = os.path.basename(os.readlink(link))
+    rc, out = run_user(["iw", "reg", "get"])
+    m = re.search(r"country (\w\w)", out) if rc == 0 else None
+    d["country"] = m.group(1) if m else None
+    info = _iw_dev().get(iface, {})
+    if info.get("phy"):
+        d["modes"] = _modes(info["phy"])
+    return d
+
+
+CONN_FIELDS = ["connection.autoconnect", "802-11-wireless.cloned-mac-address", "ipv4.method",
+               "ipv4.addresses", "ipv4.gateway", "ipv4.dns"]
+
+
+def connection_settings(name):
+    rc, out = run_user(["nmcli", "-g", ",".join(CONN_FIELDS), "connection", "show", "id", name])
+    if rc != 0:
+        return None
+    vals = out.splitlines()
+    vals += [""] * (len(CONN_FIELDS) - len(vals))
+    return dict(zip(CONN_FIELDS, [v.replace("\\:", ":") for v in vals]))
+
+
+def modify_argv(name, props, reapply=True):
+    """nmcli argv that changes `props` on connection `name`."""
+    argv = ["nmcli", "connection", "modify", "id", name]
+    for k, v in props.items():
+        argv += [k, v]
+    return argv
+
+
+def modify(name, props, reapply=True):
+    ok, out, root = _act(modify_argv(name, props))
+    if ok and reapply:
+        ok, out, root = _act(["nmcli", "connection", "up", "id", name], timeout=60)
+    return ok, out, root
+
+
+def saved_password(name):
+    rc, out = run_user(["nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", "id", name])
+    if rc == 0 and out.strip():
+        return True, out.strip(), False
+    return False, out or "no saved password", looks_like_auth_error(out) or rc == 0
+
+
+def hotspot_state():
+    """{"exists": bool, "active": bool, "ssid": str|None}"""
+    rc, out = run_user(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"])
+    active = rc == 0 and HOTSPOT in out.splitlines()
+    rc2, ssid = run_user(["nmcli", "-g", "802-11-wireless.ssid", "connection", "show", "id", HOTSPOT])
+    return {"exists": rc2 == 0, "active": active, "ssid": ssid.strip() if rc2 == 0 else None}
+
+
+def hotspot_argv(iface, ssid, password):
+    return ["nmcli", "device", "wifi", "hotspot", "ifname", iface, "con-name", HOTSPOT,
+            "ssid", ssid, "password", password]
+
+
+def hotspot_on(iface, ssid=None, password=None):
+    if ssid and password:
+        run_user(["nmcli", "connection", "delete", "id", HOTSPOT])
+        return _act(hotspot_argv(iface, ssid, password), timeout=60)
+    return _act(["nmcli", "connection", "up", "id", HOTSPOT, "ifname", iface], timeout=60)
+
+
+def hotspot_off():
+    return _act(["nmcli", "connection", "down", "id", HOTSPOT])
