@@ -3,6 +3,7 @@
 This file is the frame: window, status bar, nav bar, page transitions, dialogs and
 background work. The pages themselves live in pages_main.py and pages_conn.py.
 """
+import os
 import threading
 import time
 import tkinter as tk
@@ -50,6 +51,7 @@ class Tapdeck(MainPages):
         _term.LAUNCH_HOOKS.append(lambda: self.call_soon(self.step_aside))
         root.bind("<FocusIn>", self._regain_top, add="+")
         self.apply_on_top()
+        self._start_hotplug()
         self.go("home", reset=True)
         self._tick_status()
         if not self.s["welcomed"]:
@@ -615,6 +617,61 @@ class Tapdeck(MainPages):
                     self.s.set("osk_disabled", list(r[2]))
                 self.toast("System keyboard off" if ok else msg[:80])
         self.bg((lambda: osk.enable(self.s["osk_disabled"])) if on else off, done)
+
+    # ------------------------------------------------------------ plugged-in devices
+    def _start_hotplug(self):
+        if self.preview:
+            demo = [(6000, {"kind": "drive", "name": "SanDisk Ultra Fit", "detail": "64 GB"}),
+                    (13000, {"kind": "sdr", "name": "RTL-SDR", "detail": ""})]
+            for ms, info in demo:
+                self.root.after(ms, lambda i=info: self._hotplug({"demo": i}, {}))
+            return
+        if os.name != "posix" or not os.path.isdir("/sys/bus/usb"):
+            return
+        from . import hotplug
+        self._hp = hotplug.Watcher(lambda a, r: self.call_soon(self._hotplug, a, r))
+        self._hp.start()
+
+    def _hotplug(self, added, removed):
+        from . import hotplug
+        for info in added.values():
+            action = {"wifi": ("Open", lambda: self.go("wifi")), "bluetooth": ("Open", lambda: self.go("bluetooth")),
+                      "drive": ("Open", lambda: self.root.after(1500, lambda: self.go("files")))}.get(info["kind"])
+            text = hotplug.describe(info, True)
+            if info["kind"] == "wifi":
+                text += self._monitor_hint(info["name"])
+            self.notify(text, *(action or (None, None)))
+        for info in removed.values():
+            self.notify(hotplug.describe(info, False))
+
+    def _monitor_hint(self, iface):
+        try:
+            st = self.net.status()
+            w = next((x for x in st["wifi"] if x["name"] == iface), None)
+            if w and w.get("monitor_ok") is not None:
+                return " · monitor mode: " + ("yes" if w["monitor_ok"] else "no")
+        except Exception:
+            pass
+        return ""
+
+    def notify(self, text, action_label=None, action=None):
+        """Banner under the status bar for a few seconds, with an optional button."""
+        p = self.pal
+        old = getattr(self, "_banner", None)
+        if old is not None and old.winfo_exists():
+            old.destroy()
+        b = tk.Frame(self.root, bg=p["tile2"], padx=12, pady=8, highlightthickness=2, highlightbackground=p["acc"])
+        tk.Label(b, text=text, bg=p["tile2"], fg=p["fg"], font=self.f_bold, anchor="w", justify="left",
+                 wraplength=440).pack(side="left", fill="x", expand=True)
+        if action_label and action:
+            Button(b, p, action_label, kind="primary", font=self.f_small, height=40, width=90, bg=p["tile2"],
+                   command=lambda: (b.destroy(), action())).pack(side="right", padx=(8, 0))
+        self._banner = b
+        top = 36 if (self.s["show_status"] or self.preview) else 4
+        b.place(relx=0.5, y=-80, anchor="n", relwidth=0.94)
+        anim.Animation(b, 220, lambda t: b.winfo_exists() and b.place_configure(y=-80 + (80 + top) * t))
+        self.root.after(5500, lambda: b.winfo_exists() and anim.Animation(
+            b, 200, lambda t: b.winfo_exists() and b.place_configure(y=top - (80 + top) * t), done=b.destroy))
 
     def reboot_required(self):
         if self.preview:

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.8.0
+- **Plug-in notices**: a banner tells you when a Wi-Fi adapter (with monitor-mode support yes/no), Bluetooth adapter, USB drive, SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), Flipper Zero, Ubertooth, GPS or serial adapter is connected or removed, with a button to the matching page. Reads /sys every 2 s, no extra packages.
+
 ## 1.7.3
 - Fixed: Tapdeck updates went to the desktop's terminal when *Apps open in* was set to it, so the Restart prompt never came; updates now always run in the Tapdeck terminal.
 - Fixed: in the terminal, NumLock counted as Alt on Windows (preview), adding Esc to every key. Alt is now read per platform.

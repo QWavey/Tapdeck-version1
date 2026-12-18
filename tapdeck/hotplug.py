@@ -1,0 +1,125 @@
+"""Notice when adapters and drives are plugged in or removed, by comparing /sys snapshots
+(no extra packages, no root). Each device appears once, as its most specific kind: a USB Wi-Fi
+stick is reported as Wi-Fi, not also as 'USB device'."""
+import os
+import threading
+
+# USB vendor:product -> name, for devices without a kernel class that says what they are
+KNOWN_USB = {
+    "0bda:2838": "RTL-SDR", "0bda:2832": "RTL-SDR", "1d50:6089": "HackRF One", "1d50:60a1": "Airspy",
+    "1d50:6108": "LimeSDR", "0403:601f": "LimeSDR Mini", "0456:b673": "ADALM-Pluto (PlutoSDR)",
+    "2cf0:5246": "bladeRF", "2cf0:5250": "bladeRF 2.0", "1df7:3000": "SDRplay RSP1", "1df7:3010": "SDRplay RSP2",
+    "0483:5740": "Flipper Zero", "1d50:6098": "Ubertooth One", "1915:521f": "nRF52 dongle",
+    "10c4:ea60": "CP210x serial adapter", "1a86:7523": "CH340 serial adapter", "0403:6001": "FTDI serial adapter",
+    "1546:01a7": "u-blox GPS", "1546:01a8": "u-blox GPS",
+}
+SDR_NAMES = {"RTL-SDR", "HackRF One", "Airspy", "LimeSDR", "LimeSDR Mini", "ADALM-Pluto (PlutoSDR)", "bladeRF",
+             "bladeRF 2.0", "SDRplay RSP1", "SDRplay RSP2"}
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def _real(path):
+    try:
+        return os.path.realpath(path)
+    except OSError:
+        return path
+
+
+def scan(sysfs="/sys"):
+    """{key: {"kind", "name", "detail", "path"}} for removable / USB things worth telling about."""
+    found = {}
+    net = os.path.join(sysfs, "class", "net")
+    for name in sorted(os.listdir(net)) if os.path.isdir(net) else []:
+        base = os.path.join(net, name)
+        if os.path.isdir(os.path.join(base, "wireless")) or os.path.exists(os.path.join(base, "phy80211")):
+            dev = _real(os.path.join(base, "device"))
+            found[f"net:{name}"] = {"kind": "wifi", "name": name, "path": dev,
+                                    "detail": os.path.basename(_real(os.path.join(base, "device", "driver")))}
+    bt = os.path.join(sysfs, "class", "bluetooth")
+    for name in sorted(os.listdir(bt)) if os.path.isdir(bt) else []:
+        if ":" in name:
+            continue
+        found[f"bt:{name}"] = {"kind": "bluetooth", "name": name, "detail": "",
+                               "path": _real(os.path.join(bt, name, "device"))}
+    blk = os.path.join(sysfs, "block")
+    for name in sorted(os.listdir(blk)) if os.path.isdir(blk) else []:
+        if not name.startswith("sd"):
+            continue
+        base = os.path.join(blk, name)
+        path = _real(os.path.join(base, "device"))
+        if _read(os.path.join(base, "removable")) == "1" or "/usb" in path:
+            model = " ".join(x for x in (_read(os.path.join(base, "device", "vendor")),
+                                         _read(os.path.join(base, "device", "model"))) if x)
+            size = _read(os.path.join(base, "size"))
+            gb = int(size) * 512 / 1e9 if size.isdigit() else 0
+            found[f"disk:{name}"] = {"kind": "drive", "name": model or name, "path": path,
+                                     "detail": f"{gb:.0f} GB" if gb >= 1 else ""}
+    usb = os.path.join(sysfs, "bus", "usb", "devices")
+    claimed = [v["path"] for v in found.values()]
+    for name in sorted(os.listdir(usb)) if os.path.isdir(usb) else []:
+        if ":" in name or name.startswith("usb"):
+            continue                                   # interfaces and root hubs
+        base = os.path.join(usb, name)
+        vid, pid = _read(os.path.join(base, "idVendor")), _read(os.path.join(base, "idProduct"))
+        if not vid:
+            continue
+        if _read(os.path.join(base, "bDeviceClass")) == "09":
+            continue                                   # hubs
+        path = _real(base)
+        if any(c.startswith(path + os.sep) or c == path for c in claimed):
+            continue                                   # already reported as Wi-Fi / Bluetooth / drive
+        known = KNOWN_USB.get(f"{vid}:{pid}")
+        product = _read(os.path.join(base, "product")) or _read(os.path.join(base, "manufacturer"))
+        kind = "sdr" if known in SDR_NAMES else ("flipper" if known == "Flipper Zero" else "usb")
+        found[f"usb:{vid}:{pid}:{name}"] = {"kind": kind, "name": known or product or f"{vid}:{pid}",
+                                            "detail": "", "path": path}
+    return found
+
+
+LABEL = {"wifi": "Wi-Fi adapter", "bluetooth": "Bluetooth adapter", "drive": "USB drive", "sdr": "SDR",
+         "flipper": "Flipper Zero", "usb": "USB device"}
+
+
+def describe(info, added):
+    what = LABEL.get(info["kind"], "Device")
+    verb = "connected" if added else "removed"
+    name = info["name"] if info["kind"] not in ("flipper",) else ""
+    extra = f" · {info['detail']}" if info.get("detail") and added else ""
+    return f"{what} {verb}" + (f": {name}" if name else "") + extra
+
+
+class Watcher:
+    """Calls on_change(added: dict, removed: dict) from a background thread."""
+
+    def __init__(self, on_change, interval=2.0, sysfs="/sys"):
+        self.on_change, self.interval, self.sysfs = on_change, interval, sysfs
+        self._stop = threading.Event()
+
+    def start(self):
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+
+    def _run(self):
+        try:
+            last = scan(self.sysfs)
+        except OSError:
+            return
+        while not self._stop.wait(self.interval):
+            try:
+                now = scan(self.sysfs)
+            except OSError:
+                continue
+            added = {k: v for k, v in now.items() if k not in last}
+            removed = {k: v for k, v in last.items() if k not in now}
+            last = now
+            if added or removed:
+                self.on_change(added, removed)
