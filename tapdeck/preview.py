@@ -410,3 +410,18 @@ class PreviewFiles:
         os.makedirs(dest, exist_ok=True)
         shutil.move(path, os.path.join(dest, os.path.basename(path)))
         return True, ""
+
+
+class PreviewAudio:
+    vol, muted = 0.45, False
+
+    def status(self):
+        return {"tool": "wpctl", "volume": PreviewAudio.vol, "muted": PreviewAudio.muted}
+
+    def set_volume(self, tool, v):
+        PreviewAudio.vol = v
+        return True, ""
+
+    def set_muted(self, tool, m):
+        PreviewAudio.muted = m
+        return True, ""

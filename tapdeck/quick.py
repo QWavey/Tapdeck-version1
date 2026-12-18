@@ -101,6 +101,35 @@ def open_quick(app):
                 app.as_root("change the screen brightness", script, lambda rc, out: None)
         app.bg(lambda: app.screen.set_level(state["mode"], v), done)
 
+    # -- volume
+    vrow = tk.Frame(panel, bg=p["tile"])
+    vrow.pack(fill="x", pady=(6, 0))
+    vstate = {"tool": None, "muted": False, "last": 0.0}
+    mute_btn = Pressable(vrow, command=lambda: toggle_mute(), width=40, height=44, bg=p["tile"])
+
+    def draw_mute(pressed):
+        mute_btn.delete("all")
+        draw_icon(mute_btn, "mute" if vstate["muted"] else "speaker", 4, 6, 32,
+                  p["acc"] if vstate["muted"] else p["mut"])
+    mute_btn.draw = draw_mute
+    mute_btn.pack(side="left")
+    vnote = tk.Label(vrow, text="Reading volume…", bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w")
+    vnote.pack(side="left", fill="x", expand=True, padx=8)
+
+    def volume(v, final):
+        now = time.monotonic()
+        if not final and now - vstate["last"] < 0.12:
+            return
+        vstate["last"] = now
+        app.bg(lambda: app.audio.set_volume(vstate["tool"], v))
+
+    def toggle_mute():
+        if not vstate["tool"]:
+            return
+        vstate["muted"] = not vstate["muted"]
+        mute_btn.redraw()
+        app.bg(lambda: app.audio.set_muted(vstate["tool"], vstate["muted"]))
+
     # -- shortcuts
     sc = tk.Frame(panel, bg=p["tile"])
     sc.pack(fill="x", pady=(12, 0))
@@ -138,6 +167,10 @@ def open_quick(app):
         except Exception:
             res["bt"] = (None, None, False)
         try:
+            res["audio"] = app.audio.status()
+        except Exception:
+            res["audio"] = {"tool": None, "volume": 0, "muted": False}
+        try:
             res["screen"] = app.screen.status()
         except Exception:
             res["screen"] = {"mode": None, "value": 1.0, "detail": "unavailable"}
@@ -151,13 +184,23 @@ def open_quick(app):
         bon, ctrl, avail = res["bt"]
         bt.set(bool(bon), ("on" if bon else "off") if ctrl else ("no adapter" if avail else "bluez missing"),
                bool(ctrl))
+        au = res["audio"]
+        vstate.update(tool=au["tool"], muted=au["muted"])
+        mute_btn.redraw()
+        if au["tool"]:
+            if vnote.winfo_exists():
+                vnote.destroy()
+                Slider(vrow, p, au["volume"], volume, height=44, bg=p["tile"]).pack(side="left", fill="x", expand=True, padx=8)
+        elif vnote.winfo_exists():
+            vnote.configure(text="Volume: no audio control found")
         scr = res["screen"]
         state["mode"] = scr["mode"]
         if scr["mode"]:
-            bnote.destroy()
-            s = Slider(brow, p, scr["value"], bright, height=44, bg=p["tile"])
-            s.pack(side="left", fill="x", expand=True, padx=8)
-        else:
+            if state.get("slider") is None:
+                bnote.destroy()
+                state["slider"] = Slider(brow, p, scr["value"], bright, height=44, bg=p["tile"])
+                state["slider"].pack(side="left", fill="x", expand=True, padx=8)
+        elif bnote.winfo_exists():
             bnote.configure(text="Brightness: " + scr["detail"])
 
     def tap_wifi():

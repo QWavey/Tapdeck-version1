@@ -299,3 +299,20 @@ class AutostartTests(unittest.TestCase):
                 self.assertIn("Type=Application", txt)
                 self.assertTrue(autostart.set_enabled(False)[0])
                 self.assertFalse(os.path.exists(f))
+
+
+class AudioTests(unittest.TestCase):
+    def test_wpctl_parse(self):
+        from tapdeck import audio
+        with mock.patch.object(audio.shutil, "which", lambda n: "/usr/bin/" + n if n == "wpctl" else None), \
+                mock.patch.object(audio, "run_user", lambda a, timeout=20: (0, "Volume: 0.40 [MUTED]")):
+            st = audio.status()
+        self.assertEqual(st, {"tool": "wpctl", "volume": 0.4, "muted": True})
+
+    def test_amixer_parse(self):
+        from tapdeck import audio
+        out = "Simple mixer control 'Master',0\n  Mono: Playback 39 [61%] [-12.00dB] [on]\n"
+        with mock.patch.object(audio.shutil, "which", lambda n: "/usr/bin/amixer" if n == "amixer" else None), \
+                mock.patch.object(audio, "run_user", lambda a, timeout=20: (0, out)):
+            st = audio.status()
+        self.assertEqual(st, {"tool": "amixer", "volume": 0.61, "muted": False})

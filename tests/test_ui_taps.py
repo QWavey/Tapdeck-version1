@@ -29,7 +29,10 @@ class TapTests(unittest.TestCase):
         self.errors = []
         self.root.report_callback_exception = lambda *a: self.errors.append(a[1])
         self.app = Tapdeck(self.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
-        self.pump(0.5)
+        self.pump(0.8)
+        self.assertIsNotNone(self.app.overlay, "first start shows the welcome tour")
+        self.app.s.set("welcomed", True)
+        self.app.close_overlay()
 
     def tearDown(self):
         self.root.destroy()
