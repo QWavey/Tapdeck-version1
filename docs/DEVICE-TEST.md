@@ -56,7 +56,19 @@ tapdeck --windowed
 - [ ] With on-top mode: open an app from Tapdeck → its terminal is in front; close it → Tapdeck is back on top. Other windows (e.g. the desktop's own menu) stay behind Tapdeck until you open them from Tapdeck.
 - [ ] System → Startup → off again: after the next login Tapdeck doesn't start.
 
-## 7. Each desktop
+## 7. New in 1.6 / 1.7
+- [ ] Update → **Check for new Tapdeck updates** → Install: the update runs in the Tapdeck terminal with green `[ OK ]` / red `[FAIL]` lines and asks to restart at the end. If the Terminal page is missing, Update → **Install missing Tapdeck parts** first.
+- [ ] Nav bar **Terminal**: grey/yellow terminal opens. `ls` turns blue while typing, a typo turns red. `htop` fills the screen and reacts to the arrow keys. `exit` closes the tab.
+- [ ] `sudo -i` in the terminal: `root` turns green and the tab shows `#`.
+- [ ] An app from the menu (e.g. nmap) opens in a new terminal tab; Wireshark opens directly as a window.
+- [ ] Tap sounds: soft clicks; Look & feel → Tap sound changes the level or turns them off.
+- [ ] Quick settings: Power saver / Balanced / Performance switch without errors (`powerprofilesctl get` shows the mode).
+- [ ] The mouse pointer is invisible in full screen; a swipe that shows the panel is undone within ~2 s.
+- [ ] Battery icon and percent in the top-right corner (only if the system reports a battery).
+- [ ] First start after the update asks once about the system on-screen keyboard (y/n).
+- [ ] Power → Advanced → **Really power off (Pi 5)**, reboot once, then Power off: the device stays off until the power button.
+
+## 8. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal.
 
 | Desktop | Terminal it should pick | Rotation | Screen-off timer |
