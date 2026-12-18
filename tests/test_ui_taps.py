@@ -102,9 +102,12 @@ class TapTests(unittest.TestCase):
         sess.write = lambda data: (got.append(data), orig(data))
         app.root.focus_force()                     # the focus slipped to the window itself
         self.pump(0.2)
+        # what Tk does when a key arrives with the focus on the window itself: the window's own
+        # bindings run (called directly: generated events follow the desktop's focus on Windows)
+        ev = lambda ks, ch: type("E", (), {"widget": app.root, "keysym": ks, "char": ch, "state": 0})()
         for ch in "ls":
-            app.root.event_generate("<Key>", keysym=ch, when="now")
-        app.root.event_generate("<KeyPress-BackSpace>", when="now")
+            self.assertEqual(app._key(ev(ch, ch)), "break")
+        self.assertTrue(app.terminal_key(ev("BackSpace", "\b")))   # what KeyNav's Backspace handler asks first
         self.pump(0.3)
         self.assertEqual(app.stack[-1][0], "terminal", "typing must not jump to Search or go Back")
         self.assertIn(b"l", got)

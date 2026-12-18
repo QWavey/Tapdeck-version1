@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1
+- Fixed: a song or video kept playing after you left the file viewer.
+- Improved: the terminal is now also tested with a real shell on Linux, so a problem like the typing bug is caught before a release.
+
 ## 1.11.0
 - Fixed: typing in the Tapdeck terminal did nothing and opened Search instead. A wrong check inside the terminal crashed on every key in a real shell; keys now always stay in the terminal.
 - Added a file viewer: tap a text file, picture, song or video in Files to see or play it inside Tapdeck (hold for the menu).

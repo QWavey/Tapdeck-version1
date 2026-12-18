@@ -72,7 +72,8 @@ class ViewerPage:
             self._message("Tapdeck can't show this kind of file.")
         Button(bar, p, "Open with app", icon="chev", font=app.f_small, height=50, width=180,
                command=self._open_app).pack(side="right")
-        app.body.bind("<Destroy>", lambda e: self.stop() if e.widget is app.body else None, add="+")
+        body = app.body                          # this page's frame (app.body points to the next page later)
+        body.bind("<Destroy>", lambda e: self.stop() if e.widget is body else None, add="+")
 
     # ---------------- text
     def _text(self, bar):
