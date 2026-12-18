@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.10.7
+- Changed: a failed system update says what went wrong in plain words (no internet, another installer running, interrupted install, storage full, wrong clock, expired signing key, mirror busy), with a button that fixes it where possible.
+
 ## 1.10.6
 - Changed: a failed screenshot shows the whole reason, with a button to install the missing tool.
 - Changed: the Update page's "No internet connection" card shows the crossed-out Wi-Fi icon.
