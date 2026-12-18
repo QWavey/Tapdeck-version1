@@ -45,6 +45,10 @@ class Root:
 
     def forget(self):
         self.password = None
+        try:   # also drop sudo's cached ticket, so nothing keeps running as root without asking
+            subprocess.run(["sudo", "-k"], capture_output=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
 
     # ------------------------------------------------------------ running
     def _argv(self, script):
@@ -52,7 +56,10 @@ class Root:
             return ["bash", "-c", script], None
         if self.password is None:
             return ["sudo", "-n", "--", "bash", "-c", script], None
-        return ["sudo", "-S", "-p", "", "--", "bash", "-c", script], self.password + "\n"
+        # -k: ignore sudo's cached ticket so sudo ALWAYS reads the password line from stdin.
+        # Without it a cached ticket skips the prompt and the password line would reach the
+        # script's own stdin (where `read` expects e.g. a Wi-Fi password).
+        return ["sudo", "-S", "-k", "-p", "", "--", "bash", "-c", script], self.password + "\n"
 
     def run(self, script, on_line=None, on_done=None, env=None, stdin_text=None):
         """Run `script` (bash) as root. on_line(text) for each output line, on_done(rc, output).
@@ -61,14 +68,14 @@ class Root:
         argv, stdin = self._argv(script)
         if stdin_text:
             stdin = (stdin or "") + stdin_text
-        full_env = dict(os.environ, LC_ALL="C", **(env or {}))
+        full_env = dict(os.environ, **PARSE_ENV, **(env or {}))
 
         def work():
             lines = []
             try:
                 proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, text=True, bufsize=1, env=full_env,
-                                        errors="replace")
+                                        errors="replace", encoding="utf-8")
                 if stdin:
                     proc.stdin.write(stdin)
                 proc.stdin.close()
@@ -93,10 +100,16 @@ def _safe_after(tk_root, fn, *args):
         pass
 
 
+# Tools must print untranslated messages for the parsers (e.g. nmcli says "aktiviert" on a
+# German system). C.UTF-8 keeps English text but still passes UTF-8 names (SSIDs, files).
+PARSE_ENV = {"LC_ALL": "C.UTF-8", "LANG": "C.UTF-8", "LANGUAGE": ""}
+
+
 def run_user(argv, timeout=20):
     """Run a command as the user. Returns (rc, output)."""
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, errors="replace")
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, errors="replace",
+                           encoding="utf-8", env=dict(os.environ, **PARSE_ENV))
         return r.returncode, (r.stdout + r.stderr).strip()
     except FileNotFoundError:
         return 127, f"{argv[0]} is not installed"

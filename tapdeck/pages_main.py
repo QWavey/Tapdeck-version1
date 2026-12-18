@@ -637,9 +637,15 @@ class MainPages:
         if self.preview:
             self.toast(f"Preview: the PocketTerm would {what} now")
             return
-        # systemctl goes through logind, which lets the user on the active local seat do this
-        if not terminal.run_detached(["systemctl", what]):
-            self.as_root(what, f"systemctl {what}", lambda rc, out: None)
+        # systemctl goes through logind/polkit, which lets the user on the active local seat do
+        # this; if polkit says no, ask for the sudo password and do it as root
+        from .privileged import run_user
+
+        def done(res):
+            rc, out = res
+            if rc != 0:
+                self.as_root(what, f"systemctl {what}", lambda rc2, o: rc2 == 0 or self.toast(o.strip()[:100]))
+        self.bg(lambda: run_user(["systemctl", what], timeout=15), done)
 
     def _restart(self):
         self.shutdown()

@@ -390,3 +390,48 @@ class CategoryNameTests(unittest.TestCase):
             cats = {c.key: c.label for c in catalog.build_categories(apps, dir_dirs=[d])}
         self.assertEqual(cats["09-sniffing-spoofing"], "Sniffing & Spoofing")
         self.assertEqual(cats["06-wireless-attacks"], "Wireless Attacks")   # no file: made from the slug
+
+
+class ReviewFixTests(unittest.TestCase):
+    """Regression tests for the independent review's findings."""
+
+    def test_sudo_always_reads_the_password_line(self):
+        from tapdeck import privileged
+        r = privileged.Root(tk_root=None)
+        r.password = "pw"
+        with mock.patch.object(privileged, "_is_root", lambda: False):
+            argv, stdin = r._argv("true")
+        self.assertIn("-k", argv)   # cached ticket ignored -> password never leaks into the script's stdin
+        self.assertEqual(stdin, "pw\n")
+
+    def test_tools_run_untranslated(self):
+        from tapdeck import privileged
+        seen = {}
+
+        def fake(argv, **kw):
+            seen.update(kw.get("env") or {})
+            return mock.Mock(returncode=0, stdout="enabled", stderr="")
+        with mock.patch.object(privileged.subprocess, "run", fake), mock.patch.dict(os.environ, {"LANG": "de_DE.UTF-8"}):
+            privileged.run_user(["nmcli", "radio", "wifi"])
+        self.assertEqual(seen.get("LC_ALL"), "C.UTF-8")
+
+    def test_monitor_failure_restores(self):
+        s = net.monitor_script("wlan1", True)
+        self.assertIn("trap", s)
+        self.assertIn("managed yes", s.split("\n")[1])
+
+    def test_last_line_skips_warnings(self):
+        self.assertEqual(net.last_line("sudo: unable to resolve host pi\nsecret pw\n"), "secret pw")
+
+    def test_quote_mistake_is_reported(self):
+        import shutil
+        from tapdeck import terminal
+        if not shutil.which("bash"):
+            self.skipTest("no bash")
+        self.assertIsNone(terminal.syntax_error("nmap -sn 10.0.0.0/24"))
+        self.assertIsNotNone(terminal.syntax_error("echo don't"))
+
+    def test_autostart_exec_quoting(self):
+        from tapdeck import autostart
+        self.assertEqual(autostart._quote("/usr/bin/python3"), "/usr/bin/python3")
+        self.assertEqual(autostart._quote('a b"c'), '"a b\\"c"')

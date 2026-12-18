@@ -298,7 +298,7 @@ class WifiPage:
             argv += ["hidden", "yes"]
         root_script = None
         if pw:
-            root_script = "read -r PW; " + " ".join(shlex.quote(a) for a in argv) + ' password "$PW"'
+            root_script = "IFS= read -r PW; " + " ".join(shlex.quote(a) for a in argv) + ' password "$PW"'
 
         def done(res):
             ok, out, needs_root = res
@@ -352,7 +352,7 @@ class WifiPage:
         root_script = None
         if ssid and pw:
             argv = netmod.hotspot_argv(self.iface, ssid, "PLACEHOLDER")[:-1]
-            root_script = (f"nmcli connection delete id {netmod.HOTSPOT} >/dev/null 2>&1; read -r PW; "
+            root_script = (f"nmcli connection delete id {netmod.HOTSPOT} >/dev/null 2>&1; IFS= read -r PW; "
                            + " ".join(shlex.quote(a) for a in argv) + ' "$PW"')
         else:
             root_script = f"nmcli connection up id {netmod.HOTSPOT} ifname {shlex.quote(self.iface)}"
@@ -465,9 +465,9 @@ class WifiPage:
             if ok:
                 show(out)
             elif needs_root:
-                script = f"nmcli -s -g 802-11-wireless-security.psk connection show id {shlex.quote(conn_name)}"
+                script = f"nmcli --escape no -s -g 802-11-wireless-security.psk connection show id 2>/dev/null {shlex.quote(conn_name)}"
                 app.as_root("read the Wi-Fi password for the QR code", script,
-                            lambda rc, o: show(o if rc == 0 else ""))
+                            lambda rc, o: show(netmod.last_line(o) if rc == 0 else ""))
             else:
                 show("")
         if not security:
@@ -568,9 +568,9 @@ class WifiPage:
             if ok:
                 app.sheet(name, f"Password: {out}", [], close_label="Close")
             elif needs_root:
-                script = f"nmcli -s -g 802-11-wireless-security.psk connection show id {shlex.quote(name)}"
+                script = f"nmcli --escape no -s -g 802-11-wireless-security.psk connection show id 2>/dev/null {shlex.quote(name)}"
                 app.as_root("read the saved Wi-Fi password", script,
-                            lambda rc, o: app.sheet(name, f"Password: {o.strip()}" if rc == 0 and o.strip()
+                            lambda rc, o: app.sheet(name, f"Password: {netmod.last_line(o)}" if rc == 0 and o.strip()
                                                     else "No password saved (open network?)", [], close_label="Close"))
             else:
                 app.toast(_short(out))
@@ -793,7 +793,8 @@ class UpdatePage:
             if job is None:
                 _card(app, self.box, "update", "Ready to update",
                       [f"Last update: {last}" if last else "Not updated from Tapdeck yet",
-                       "Runs in the background. No terminal."])
+                       "Update now does everything: apt update, full-upgrade, autoremove, clean. "
+                       "In the background, no terminal."])
             else:
                 ok = job.state == "done"
                 took = int((job.finished or time.time()) - job.started)
@@ -806,7 +807,7 @@ class UpdatePage:
                    command=lambda: self.start("update")).pack(fill="x", pady=(8, 0))
             row = tk.Frame(self.box, bg=p["bg"])
             row.pack(fill="x", pady=(8, 0))
-            Button(row, p, "Check for updates", icon="search", font=app.f_bold, height=56, width=240,
+            Button(row, p, "Only check (show list)", icon="search", font=app.f_bold, height=56, width=240,
                    command=lambda: self.start("check")).pack(side="left", expand=True, fill="x", padx=(0, 6))
             if job is not None:
                 Button(row, p, "Hide details" if self.show_log else "Show details", font=app.f_bold, height=56,
@@ -898,14 +899,16 @@ class UpdatePage:
 
     def start(self, kind="update"):
         app = self.app
-        if app.update_job and app.update_job.state == "running":
+        if (app.update_job and app.update_job.state == "running") or getattr(app, "_update_starting", False):
             return
+        app._update_starting = True
         s = app.s
         script = {"update": lambda: updater.build_script(s["upd_full"], s["upd_autoremove"], s["upd_clean"]),
                   "check": lambda: updater.CHECK_SCRIPT, "repair": lambda: updater.REPAIR_SCRIPT}[kind]()
         reason = {"update": "update the system", "check": "check for updates", "repair": "repair the package system"}[kind]
 
         def go():
+            app._update_starting = False
             job = updater.UpdateJob()
             job.kind = kind
             app.update_job = job
@@ -921,7 +924,7 @@ class UpdatePage:
             app.root_runner.run(script, on_line=job.feed, on_done=done)
             if self.box.winfo_exists():
                 self.render()
-        app.as_root(reason, None, None, then=go)
+        app.as_root(reason, None, None, then=go, on_cancel=lambda: setattr(app, "_update_starting", False))
 
 
 def _ip_ok(text):

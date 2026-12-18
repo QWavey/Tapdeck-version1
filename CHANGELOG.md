@@ -23,6 +23,7 @@ Fixed
 - Long lists (600 menu entries) took 1.7 s to open; now 80 ms to first paint, the rest fills in.
 - Search redraw after leaving the page; duplicate sliders in quick settings.
 - Worker threads touching a closed window on quit; settings path fixed at import time.
+- From an independent code review: the sudo password could reach a root script as the Wi-Fi/hotspot password when sudo had a cached ticket (now `sudo -k`, `IFS= read`); tools ran translated, so "aktiviert" read as Wi-Fi off on German systems (now `C.UTF-8`); a failed monitor-mode switch left the adapter down (now restored by a trap); password dialog double taps and Cancel during the check; `nmcli -g` escapes in passwords and QR codes; unbalanced quotes made the terminal vanish (now reported); "Forget sudo password" also drops sudo's ticket; eject, slide and monitor-loop races; status bar no longer triggers Wi-Fi rescans; autostart Exec quoting; power actions fall back to sudo when polkit refuses.
 
 ## 1.1.0
 - Wi-Fi page (status, monitor mode, networks, password keyboard), Bluetooth page, terminal-free system update, in-app sudo password, switches, animations, preview mode.

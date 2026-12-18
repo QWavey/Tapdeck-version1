@@ -39,10 +39,10 @@ class TapTests(unittest.TestCase):
         self.cfg.cleanup()
 
     def pump(self, seconds):
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            self.root.update()
-            time.sleep(0.01)
+        """Run Tk's real main loop for a while (worker threads can only hand results to Tk
+        while mainloop runs, exactly as in the app)."""
+        self.root.after(int(seconds * 1000), self.root.quit)
+        self.root.mainloop()
 
     def find(self, cls, pred):
         res = []
@@ -83,8 +83,11 @@ class TapTests(unittest.TestCase):
 
     def test_keyboard_navigation(self):
         from tapdeck.ui import Tile
-        key = lambda k: (self.root.event_generate(f"<{k}>"), self.pump(0.3))
-        self.root.focus_force()
+        def key(k):
+            self.root.focus_force()
+            self.pump(0.15)                    # let focus settle; key events go to the focus window
+            self.root.event_generate(f"<{k}>")
+            self.pump(0.3)
         key("Down")
         f = self.app.keynav.focus
         self.assertIsInstance(f, Tile)
@@ -98,6 +101,48 @@ class TapTests(unittest.TestCase):
         self.pump(0.4)
         self.assertEqual(self.app.stack[-1][0], "home")
         self.assertEqual(self.errors, [])
+
+
+    def test_password_dialog_double_tap_and_cancel(self):
+        runs = []
+        app = self.app
+
+        def ask(tag):
+            app.root_runner.password = None
+            app.as_root("test", None, None, then=lambda: runs.append(tag))
+            for _ in range(50):
+                self.pump(0.1)
+                if app.overlay is not None:
+                    break
+            self.assertIsNotNone(app.overlay, "password dialog should open")
+            e = next(w for w in self._all(app.overlay) if isinstance(w, tk.Entry))
+            e.insert(0, "kali")
+            return e
+
+        def enter(entry):
+            entry.focus_force()
+            self.pump(0.15)
+            entry.event_generate("<Return>")
+
+        e = ask(1)
+        enter(e)
+        e.event_generate("<Return>")          # second tap on OK while checking
+        self.pump(1.2)
+        self.assertEqual(runs, [1], "OK tapped twice must run the action once")
+
+        e = ask(2)
+        enter(e)
+        app.back()                            # Cancel / Back during "Checking…"
+        self.pump(1.2)
+        self.assertEqual(runs, [1], "Cancel during the check must not run the action")
+        self.assertEqual(self.errors, [])
+
+    def _all(self, w):
+        out = []
+        for c in w.winfo_children():
+            out.append(c)
+            out += self._all(c)
+        return out
 
 
 if __name__ == "__main__":

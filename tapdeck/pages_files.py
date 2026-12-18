@@ -137,7 +137,8 @@ class FilesPage:
             ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
             if ok:
                 app.toast("Safe to remove the drive")
-                app.go("files", path=app.files_backend.home())
+                if app.current_page is self:          # don't yank the user off another page
+                    app.go("files", path=app.files_backend.home())
             else:
                 app.toast(msg[:110])
         app.bg(lambda: app.files_backend.eject(mount), done)

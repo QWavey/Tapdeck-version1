@@ -7,13 +7,21 @@ AUTO_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser(
 AUTO_FILE = os.path.join(AUTO_DIR, "tapdeck.desktop")
 
 
-def _exec_line():
+def _quote(arg):
+    """Quote one Exec argument per the Desktop Entry spec (double quotes; \\ " ` $ escaped)."""
+    if not any(c in arg for c in ' \t\n"\'\\><~|&;$*?#()`'):
+        return arg
+    return '"' + "".join("\\" + c if c in '"`$\\' else c for c in arg) + '"'
+
+
+def _entry_lines():
+    """Exec (and Path for a checkout) for the autostart entry."""
     launcher = shutil.which("tapdeck") or os.path.expanduser("~/.local/bin/tapdeck")
     if os.path.exists(launcher):
-        return launcher
-    # running from a checkout: start this interpreter in this folder
+        return [f"Exec={_quote(launcher)}"]
+    # running from a checkout: this interpreter, with the checkout as working directory
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return f'sh -c "cd \\"{here}\\" && exec {sys.executable} -m tapdeck"'
+    return [f"Exec={_quote(sys.executable)} -m tapdeck", f"Path={here}"]
 
 
 def enabled():
@@ -34,7 +42,8 @@ def set_enabled(on):
         os.makedirs(AUTO_DIR, exist_ok=True)
         with open(AUTO_FILE, "w", encoding="utf-8") as fh:
             fh.write("[Desktop Entry]\nType=Application\nName=Tapdeck\nComment=Big-tile touch launcher\n"
-                     f"Exec={_exec_line()}\nIcon=tapdeck\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
+                     + "".join(l + "\n" for l in _entry_lines())
+                     + "Icon=tapdeck\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
         return True, ""
     except OSError as exc:
         return False, exc.strerror or str(exc)

@@ -88,6 +88,21 @@ def build_script(title, command, hold="auto"):
     return "\n".join(lines) + "\n"
 
 
+def syntax_error(command):
+    """bash's own syntax check, so an unbalanced quote (e.g. typed arguments like don't)
+    is reported instead of the terminal flashing shut. None when fine or bash is missing."""
+    if not shutil.which("bash"):
+        return None
+    try:
+        r = subprocess.run(["bash", "-n", "-c", command], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode == 0:
+        return None
+    msg = (r.stderr or "").strip().splitlines()
+    return msg[-1].split(": ", 1)[-1] if msg else "syntax error"
+
+
 def write_script(title, command, hold="auto"):
     os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
     safe = "".join(c if c.isalnum() else "-" for c in title)[:40] or "app"
@@ -103,6 +118,9 @@ def open_in_terminal(title, command, preferred="auto", hold="auto"):
     term = pick_terminal(preferred)
     if not term:
         return False, "No terminal found. Install konsole, gnome-terminal, xfce4-terminal or xterm."
+    err = syntax_error(command)
+    if err:
+        return False, "The command has a quoting mistake: " + err
     script = write_script(title, command, hold)
     argv = TERMINALS[term] + [script]
     try:

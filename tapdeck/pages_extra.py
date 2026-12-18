@@ -82,7 +82,10 @@ class MonitorPage:
         self.app.bg(self.sampler.sample, self._show)
 
     def _show(self, s):
-        if not self.alive() or not isinstance(s, dict):
+        if not self.alive():
+            return
+        if not isinstance(s, dict):          # one failed reading: try again next second
+            self.app.root.after(self.INTERVAL, self._tick)
             return
         c = self.cards
         c["cpu"].update(f"{s['cpu']:.0f} %", f"{s['freq']:.0f} MHz" if s.get("freq") else "", s["cpu"] / 100,

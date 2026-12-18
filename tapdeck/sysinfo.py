@@ -45,9 +45,10 @@ def ip_address():
 
 
 def wifi_ssid():
-    for argv in (["iwgetid", "-r"], ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"]):
+    for argv in (["iwgetid", "-r"], ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "--rescan", "no"]):
         try:
-            out = subprocess.run(argv, capture_output=True, text=True, timeout=2).stdout
+            out = subprocess.run(argv, capture_output=True, text=True, timeout=2, encoding="utf-8",
+                                 errors="replace").stdout
         except (OSError, subprocess.TimeoutExpired):
             continue
         if argv[0] == "iwgetid":
@@ -56,7 +57,7 @@ def wifi_ssid():
         else:
             for line in out.splitlines():
                 if line.startswith("yes:"):
-                    return line[4:].replace("\\:", ":")
+                    return line[4:].replace("\\\\", "\x00").replace("\\:", ":").replace("\x00", "\\")
     return None
 
 

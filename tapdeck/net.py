@@ -28,6 +28,12 @@ def split_terse(line):
     return out
 
 
+def last_line(text):
+    """The value line of a one-value command; sudo or locale warnings can come before it."""
+    lines = [l for l in (text or "").splitlines() if l.strip()]
+    return lines[-1].strip() if lines else ""
+
+
 def have_nm():
     return shutil.which("nmcli") is not None
 
@@ -199,8 +205,10 @@ def monitor_script(iface, on):
     """Root script that switches `iface` between monitor and managed (normal) mode."""
     if not IFACE_RE.match(iface):
         raise ValueError("bad interface name")
+    restore = (f"trap 'ip link set {iface} up 2>/dev/null; nmcli device set {iface} managed yes 2>/dev/null; "
+               f"echo \"could not switch {iface}; it was put back in normal mode\"' ERR\n")
     if on:
-        return (f"set -e\n"
+        return (f"set -e\n" + restore +
                 f"nmcli device set {iface} managed no 2>/dev/null || true\n"
                 f"ip link set {iface} down\n"
                 f"iw dev {iface} set type monitor\n"
@@ -252,12 +260,12 @@ CONN_FIELDS = ["connection.autoconnect", "802-11-wireless.cloned-mac-address", "
 
 
 def connection_settings(name):
-    rc, out = run_user(["nmcli", "-g", ",".join(CONN_FIELDS), "connection", "show", "id", name])
+    rc, out = run_user(["nmcli", "--escape", "no", "-g", ",".join(CONN_FIELDS), "connection", "show", "id", name])
     if rc != 0:
         return None
     vals = out.splitlines()
     vals += [""] * (len(CONN_FIELDS) - len(vals))
-    return dict(zip(CONN_FIELDS, [v.replace("\\:", ":") for v in vals]))
+    return dict(zip(CONN_FIELDS, vals))
 
 
 def modify_argv(name, props, reapply=True):
@@ -276,9 +284,10 @@ def modify(name, props, reapply=True):
 
 
 def saved_password(name):
-    rc, out = run_user(["nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", "id", name])
+    rc, out = run_user(["nmcli", "--escape", "no", "-s", "-g", "802-11-wireless-security.psk", "connection", "show",
+                        "id", name])
     if rc == 0 and out.strip():
-        return True, out.strip(), False
+        return True, last_line(out), False
     return False, out or "no saved password", looks_like_auth_error(out) or rc == 0
 
 
@@ -286,8 +295,8 @@ def hotspot_state():
     """{"exists": bool, "active": bool, "ssid": str|None}"""
     rc, out = run_user(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"])
     active = rc == 0 and HOTSPOT in out.splitlines()
-    rc2, ssid = run_user(["nmcli", "-g", "802-11-wireless.ssid", "connection", "show", "id", HOTSPOT])
-    return {"exists": rc2 == 0, "active": active, "ssid": ssid.strip() if rc2 == 0 else None}
+    rc2, ssid = run_user(["nmcli", "--escape", "no", "-g", "802-11-wireless.ssid", "connection", "show", "id", HOTSPOT])
+    return {"exists": rc2 == 0, "active": active, "ssid": last_line(ssid) if rc2 == 0 else None}
 
 
 def hotspot_argv(iface, ssid, password):

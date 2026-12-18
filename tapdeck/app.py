@@ -212,11 +212,19 @@ class Tapdeck(MainPages):
         self.close_overlay(animate=False)
         if getattr(self, "keynav", None):
             self.keynav.reset()
+        slide = getattr(self, "_slide", None)
+        if slide:                       # a slide still running: end it now, drop its old page
+            slide_anim, slide_old = slide
+            slide_anim.cancel()
+            if slide_old.winfo_exists():
+                slide_old.destroy()
+            self._slide = None
         old = self.body
         new = tk.Frame(self.stage, bg=self.pal["bg"])
         new.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.body = new
         self._page_token = None
+        self.current_page = None        # pages with async work set this again
         getattr(self, "page_" + page)(**kw)
         nav_active = {"home": "home", "search": "search", "system": "sys"}.get(
             page, "sys" if page.startswith("sys_") or page == "setup" else None)
@@ -232,7 +240,11 @@ class Tapdeck(MainPages):
             new.place_configure(relx=direction * (1 - t))
             old.place_configure(relx=-direction * 0.35 * t)
 
-        anim.Animation(new, SLIDE_MS, step, done=old.destroy, ease=anim.ease_out)
+        def done():
+            self._slide = None
+            if old.winfo_exists():
+                old.destroy()
+        self._slide = (anim.Animation(new, SLIDE_MS, step, done=done, ease=anim.ease_out), old)
 
     def home(self):
         self.go("home", reset=True, direction=-1 if len(self.stack) > 1 else 0)
@@ -297,19 +309,32 @@ class Tapdeck(MainPages):
                 go()
                 return
 
+            flags = {"busy": False, "cancelled": False}
+
+            def cancel():
+                flags["cancelled"] = True
+                if on_cancel:
+                    on_cancel()
+
             def submit(pw, dlg):
+                if flags["busy"] or flags["cancelled"]:
+                    return          # a second tap on OK while the first check runs
+                flags["busy"] = True
                 dlg.busy(True)
 
                 def checked(ok):
+                    flags["busy"] = False
+                    if flags["cancelled"]:
+                        return      # Cancel was tapped while checking: do nothing
                     if ok:
                         dlg.close()
                         go()
-                    else:
+                    elif dlg.alive():
                         dlg.busy(False)
                         dlg.error("Wrong password. Try again.")
                 self.root_runner.check_password(pw, checked)
             self.ask_text("Password needed", f"Your sudo password, to {reason}", secret=True, ok_label="OK",
-                          on_submit=submit, on_cancel=on_cancel, keep_open=True)
+                          on_submit=submit, on_cancel=cancel, keep_open=True)
         self.bg(self.root_runner.needs_password, needs)
 
     # ------------------------------------------------------------ dialogs
@@ -508,6 +533,8 @@ class TextDialog:
         self.on_submit(text, self)
 
     def error(self, text):
+        if not self.alive():
+            return
         self.msg.configure(text=text)
         self.var.set("") if self.secret else None
         # small shake so the error is noticed
@@ -518,7 +545,12 @@ class TextDialog:
                 self.entry.master.pack_configure(padx=(x0 + int(10 * (1 - t) * ((-1) ** int(t * 8))), 12))
         anim.Animation(self.entry, 320, step, ease=lambda t: t)
 
+    def alive(self):
+        return self.entry.winfo_exists()
+
     def busy(self, on):
+        if not self.alive():
+            return
         if on:
             self.msg.configure(text="Checking…", fg=self.app.pal["mut"])
         else:
