@@ -52,6 +52,48 @@ def click_file(level, kind="tap"):
     return path
 
 
+PLAYERS = (["paplay"], ["pw-play"], ["aplay", "-q"])
+_player = {"argv": None, "checked": False, "busy": False}
+
+
+def test(level="medium"):
+    """Try every player once (blocking): [(name, ok, message)]. For the 'Check keys & sound' page."""
+    try:
+        path = click_file(level, "tap")
+    except OSError as exc:
+        return [("sound file", False, str(exc))]
+    res = []
+    for cand in PLAYERS:
+        if not shutil.which(cand[0]):
+            res.append((cand[0], False, "not installed"))
+            continue
+        try:
+            r = subprocess.run(cand + [path], capture_output=True, timeout=6)
+            msg = (r.stderr or r.stdout).decode("utf-8", "replace").strip()[-160:]
+            res.append((cand[0], r.returncode == 0, msg or f"exit {r.returncode}"))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            res.append((cand[0], False, str(exc)[:160]))
+    return res
+
+
+def _pick(path):
+    """Find the first player that really plays (exit 0); it also plays this first sound."""
+    import threading
+
+    def run():
+        for cand in PLAYERS:
+            if shutil.which(cand[0]):
+                try:
+                    if subprocess.run(cand + [path], capture_output=True, timeout=6).returncode == 0:
+                        _player["argv"] = cand
+                        break
+                except (OSError, subprocess.TimeoutExpired):
+                    continue
+        _player["checked"], _player["busy"] = True, False
+    _player["busy"] = True
+    threading.Thread(target=run, daemon=True).start()
+
+
 def play(level="medium", kind="tap"):
     now = time.monotonic()
     if now - _last[0] < (0.2 if kind == "level" else 0.04):   # no machine-gun clicks while sliding
@@ -65,11 +107,13 @@ def play(level="medium", kind="tap"):
         import winsound
         winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
         return
-    for player in (["paplay", path], ["pw-play", path], ["aplay", "-q", path]):
-        if shutil.which(player[0]):
-            try:
-                subprocess.Popen(player, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, start_new_session=True)
-            except OSError:
-                continue
-            return
+    if not _player["checked"]:
+        if not _player["busy"]:
+            _pick(path)                       # first sound: find a player that works (and play it)
+        return
+    if _player["argv"]:
+        try:
+            subprocess.Popen(_player["argv"] + [path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            _player["checked"] = False        # look again next time

@@ -1,0 +1,104 @@
+"""System → Check keys & sound: shows live whether Tapdeck receives key presses (and where they
+go), what the terminal sessions are doing, and runs a sound test that names the player and its
+error. For finding problems on the device that can't be reproduced elsewhere."""
+import os
+import tkinter as tk
+
+from .ui import Button
+
+
+class DiagPage:
+    def __init__(self, app):
+        self.app = app
+        p = app.pal
+        app.header("Check keys & sound")
+        self.token = object()
+        app._page_token = self.token
+        body = app.body
+        self.keys = []
+        tk.Label(body, text="Type on the keyboard now. Every key Tapdeck receives shows up here:", bg=p["bg"],
+                 fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", padx=12, pady=(4, 0))
+        # a canvas that takes the keyboard, like the terminal does
+        self.pad = tk.Canvas(body, height=48, bg=p["tile"], highlightthickness=2, highlightbackground=p["line"],
+                             highlightcolor=p["acc"], takefocus=1)
+        self.pad.pack(fill="x", padx=12, pady=4)
+        self.pad.bind("<Key>", self._key)
+        self.pad.bind("<ButtonPress-1>", lambda e: self._focus())
+        self.info = tk.Label(body, text="", bg=p["bg"], fg=p["fg"], font=app.f_small, anchor="nw", justify="left",
+                             wraplength=600)
+        self.info.pack(fill="both", expand=True, padx=12)
+        row = tk.Frame(body, bg=p["bg"])
+        row.pack(fill="x", padx=12, pady=(0, 8), side="bottom")
+        Button(row, p, "Test sound", icon="speaker", kind="primary", font=app.f_small, height=50, width=200,
+               command=self._sound).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        Button(row, p, "Show terminal log", icon="doc", font=app.f_small, height=50, width=200,
+               command=self._log).pack(side="left", expand=True, fill="x")
+        self.sound_text = "Sound: not tested yet"
+        self._focus()
+        self._tick()
+
+    def _focus(self):
+        try:
+            self.pad.focus_force()
+        except tk.TclError:
+            pass
+
+    def _key(self, e):
+        self.keys = (self.keys + [e.keysym])[-12:]
+        self._draw()
+        return "break"
+
+    def _draw(self):
+        c = self.pad
+        c.delete("all")
+        c.create_text(10, 24, anchor="w", text=" ".join(self.keys) or "(no keys yet)", fill=self.app.pal["fg"],
+                      font=self.app.f_bold)
+
+    def _tick(self):
+        app = self.app
+        if app._page_token is not self.token or not self.info.winfo_exists():
+            return
+        try:
+            focus = app.root.focus_get()
+        except (tk.TclError, KeyError):
+            focus = "?"
+        lines = [f"Keys received: {len(self.keys)}" + ("  ← if this stays 0 while you type, the desktop has "
+                                                         "the keyboard, not Tapdeck" if not self.keys else ""),
+                 f"Keyboard focus in Tapdeck: {'none (the desktop has it)' if focus is None else focus}",
+                 f"On top: {app.s['on_top']} · full screen: {getattr(app, '_want_full', False)} · "
+                 f"app in front: {getattr(app, '_aside', False)}"]
+        for s in app.sessions:
+            q = getattr(s, "_out", None)
+            lines.append(f"Terminal '{s.title}': {'running' if s.alive else 'ended'} · keys waiting: "
+                         f"{q.qsize() if q is not None else '-'} · output problems: {getattr(s, 'errors', 0)}")
+        if not app.sessions:
+            lines.append("Terminal: no session open")
+        from . import term
+        lines.append(f"Terminal engine: {'pyte ' + os.path.dirname(term.pyte.__file__) if term.pyte else 'missing'}")
+        lines.append(self.sound_text)
+        self.info.configure(text="\n".join(lines))
+        app.root.after(500, self._tick)
+
+    def _sound(self):
+        from . import sound
+        self.sound_text = "Sound: testing…"
+
+        def done(res):
+            if isinstance(res, list):
+                self.sound_text = "Sound: " + " | ".join(f"{n}: {'OK' if ok else 'failed'} ({m})" for n, ok, m in res)
+            else:
+                self.sound_text = f"Sound test error: {res}"
+        if os.name == "nt":
+            sound.play(self.app.s["tap_sound"] if self.app.s["tap_sound"] != "off" else "medium")
+            self.sound_text = "Sound: played with Windows' player"
+            return
+        self.app.bg(sound.test, done)
+
+    def _log(self):
+        path = os.path.join(os.path.expanduser("~"), ".cache", "tapdeck", "terminal.log")
+        try:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()[-1200:]
+        except OSError:
+            text = "No terminal problems were logged."
+        self.app.sheet("Terminal log", text, [], close_label="Close")

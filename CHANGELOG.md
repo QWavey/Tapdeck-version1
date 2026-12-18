@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.5
+- Added System → Check keys & sound: shows live whether Tapdeck receives your key presses and where they go, what the terminal is doing, and tests every sound player with its exact error.
+- Fixed: the terminal can no longer freeze Tapdeck: keys are sent to the shell in the background, and output the terminal engine can't show is skipped (and logged) instead of stopping the terminal.
+- Fixed: tap sounds use a sound player that really works on this system (checked once), instead of the first one found.
+
 ## 1.11.4
 - Added Ctrl+Alt+R: restarts Tapdeck, even when it hangs (a desktop shortcut, so it works while Tapdeck is frozen). Tapdeck also restarts by itself if its window stops responding for 30 s.
 - Fixed: typing in the terminal could stop working because the keyboard focus moved to the desktop: tapping the terminal now always takes the keyboard back, and on-top mode no longer moves the focus away.

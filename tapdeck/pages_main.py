@@ -394,6 +394,7 @@ class MainPages:
     # ------------------------------------------------------------ search
     # settings and actions that search can find: (words, title, where, icon, action-name, args)
     ACTIONS = [
+        ("check keys keyboard typing sound debug diagnose problem", "Check keys & sound", "System", "kbd", "go", ("diag",)),
         ("fan cooling cool quiet temperature heat", "Fan", "System monitor: speed and profile", "fan", "go", ("monitor",)),
         ("wizard setup first start welcome tour", "Setup wizard", "look, sounds, keyboard, startup", "star", "wizard", ()),
         ("sound click tap beep volume mute", "Tap sounds", "Look & feel", "speaker", "go", ("sys_look",)),
@@ -551,6 +552,10 @@ class MainPages:
     def page_files(self, path=None):
         self.current_page = FilesPage(self, path)
 
+    def page_diag(self):
+        from .pages_diag import DiagPage
+        self.current_page = DiagPage(self)
+
     def page_viewer(self, path):
         from .pages_viewer import ViewerPage
         self.current_page = ViewerPage(self, path)
@@ -582,6 +587,7 @@ class MainPages:
             ("refresh", "Reload app list", f"{len(self.apps)} apps from the desktop menu", self._reload),
             ("power", "Power", "reboot, power off, lock, log out", lambda: self.go("sys_power")),
             ("door", "Startup", "boot straight into Tapdeck, stay on top", lambda: self.go("sys_startup")),
+            ("kbd", "Check keys & sound", "if typing or sound doesn't work: shows why", lambda: self.go("diag")),
             ("info", "About", "version, desktop, settings file", lambda: self.go("sys_about")),
         ]
         for icon, title, sub, cmd in items:

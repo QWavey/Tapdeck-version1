@@ -537,7 +537,7 @@ class Tapdeck(MainPages):
             return "break"
         if isinstance(e.widget, (tk.Entry, tk.Text)) or self.overlay:
             return
-        if getattr(self, "_aside", False) or (self.stack and self.stack[-1][0] in ("terminal", "viewer")):
+        if getattr(self, "_aside", False) or (self.stack and self.stack[-1][0] in ("terminal", "viewer", "diag")):
             return        # keys meant for an app you opened (or the terminal page) never start a search
         if e.char and e.char.isprintable() and e.char.strip() and not (e.state & 0x4):
             if not self.stack or self.stack[-1][0] != "search":

@@ -61,6 +61,19 @@ def resize_screen(screen, rows, cols):
     screen.resize(rows, cols)
 
 
+def _log_error(what, data=b""):
+    """Terminal problems go to ~/.cache/tapdeck/terminal.log (with the bytes that caused them)."""
+    import traceback
+    try:
+        path = os.path.join(os.path.expanduser("~"), ".cache", "tapdeck", "terminal.log")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(time.strftime("\n=== %Y-%m-%d %H:%M:%S ") + what + "\n" + traceback.format_exc()
+                     + "bytes: " + repr(data[:400]) + "\n")
+    except OSError:
+        pass
+
+
 class Session:
     """One running program in a pty. `dirty` is set whenever the screen changed."""
 
@@ -91,7 +104,11 @@ class Session:
         self.pid, self.fd = pid, fd
         self._winsize = lambda c, r: fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r, c, 0, 0))
         self._winsize(cols, rows)
+        import queue
+        self._out = queue.Queue()
+        self.errors = 0
         threading.Thread(target=self._reader, daemon=True).start()
+        threading.Thread(target=self._writer, daemon=True).start()
 
     def _reader(self):
         while True:
@@ -102,7 +119,17 @@ class Session:
             if not data:
                 break
             with self.lock:
-                self.stream.feed(data)
+                try:
+                    self.stream.feed(data)
+                except Exception:
+                    # never let one odd escape sequence kill the reader: the shell would block
+                    # on its output, and then on our keys (the terminal looked dead / Tapdeck hung)
+                    self.errors += 1
+                    _log_error("pyte could not show some output", data)
+                    try:
+                        self.stream = pyte.ByteStream(self.screen)     # fresh parser state
+                    except Exception:
+                        pass
                 self.dirty = True
         try:
             _, status = os.waitpid(self.pid, 0)
@@ -112,6 +139,7 @@ class Session:
             self.exit_code = None
         self.alive = False
         self.dirty = True
+        self._out.put(None)                      # stop the writer
         try:
             os.close(self.fd)
         except OSError:
@@ -120,11 +148,24 @@ class Session:
             self.on_exit(self)
 
     def write(self, data):
+        """Queue keys for the shell. Never blocks the UI: a separate thread does the writing."""
         if self.alive:
-            try:
-                os.write(self.fd, data if isinstance(data, bytes) else data.encode("utf-8"))
-            except OSError:
-                pass
+            self._out.put(data if isinstance(data, bytes) else data.encode("utf-8"))
+
+    def _writer(self):
+        while True:
+            data = self._out.get()
+            if data is None or not self.alive:
+                return
+            view = memoryview(data)
+            while view and self.alive:
+                try:
+                    n = os.write(self.fd, view)
+                    view = view[n:]
+                except InterruptedError:
+                    continue
+                except OSError:
+                    return
 
     def resize(self, cols, rows):
         if (cols, rows) == (self.cols, self.rows) or cols < 10 or rows < 3:
