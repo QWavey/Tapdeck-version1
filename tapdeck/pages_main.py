@@ -394,6 +394,10 @@ class MainPages:
     # ------------------------------------------------------------ search
     # settings and actions that search can find: (words, title, where, icon, action-name, args)
     ACTIONS = [
+        ("fan cooling cool quiet temperature heat", "Fan", "System monitor: speed and profile", "fan", "go", ("monitor",)),
+        ("wizard setup first start welcome tour", "Setup wizard", "look, sounds, keyboard, startup", "star", "wizard", ()),
+        ("sound click tap beep volume mute", "Tap sounds", "Look & feel", "speaker", "go", ("sys_look",)),
+        ("whats new changelog release notes version", "What's new", "changes in this version", "info", "news", ()),
         ("wifi wlan wireless network connect internet", "Wi-Fi", "networks, status", "wifi", "go", ("wifi",)),
         ("monitor mode capture sniff wlan1 adapter", "Monitor mode", "Wi-Fi page switch", "wifi", "go", ("wifi",)),
         ("hotspot tether share access point ap qr", "Hotspot", "Wi-Fi page switch", "wifi", "go", ("wifi",)),
@@ -429,6 +433,13 @@ class MainPages:
             self.root.after(300, self.open_quick)
         elif kind == "shot":
             self.take_screenshot()
+        elif kind == "wizard":
+            self.welcome()
+        elif kind == "news":
+            from . import __version__
+            major, minor = (int(x) for x in __version__.split(".")[:2])
+            self.whats_new(f"{major}.{minor - 1}.999" if minor else f"{major - 1}.999.999",   # all of this x.y
+                           title=f"What's new in Tapdeck {major}.{minor}")
 
     def page_search(self, initial=""):
         p = self.pal

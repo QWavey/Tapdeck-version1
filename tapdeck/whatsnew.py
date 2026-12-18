@@ -7,7 +7,7 @@ from .selfupdate import parse_version
 CHANGELOG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "CHANGELOG.md")
 
 
-def short(line, limit=80):
+def short(line, limit=74):
     """One changelog bullet as a short line: the bold title if there is one, else the first sentence."""
     t = re.sub(r"^[-*]\s+", "", line.strip())
     m = re.match(r"\*\*(.+?)\*\*", t)

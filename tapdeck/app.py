@@ -778,13 +778,13 @@ class Tapdeck(MainPages):
         self.root.after(5500, lambda: b.winfo_exists() and anim.Animation(
             b, 200, lambda t: b.winfo_exists() and b.place_configure(y=top - (80 + top) * t), done=b.destroy))
 
-    def whats_new(self, since):
+    def whats_new(self, since, title=None):
         """After an update: a short list of what changed. Tap anywhere or Got it to close."""
         from . import __version__, whatsnew
         items = whatsnew.notes_since(since, __version__)
         if not items or self.overlay is not None:
             return
-        self.sheet(f"Updated to Tapdeck {__version__}", "\n".join("• " + i for i in items), [], close_label="Got it")
+        self.sheet(title or f"Updated to Tapdeck {__version__}", "\n".join("• " + i for i in items), [], close_label="Got it")
         ov = self.overlay
         if ov is not None:
             for w in ov.winfo_children():                 # a tap on the text closes it too
