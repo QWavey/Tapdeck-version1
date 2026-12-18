@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=tcpdump
+Comment=Command-line packet capture
+Exec=sh -c "tcpdump -h;${SHELL:-bash}"
+Terminal=true
+Categories=09-sniffing-spoofing;

@@ -1,0 +1,186 @@
+"""Preview mode (`python -m tapdeck --preview`): try the whole UI on any PC.
+
+Everything here is sample data held in memory. Nothing on the machine is changed:
+no Wi-Fi, Bluetooth, apt or sudo calls are made. The status bar shows PREVIEW.
+"""
+import os
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+APPS_DIR = os.path.join(HERE, "preview_apps")
+
+
+def snapshot():
+    return {"temp": 48.0 + (time.time() % 7), "battery": None, "ip": "192.168.1.42", "ssid": PreviewNet.current}
+
+
+class PreviewNet:
+    current = "HomeNet"
+
+    def __init__(self):
+        self.radio = True
+        self.mode = {"wlan0": "managed", "wlan1": "managed"}
+        self.known = {"HomeNet", "Workshop"}
+        self.nets = [("HomeNet", 82, "WPA2"), ("Workshop", 64, "WPA2"), ("Cafe Guest", 51, ""),
+                     ("FRITZ!Box 7590 XY", 40, "WPA2"), ("Neighbour 5G", 22, "WPA3"), ("Printer-Setup", 15, "")]
+
+    def status(self):
+        time.sleep(0.4)
+        wifi = []
+        for name, monitor_ok in (("wlan0", False), ("wlan1", True)):
+            mon = self.mode[name] == "monitor"
+            on = self.radio and not mon
+            cur = PreviewNet.current if (on and name == "wlan0") else None
+            wifi.append({"name": name, "mode": self.mode[name], "monitor_ok": monitor_ok,
+                         "state": "connected" if cur else ("unmanaged" if mon else ("disconnected" if self.radio else "unavailable")),
+                         "connection": cur, "ssid": cur, "channel": "6" if cur else None,
+                         "ip": "192.168.1.42" if cur else None, "signal": 82 if cur else None})
+        return {"nm": True, "radio": self.radio, "wifi": wifi,
+                "ethernet": [{"name": "eth0", "state": "unavailable", "ip": None}]}
+
+    def scan(self, iface=None, rescan=True):
+        time.sleep(1.2 if rescan else 0.2)
+        if not self.radio:
+            return []
+        return [{"ssid": s, "signal": sig, "security": sec, "in_use": s == PreviewNet.current,
+                 "known": s in self.known} for s, sig, sec in self.nets]
+
+    def known_networks(self):
+        return set(self.known)
+
+    def set_radio(self, on):
+        time.sleep(0.6)
+        self.radio = on
+        if not on:
+            PreviewNet.current = None
+        return True, "", False
+
+    def connect(self, ssid, password=None, iface=None, hidden=False):
+        time.sleep(1.5)
+        if ssid not in self.known and any(s == ssid and sec for s, _, sec in self.nets) and not password:
+            return False, "Secrets were required, but not provided.", False
+        if password is not None and len(password) < 8 and password:
+            return False, "Wrong password (preview: use 8+ characters)", False
+        self.known.add(ssid)
+        PreviewNet.current = ssid
+        if hidden and not any(s == ssid for s, _, _ in self.nets):
+            self.nets.append((ssid, 33, "WPA2"))
+        return True, f"Connected to {ssid}", False
+
+    def disconnect(self, iface):
+        time.sleep(0.5)
+        PreviewNet.current = None
+        return True, "", False
+
+    def forget(self, ssid):
+        time.sleep(0.4)
+        self.known.discard(ssid)
+        if PreviewNet.current == ssid:
+            PreviewNet.current = None
+        return True, "", False
+
+    def monitor_script(self, iface, on):
+        return f"#preview-monitor {iface} {'on' if on else 'off'}"
+
+
+class PreviewBt:
+    def __init__(self):
+        self.powered = True
+        self.devs = [{"mac": "AA:BB:CC:00:00:01", "name": "Keyboard K380", "paired": True, "connected": True},
+                     {"mac": "AA:BB:CC:00:00:02", "name": "Headphones", "paired": True, "connected": False}]
+        self.nearby = [{"mac": "AA:BB:CC:00:00:03", "name": "Phone", "paired": False, "connected": False},
+                       {"mac": "AA:BB:CC:00:00:04", "name": "Speaker", "paired": False, "connected": False}]
+
+    def available(self):
+        return True
+
+    def status(self):
+        time.sleep(0.3)
+        return {"available": True, "controller": "B8:27:EB:00:00:00", "powered": self.powered,
+                "blocked": False, "name": "pocketterm"}
+
+    def devices(self):
+        return [dict(d) for d in self.devs] if self.powered else []
+
+    def scan(self, seconds=8):
+        time.sleep(2.5)
+        for d in self.nearby:
+            if all(x["mac"] != d["mac"] for x in self.devs):
+                self.devs.append(dict(d))
+        return self.devices()
+
+    def _find(self, mac):
+        return next(d for d in self.devs if d["mac"] == mac)
+
+    def set_power(self, on):
+        time.sleep(0.6)
+        self.powered = on
+        return True, "", False
+
+    def pair(self, mac):
+        time.sleep(2)
+        d = self._find(mac)
+        d["paired"] = d["connected"] = True
+        return True, "", False
+
+    def connect(self, mac):
+        time.sleep(1.2)
+        self._find(mac)["connected"] = True
+        return True, "", False
+
+    def disconnect(self, mac):
+        time.sleep(0.5)
+        self._find(mac)["connected"] = False
+        return True, "", False
+
+    def remove(self, mac):
+        time.sleep(0.5)
+        self.devs = [d for d in self.devs if d["mac"] != mac]
+        return True, "", False
+
+
+class PreviewRoot:
+    """Stands in for privileged.Root. Any password of 4+ characters is accepted."""
+
+    def __init__(self, tk_root, net):
+        self.tk, self.net, self.password = tk_root, net, None
+
+    def needs_password(self):
+        return self.password is None
+
+    def check_password(self, pw, done):
+        ok = len(pw) >= 4
+        if ok:
+            self.password = pw
+        self.tk.after(700, done, ok)
+
+    def forget(self):
+        self.password = None
+
+    def run(self, script, on_line=None, on_done=None, env=None, stdin_text=None):
+        if script.startswith("#preview-monitor"):
+            _, iface, state = script.split()
+            if iface == "wlan0" and state == "on":
+                msg = "command failed: Operation not supported (-95)"
+                self.tk.after(900, lambda: on_done and on_done(1, msg))
+                return
+            self.net.mode[iface] = "monitor" if state == "on" else "managed"
+            self.tk.after(900, lambda: on_done and on_done(0, f"{iface} switched"))
+            return
+        if "@@STEP" in script:
+            self._fake_update(on_line, on_done)
+            return
+        self.tk.after(500, lambda: on_done and on_done(0, ""))
+
+    def _fake_update(self, on_line, on_done):
+        lines = ["@@STEP 1 4 Refreshing package lists"]
+        lines += [f"dlstatus:{i}:{p}:Retrieving file {i} of 6" for i, p in enumerate((10, 30, 55, 75, 90, 100), 1)]
+        lines += ["Reading package lists...", "@@STEP 2 4 Upgrading packages",
+                  "12 upgraded, 1 newly installed, 0 to remove and 0 not upgraded."]
+        lines += [f"pmstatus:pkg{i}:{i * 7.5:.1f}:Installing pkg{i}" for i in range(1, 14)]
+        lines += ["@@STEP 3 4 Removing unused packages", "0 upgraded, 0 newly installed, 2 to remove and 0 not upgraded.",
+                  "pmstatus:old-lib:50.0:Removing old-lib", "pmstatus:old-lib:100.0:Removed old-lib",
+                  "@@STEP 4 4 Cleaning the package cache", "@@DONE"]
+        for i, l in enumerate(lines):
+            self.tk.after(250 * (i + 1), lambda l=l: on_line and on_line(l))
+        self.tk.after(250 * (len(lines) + 2), lambda: on_done and on_done(0, ""))

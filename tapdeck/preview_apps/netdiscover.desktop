@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=netdiscover
+Comment=Address discovery on the local network
+Exec=sh -c "netdiscover -h;${SHELL:-bash}"
+Terminal=true
+Categories=01-info-gathering;

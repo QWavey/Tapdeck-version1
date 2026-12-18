@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=nmap
+Comment=Network exploration and port scanner
+Exec=sh -c "nmap;${SHELL:-bash}"
+Terminal=true
+Categories=01-info-gathering;

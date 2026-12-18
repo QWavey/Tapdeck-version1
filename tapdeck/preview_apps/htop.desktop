@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=htop
+Comment=Interactive process viewer
+Exec=htop
+Terminal=true
+Categories=System;Monitor;

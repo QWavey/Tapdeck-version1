@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Geany
+Comment=Lightweight code editor
+Exec=geany %F
+Terminal=false
+Categories=Development;IDE;TextEditor;

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Nano
+Comment=Small text editor
+Exec=nano %F
+Terminal=true
+Categories=Utility;TextEditor;

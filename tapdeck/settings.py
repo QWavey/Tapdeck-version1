@@ -16,6 +16,8 @@ DEFAULTS = {
     "show_clock": True,
     "show_status": True,
     "setup_script": "",
+    "animations": True,
+    "last_update": "",
 }
 
 ACCENTS = {

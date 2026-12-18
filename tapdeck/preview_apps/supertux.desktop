@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=SuperTux
+Comment=Jump and run game
+Exec=supertux2
+Terminal=false
+Categories=Game;ArcadeGame;

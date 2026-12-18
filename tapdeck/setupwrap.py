@@ -7,7 +7,7 @@ import threading
 import tkinter as tk
 
 from . import terminal
-from .ui import Row, Segmented, Button
+from .ui import Button, SwitchRow
 
 REPO_URL = "https://github.com/QWavey/Unofficial-Setup-Waveshare-PocketTerm35"
 CLONE_DIR = os.path.expanduser("~/Unofficial-Setup-Waveshare-PocketTerm35")
@@ -106,6 +106,9 @@ def page(app):
                  font=app.f_body, anchor="w").pack(fill="x", padx=4)
 
     def download():
+        if app.preview:
+            app.toast("Preview: would download setup.sh with git")
+            return
         if os.path.isdir(os.path.join(CLONE_DIR, ".git")):
             cmd = f"git -C {shlex.quote(CLONE_DIR)} pull --ff-only"
         else:
@@ -122,9 +125,8 @@ def page(app):
                            ("network", "Hand Wi-Fi and LAN to NetworkManager"),
                            ("wifi", "Ask for a Wi-Fi network to save"),
                            ("reboot", "Reboot when finished")):
-            tk.Label(f, text=label, bg=p["bg"], fg=p["fg"], font=app.f_body, anchor="w").pack(fill="x", padx=4, pady=(6, 2))
-            Segmented(f, p, [(True, "Yes"), (False, "No")], opts[key],
-                      lambda v, k=key: opts.__setitem__(k, v), font=app.f_bold, height=46).pack(fill="x")
+            SwitchRow(f, p, label, "", opts[key], lambda v, k=key: opts.__setitem__(k, v),
+                      font=app.f_bold, small=app.f_small, height=58).pack(fill="x", pady=(0, 4))
         tk.Label(f, text="The boot overlay and the multitouch rule always run. The script asks before it removes "
                          "XFCE and before it restarts the network. Answer in the terminal.",
                  bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w", justify="left", wraplength=580).pack(fill="x", pady=8)
@@ -140,6 +142,9 @@ def page(app):
             if opts["reboot"]:
                 flags.append("--reboot")
             cmd = "sudo bash " + shlex.quote(path) + "".join(" " + x for x in flags)
+            if app.preview:
+                app.toast("Preview: would run " + " ".join(["setup.sh"] + flags))
+                return
             ok, msg = terminal.open_in_terminal("PocketTerm35 setup", cmd, s["terminal"], "wait")
             app.toast(msg)
 
@@ -172,4 +177,10 @@ def page(app):
             tk.Label(col, text=detail, bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
                      wraplength=480).pack(fill="x")
 
-    threading.Thread(target=lambda: app.root.after(0, show, checks()), daemon=True).start()
+    if app.preview:
+        show([("info", "Preview mode", "checks run on the PocketTerm itself"),
+              ("ok", "Display overlay lines", "example: all present in /boot/firmware/config.txt"),
+              ("ok", "Touch controller", "example: Goodix GT911 found"),
+              ("warn", "systemd-networkd", "example: enabled (setup masks it)")])
+    else:
+        threading.Thread(target=lambda: app.root.after(0, show, checks()), daemon=True).start()

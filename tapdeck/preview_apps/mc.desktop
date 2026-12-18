@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Midnight Commander
+Comment=Two-pane file manager
+Exec=mc
+Terminal=true
+Categories=Utility;FileManager;

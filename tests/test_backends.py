@@ -1,0 +1,128 @@
+"""Parsing tests for the real backends, with canned command output (no hardware needed).
+Run: python -m unittest discover -s tests"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tapdeck import bt, net, updater  # noqa: E402
+
+IW_DEV = """phy#1
+\tInterface wlan1
+\t\tifindex 4
+\t\ttype monitor
+phy#0
+\tInterface wlan0
+\t\tifindex 3
+\t\ttype managed
+\t\tssid Home:Net
+\t\tchannel 6 (2437 MHz), width: 20 MHz
+"""
+IW_PHY0 = "Wiphy phy0\n\tSupported interface modes:\n\t\t * IBSS\n\t\t * managed\n\t\t * AP\n\tBand 1:\n"
+IW_PHY1 = "Wiphy phy1\n\tSupported interface modes:\n\t\t * managed\n\t\t * monitor\n\tBand 1:\n"
+NM_DEV = "wlan0:wifi:connected:Home\\:Net\nwlan1:wifi:unmanaged:\neth0:ethernet:unavailable:\nlo:loopback:unmanaged:\n"
+NM_LIST = "*:Home\\:Net:78:WPA2\n :Home\\:Net:40:WPA2\n :Cafe:55:\n ::30:WPA2\n :Office:61:WPA1 WPA2\n"
+NM_CON = "Home\\:Net:802-11-wireless\nWired connection 1:802-3-ethernet\n"
+
+
+def fake_run(table):
+    def run(argv, timeout=20):
+        key = " ".join(argv)
+        for k, v in table.items():
+            if key.startswith(k):
+                return v
+        return 1, ""
+    return run
+
+
+class WifiTests(unittest.TestCase):
+    def test_split_terse(self):
+        self.assertEqual(net.split_terse("a\\:b:c\\\\d:"), ["a:b", "c\\d", ""])
+
+    def test_scan(self):
+        table = {"nmcli -t -f IN-USE": (0, NM_LIST), "nmcli -t -f NAME,TYPE": (0, NM_CON)}
+        with mock.patch.object(net, "run_user", fake_run(table)):
+            nets = net.scan("wlan0")
+        self.assertEqual([n["ssid"] for n in nets], ["Home:Net", "Office", "Cafe"])  # in-use first, hidden dropped
+        self.assertTrue(nets[0]["in_use"] and nets[0]["known"])
+        self.assertEqual(nets[0]["signal"], 78)  # the in-use BSS wins over the weaker duplicate
+        self.assertEqual(nets[2]["security"], "")
+
+    def test_status(self):
+        table = {"iw dev": (0, IW_DEV), "iw phy phy0": (0, IW_PHY0), "iw phy phy1": (0, IW_PHY1),
+                 "nmcli radio wifi": (0, "enabled"), "nmcli -t -f DEVICE": (0, NM_DEV),
+                 "ip -4 -o addr show dev wlan0": (0, "3: wlan0    inet 192.168.1.5/24 brd ..."),
+                 "nmcli -t -f IN-USE": (0, NM_LIST), "nmcli -t -f NAME,TYPE": (0, NM_CON)}
+        with mock.patch.object(net, "run_user", fake_run(table)), mock.patch.object(net, "have_nm", lambda: True):
+            st = net.status()
+        w = {x["name"]: x for x in st["wifi"]}
+        self.assertTrue(st["radio"])
+        self.assertEqual(w["wlan0"]["mode"], "managed")
+        self.assertIs(w["wlan0"]["monitor_ok"], False)
+        self.assertEqual(w["wlan1"]["mode"], "monitor")
+        self.assertIs(w["wlan1"]["monitor_ok"], True)
+        self.assertEqual(w["wlan0"]["connection"], "Home:Net")
+        self.assertEqual(w["wlan0"]["ip"], "192.168.1.5")
+        self.assertEqual(w["wlan0"]["signal"], 78)
+        self.assertEqual(st["ethernet"][0]["name"], "eth0")
+
+    def test_monitor_script_rejects_bad_names(self):
+        with self.assertRaises(ValueError):
+            net.monitor_script("wlan0; rm -rf /", True)
+        self.assertIn("set type monitor", net.monitor_script("wlan1", True))
+        self.assertIn("managed yes", net.monitor_script("wlan1", False))
+
+
+class BluetoothTests(unittest.TestCase):
+    def test_status_and_devices(self):
+        table = {"rfkill list bluetooth": (0, "0: hci0: Bluetooth\n\tSoft blocked: no\n\tHard blocked: no"),
+                 "bluetoothctl show": (0, "Controller B8:27:EB:11:22:33 (public)\n\tName: pocketterm\n\tAlias: pocketterm\n\tPowered: yes"),
+                 "bluetoothctl devices Paired": (0, "Device AA:BB:CC:DD:EE:01 Keyboard K380"),
+                 "bluetoothctl devices Connected": (0, "Device AA:BB:CC:DD:EE:01 Keyboard K380"),
+                 "bluetoothctl devices": (0, "Device AA:BB:CC:DD:EE:01 Keyboard K380\nDevice AA:BB:CC:DD:EE:02 Phone")}
+        with mock.patch.object(bt, "run_user", fake_run(table)), mock.patch.object(bt, "available", lambda: True):
+            st = bt.status()
+            devs = bt.devices()
+        self.assertTrue(st["powered"])
+        self.assertEqual(st["name"], "pocketterm")
+        self.assertEqual([(d["name"], d["paired"], d["connected"]) for d in devs],
+                         [("Keyboard K380", True, True), ("Phone", False, False)])
+
+    def test_bad_mac(self):
+        with self.assertRaises(ValueError):
+            bt.connect("AA:BB; reboot")
+
+
+class UpdaterTests(unittest.TestCase):
+    def test_progress_and_summary(self):
+        j = updater.UpdateJob()
+        for line in ["@@STEP 1 4 Refreshing package lists", "dlstatus:3:50.0:Retrieving file 3 of 6",
+                     "@@STEP 2 4 Upgrading packages",
+                     "5 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.",
+                     "pmstatus:libc6:50.0:Unpacking libc6"]:
+            j.feed(line)
+        self.assertAlmostEqual(j.progress, 1.5 / 4)
+        self.assertEqual(j.detail, "Unpacking libc6")
+        j.feed("@@STEP 3 4 Removing unused packages")
+        j.feed("0 upgraded, 0 newly installed, 3 to remove and 0 not upgraded.")
+        j.finish(0)
+        self.assertEqual(j.progress, 1.0)
+        self.assertEqual(j.summary(), "Up to date · 6 packages upgraded, 3 removed")
+
+    def test_failure_detail(self):
+        j = updater.UpdateJob()
+        j.feed("@@STEP 1 4 Refreshing package lists")
+        j.feed("E: Could not get lock /var/lib/dpkg/lock-frontend")
+        j.finish(100)
+        self.assertEqual(j.state, "failed")
+        self.assertIn("Could not get lock", j.detail)
+
+    def test_script_is_the_requested_sequence(self):
+        s = updater.SCRIPT
+        order = [s.index(x) for x in (" update", "-y full-upgrade", "-y autoremove", " clean")]
+        self.assertEqual(order, sorted(order))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Wireshark
+Comment=Network traffic analyzer
+Exec=wireshark %f
+Terminal=false
+Categories=09-sniffing-spoofing;Network;

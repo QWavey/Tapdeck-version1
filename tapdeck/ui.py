@@ -3,6 +3,8 @@ a drag-to-scroll area. A tap fires on release, and only if the finger did not dr
 import math
 import tkinter as tk
 
+from . import anim
+
 DRAG_SLOP = 12  # px a finger may move and still count as a tap
 
 # ---------------------------------------------------------------- icons
@@ -12,6 +14,8 @@ ICONS = {
     "wifi": [("a", 20, 34, 26, 45, 90), ("a", 20, 34, 17, 45, 90), ("a", 20, 34, 8, 45, 90), ("d", 20, 34, 2)],
     "net": [("r", 15, 4, 10, 9), ("r", 4, 27, 10, 9), ("r", 26, 27, 10, 9), ("l", 20, 13, 20, 20), ("l", 9, 27, 9, 20, 31, 20, 31, 27)],
     "sniff": [("c", 17, 17, 11), ("l", 25, 25, 36, 36), ("l", 10, 17, 13, 17, 15, 12, 19, 22, 21, 17, 24, 17)],
+    "bt": [("l", 12, 12, 28, 28, 20, 35, 20, 5, 28, 12, 12, 28)],
+    "update": [("a", 20, 20, 14, 100, 260), ("l", 20, 13, 20, 27), ("l", 14, 21, 20, 27, 26, 21)],
     "web": [("c", 20, 20, 15), ("l", 5, 20, 35, 20), ("a", 20, 20, 15, 60, 60), ("l", 20, 5, 20, 35)],
     "key": [("c", 13, 20, 7), ("l", 20, 20, 36, 20, 36, 26), ("l", 30, 20, 30, 25)],
     "shield": [("l", 20, 4, 34, 9, 34, 20, 20, 36, 6, 20, 6, 9, 20, 4), ("l", 14, 20, 19, 25, 27, 15)],
@@ -143,6 +147,7 @@ class Pressable(tk.Canvas):
                          bg=bg or master["bg"], **kw)
         self.command = command
         self.pressed = False
+        self.press_t = 0.0
         self.bind("<ButtonPress-1>", self._down)
         self.bind("<ButtonRelease-1>", self._up)
         self.bind("<Configure>", lambda e: self.redraw())
@@ -154,23 +159,36 @@ class Pressable(tk.Canvas):
         for p in list(cls._live):
             if p.pressed:
                 p.pressed = False
-                p.redraw()
+                p._animate_press(0.0, 120)
 
     def _down(self, e):
         self.pressed = True
-        self.redraw()
+        self._animate_press(1.0, 70)
 
     def _up(self, e):
         was = self.pressed
         self.pressed = False
-        self.redraw()
+        self._animate_press(0.0, 180)
         if not was or (Pressable.gestures and Pressable.gestures.was_drag()):
             return
         # only fire if the finger is still over the control
         if 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height() and self.command:
-            self.after_idle(self.command)
+            self.after(40, self.command)
+
+    def _animate_press(self, target, ms):
+        """Fade press_t (0 = idle, 1 = pressed); subclasses blend colours with it."""
+        if getattr(self, "_pa", None):
+            self._pa.cancel()
+        start = getattr(self, "press_t", 0.0)
+
+        def step(t):
+            self.press_t = start + (target - start) * t
+            self.redraw()
+        self._pa = anim.Animation(self, ms, step)
 
     def redraw(self):
+        if not self.winfo_exists():
+            return  # page was left while something was still running
         self.delete("all")
         self.draw(self.pressed)
 
@@ -189,11 +207,12 @@ class Tile(Pressable):
     def draw(self, pressed):
         p = self.pal
         w, h = self.winfo_width(), self.winfo_height()
-        fill = p["acc"] if self.hot else p["tile"]
-        if pressed:
-            fill = p["acc_dn"] if self.hot else p["tile2"]
+        k = self.press_t
+        fill = anim.mix(p["acc"], p["acc_dn"], k) if self.hot else anim.mix(p["tile"], p["tile2"], k)
         fg = p["on_acc"] if self.hot else p["fg"]
-        round_rect(self, 0, 0, w, h, 18, fill=fill, outline=p["acc"] if pressed and not self.hot else "")
+        inset = 4 * k
+        round_rect(self, inset, inset, w - inset, h - inset, 18, fill=fill,
+                   outline=anim.mix(p["tile"], p["acc"], k) if not self.hot and k > 0.05 else "", width=2)
         isz = min(w, h) * 0.34
         draw_icon(self, self.icon, (w - isz) / 2, h * 0.16, isz, fg)
         self.create_text(w / 2, h * 0.73, text=self.label, fill=fg, font=self.font, width=w - 12, justify="center")
@@ -213,9 +232,11 @@ class Row(Pressable):
     def draw(self, pressed):
         p = self.pal
         w, h = self.winfo_width(), self.winfo_height()
-        fill = p["acc"] if (self.hot or pressed) else p["tile"]
-        fg = p["on_acc"] if (self.hot or pressed) else p["fg"]
-        mut = p["on_acc"] if (self.hot or pressed) else p["mut"]
+        k = 1.0 if self.hot else self.press_t
+        pressed = k > 0.5
+        fill = anim.mix(p["tile"], p["acc"], k)
+        fg = p["on_acc"] if pressed else p["fg"]
+        mut = p["on_acc"] if pressed else p["mut"]
         round_rect(self, 0, 3, w, h - 3, 12, fill=fill, outline="")
         isz = min(30, h * 0.5)
         x = 14
@@ -386,3 +407,213 @@ class ScrollArea(tk.Frame):
         else:
             d = -int(e.delta / 120 * 60) if e.delta else 0
         self.scroll_by(d)
+
+
+# ---------------------------------------------------------------- switches, spinner, progress
+class Switch(Pressable):
+    """On/off switch with a sliding knob. on_change(new_value) is called after the tap.
+    While `busy` is set the knob pulses and taps are ignored."""
+
+    def __init__(self, master, pal, value, on_change=None, **kw):
+        self.pal, self.value, self.on_change = pal, bool(value), on_change
+        self.pos = 1.0 if self.value else 0.0
+        self.busy = False
+        self.disabled = False
+        self._a = None
+        kw.setdefault("width", 68)
+        kw.setdefault("height", 40)
+        super().__init__(master, command=self._toggle, bg=kw.pop("bg", pal["bg"]), **kw)
+
+    def _toggle(self):
+        if self.busy or self.disabled:
+            return
+        self.set(not self.value)
+        if self.on_change:
+            self.on_change(self.value)
+
+    def set(self, value, animate=True):
+        self.value = bool(value)
+        if self._a:
+            self._a.cancel()
+        start, end = self.pos, (1.0 if self.value else 0.0)
+
+        def step(t):
+            self.pos = start + (end - start) * t
+            self.redraw()
+        self._a = anim.Animation(self, 200 if animate else 0, step)
+
+    def set_busy(self, busy):
+        self.busy = busy
+        if busy:
+            self._pulse(0)
+        else:
+            self.redraw()
+
+    def _pulse(self, i):
+        if not self.busy or not self.winfo_exists():
+            return
+        self._phase = i
+        self.redraw()
+        self.after(60, self._pulse, i + 1)
+
+    def draw(self, pressed):
+        p = self.pal
+        w, h = self.winfo_width(), self.winfo_height()
+        track_off = p["line"] if p["line"] != p["fg"] else "#555555"
+        track = anim.mix(track_off, p["acc"], self.pos)
+        if self.disabled:
+            track = anim.mix(track, p["bg"], 0.55)
+        pad = 4
+        round_rect(self, 0, 0, w, h, h / 2, fill=track, outline="")
+        d = h - 2 * pad
+        x = pad + (w - 2 * pad - d) * self.pos
+        knob = "#ffffff"
+        if self.busy:
+            k = (math.sin(getattr(self, "_phase", 0) / 2.5) + 1) / 2
+            knob = anim.mix("#ffffff", "#9a9ea5", k)
+        grow = 2 * self.press_t
+        self.create_oval(x - grow, pad - grow / 2, x + d + grow, pad + d + grow / 2, fill=knob, outline="")
+
+
+class SwitchRow(tk.Frame):
+    """Full-width row: title + subtitle on the left, a Switch on the right. Tapping the row
+    toggles too."""
+
+    def __init__(self, master, pal, title, sub, value, on_change, font=None, small=None, height=66):
+        super().__init__(master, bg=pal["tile"], height=height)
+        self.pal = pal
+        self.pack_propagate(False)
+        text = tk.Frame(self, bg=pal["tile"])
+        text.pack(side="left", fill="both", expand=True, padx=(14, 6))
+        self.title = tk.Label(text, text=title, bg=pal["tile"], fg=pal["fg"], font=font, anchor="w")
+        self.title.pack(fill="x", pady=(10 if sub else 20, 0))
+        self.sub = tk.Label(text, text=sub, bg=pal["tile"], fg=pal["mut"], font=small, anchor="w")
+        if sub:
+            self.sub.pack(fill="x")
+        self.switch = Switch(self, pal, value, on_change, bg=pal["tile"])
+        self.switch.pack(side="right", padx=14)
+        for w in (self, text, self.title, self.sub):
+            w.bind("<ButtonRelease-1>", self._row_tap)
+
+    def _row_tap(self, e):
+        if Pressable.gestures and Pressable.gestures.was_drag():
+            return
+        self.switch._toggle()
+
+    def set_sub(self, text):
+        if not self.sub.winfo_exists():
+            return
+        self.sub.configure(text=text)
+        if text and not self.sub.winfo_ismapped():
+            self.sub.pack(fill="x")
+
+
+class Spinner(tk.Canvas):
+    def __init__(self, master, pal, size=36, bg=None):
+        super().__init__(master, width=size, height=size, highlightthickness=0, bd=0, bg=bg or pal["bg"])
+        self.pal, self.size, self.angle, self.running = pal, size, 0, True
+        self._spin()
+
+    def _spin(self):
+        if not self.running or not self.winfo_exists():
+            return
+        self.delete("all")
+        s, w = self.size, max(3, self.size // 9)
+        self.create_oval(w, w, s - w, s - w, outline=self.pal["tile2"], width=w)
+        self.create_arc(w, w, s - w, s - w, start=self.angle, extent=100, style="arc",
+                        outline=self.pal["acc"], width=w)
+        self.angle = (self.angle - 12) % 360
+        self.after(30, self._spin)
+
+    def stop(self):
+        self.running = False
+
+
+class ProgressBar(tk.Canvas):
+    """Determinate bar that eases toward its value, or an indeterminate sweep (value None)."""
+
+    def __init__(self, master, pal, height=14, bg=None):
+        super().__init__(master, height=height, highlightthickness=0, bd=0, bg=bg or pal["bg"])
+        self.pal, self.value, self.shown, self.phase = pal, None, 0.0, 0.0
+        self._loop()
+
+    def set(self, value):
+        self.value = None if value is None else max(0.0, min(1.0, value))
+
+    def _loop(self):
+        if not self.winfo_exists():
+            return
+        w, h = self.winfo_width(), self.winfo_height()
+        self.delete("all")
+        round_rect(self, 0, 0, w, h, h / 2, fill=self.pal["tile2"], outline="")
+        if self.value is None:
+            self.phase = (self.phase + 0.012) % 1.4
+            x0 = (self.phase - 0.4) * w
+            left, right = max(0, x0), min(w, x0 + 0.4 * w)
+            if right - left > h:
+                round_rect(self, left, 0, right, h, h / 2, fill=self.pal["acc"], outline="")
+        else:
+            self.shown += (self.value - self.shown) * 0.18
+            fw = max(h, self.shown * w)
+            round_rect(self, 0, 0, fw, h, h / 2, fill=self.pal["acc"], outline="")
+        self.after(30, self._loop)
+
+
+# ---------------------------------------------------------------- on-screen keyboard
+KEY_LAYOUTS = {
+    "lower": ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"],
+    "upper": ["1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"],
+    "sym": ["1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\",.<>/?\\|`~"],
+}
+
+
+class Keyboard(tk.Frame):
+    """Full keyboard: letters, shift, symbols, backspace, space, enter.
+    on_key(text) gets a character, or one of "\\b" (backspace) and "\\n" (enter)."""
+
+    def __init__(self, master, pal, on_key, font=None, small=None, key_h=44, enter_label="Enter"):
+        super().__init__(master, bg=pal["bar"])
+        self.pal, self.on_key, self.font, self.small, self.key_h = pal, on_key, font, small, key_h
+        self.enter_label = enter_label
+        self.layout = "lower"
+        self.render()
+
+    def render(self):
+        for w in self.winfo_children():
+            w.destroy()
+        p = self.pal
+        rows = KEY_LAYOUTS[self.layout]
+        for r, keys in enumerate(rows):
+            fr = tk.Frame(self, bg=p["bar"])
+            fr.pack(fill="x", padx=3, pady=(3, 0))
+            if r == 3 and self.layout != "sym":
+                Button(fr, p, "⇧", command=self._shift, kind="primary" if self.layout == "upper" else "normal",
+                       font=self.font, height=self.key_h, width=60, bg=p["bar"]).pack(side="left", padx=2)
+            for k in keys:
+                Button(fr, p, k, command=lambda k=k: self._press(k), font=self.font, height=self.key_h,
+                       width=40, bg=p["bar"]).pack(side="left", expand=True, fill="x", padx=2)
+            if r == 3:
+                Button(fr, p, "⌫", command=lambda: self.on_key("\b"), font=self.font, height=self.key_h,
+                       width=60, bg=p["bar"]).pack(side="left", padx=2)
+        fr = tk.Frame(self, bg=p["bar"])
+        fr.pack(fill="x", padx=3, pady=3)
+        Button(fr, p, "abc" if self.layout == "sym" else "#+=", command=self._sym, font=self.small,
+               height=self.key_h, width=80, bg=p["bar"]).pack(side="left", padx=2)
+        Button(fr, p, "space", command=lambda: self.on_key(" "), font=self.small, height=self.key_h,
+               width=200, bg=p["bar"]).pack(side="left", expand=True, fill="x", padx=2)
+        Button(fr, p, self.enter_label, command=lambda: self.on_key("\n"), kind="primary", font=self.small,
+               height=self.key_h, width=110, bg=p["bar"]).pack(side="left", padx=2)
+
+    def _press(self, k):
+        self.on_key(k)
+        if self.layout == "upper":  # one-shot shift, like a phone
+            self.layout = "lower"
+            self.render()
+
+    def _shift(self):
+        self.layout = "lower" if self.layout == "upper" else "upper"
+        self.render()
+
+    def _sym(self):
+        self.layout = "lower" if self.layout == "sym" else "sym"
+        self.render()

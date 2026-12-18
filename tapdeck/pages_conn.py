@@ -1,0 +1,533 @@
+"""Wi-Fi, Bluetooth and Update pages. Slow calls run in worker threads (app.bg); the
+page re-renders when they finish, as long as it is still the page on screen."""
+import shlex
+import time
+import tkinter as tk
+
+from . import updater
+from .ui import (Button, ProgressBar, Row, Segmented, Spinner, SwitchRow, draw_icon)
+
+MODE_NAMES = {"managed": "Normal (managed)", "monitor": "Monitor", "AP": "Access point", "unknown": "Unknown"}
+
+
+def _card(app, parent, icon, title, lines, color=None):
+    p = app.pal
+    c = tk.Frame(parent, bg=p["tile"], padx=14, pady=12)
+    c.pack(fill="x", pady=(0, 6))
+    cv = tk.Canvas(c, width=52, height=52, bg=p["tile"], highlightthickness=0)
+    cv.pack(side="left", anchor="n", padx=(0, 12))
+    draw_icon(cv, icon, 4, 4, 44, color or p["acc"])
+    col = tk.Frame(c, bg=p["tile"])
+    col.pack(side="left", fill="x", expand=True)
+    tk.Label(col, text=title, bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w", justify="left",
+             wraplength=470).pack(fill="x")
+    for line in lines:
+        tk.Label(col, text=line, bg=p["tile"], fg=p["mut"], font=app.f_body, anchor="w", justify="left",
+                 wraplength=470).pack(fill="x")
+    return c
+
+
+def _loading(app, parent, text):
+    p = app.pal
+    f = tk.Frame(parent, bg=p["bg"])
+    f.pack(fill="x", pady=20)
+    Spinner(f, p, 40).pack()
+    tk.Label(f, text=text, bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=(8, 0))
+    return f
+
+
+def _section_with_action(app, parent, title, label, cmd, icon="refresh"):
+    p = app.pal
+    row = tk.Frame(parent, bg=p["bg"])
+    row.pack(fill="x", pady=(14, 4))
+    tk.Label(row, text=title, bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w").pack(side="left", padx=4)
+    b = Button(row, p, label, icon=icon, command=cmd, font=app.f_small, height=40, width=130)
+    b.pack(side="right")
+    return b
+
+
+# ====================================================================== Wi-Fi
+class WifiPage:
+    def __init__(self, app):
+        self.app = app
+        self.st = None
+        self.nets = None
+        self.scanning = False
+        self.iface = getattr(app, "_wifi_iface", None)
+        app.header("Wi-Fi")
+        self.area = app.scroll()
+        self.token = object()
+        app._page_token = self.token
+        _loading(app, self.area.inner, "Reading Wi-Fi status…")
+        self.load(scan=True)
+
+    def alive(self):
+        return self.app._page_token is self.token and self.area.winfo_exists()
+
+    def load(self, scan=False):
+        net = self.app.net
+
+        def work():
+            st = net.status()
+            nets = None
+            if scan and st.get("radio") and st["wifi"]:
+                iface = self.iface if any(w["name"] == self.iface for w in st["wifi"]) else None
+                nets = net.scan(iface)
+            return st, nets
+        self.app.bg(work, self._loaded)
+
+    def _loaded(self, res):
+        st, nets = res
+        self.st = st
+        if nets is not None:
+            self.nets = nets
+        self.scanning = False
+        if self.alive():
+            self.render()
+
+    def cur(self):
+        w = self.st["wifi"] if self.st else []
+        if not w:
+            return None
+        return next((x for x in w if x["name"] == self.iface), w[0])
+
+    def render(self):
+        app, p = self.app, self.app.pal
+        f = self.area.inner
+        for w in f.winfo_children():
+            w.destroy()
+        st = self.st
+        if not st["wifi"]:
+            _card(app, f, "wifi", "No Wi-Fi adapter found", ["Check that the adapter is plugged in and its driver is loaded."], p["mut"])
+            return
+        cur = self.cur()
+        self.iface = cur["name"]
+        app._wifi_iface = self.iface
+        mon = cur["mode"] == "monitor"
+        if st["radio"] is False:
+            title, color = "Wi-Fi is off", p["mut"]
+        elif mon:
+            title, color = "Monitor mode", "#f2a200"
+        elif cur["connection"]:
+            title, color = f"Connected to {cur['connection']}", "#2fbf71"
+        else:
+            title, color = "Not connected", p["mut"]
+        lines = [f"Interface {cur['name']} · mode: {MODE_NAMES.get(cur['mode'], cur['mode'])}"]
+        if cur["connection"]:
+            extra = []
+            if cur["signal"] is not None:
+                extra.append(f"signal {cur['signal']}%")
+            if cur["channel"]:
+                extra.append(f"channel {cur['channel']}")
+            if extra:
+                lines.append(" · ".join(extra))
+        if cur["ip"]:
+            lines.append(f"IP {cur['ip']}")
+        if not mon and not cur["connection"]:
+            lines.append(f"State: {cur['state']}")
+        _card(app, f, "wifi", title, lines, color)
+
+        if len(st["wifi"]) > 1:
+            Segmented(f, p, [(w["name"], w["name"]) for w in st["wifi"]], self.iface,
+                      self._pick_iface, font=app.f_bold, height=46).pack(fill="x", pady=(0, 6))
+
+        if st["nm"]:
+            self.radio_row = SwitchRow(f, p, "Wi-Fi", "on" if st["radio"] else "off", bool(st["radio"]),
+                                       self._radio, font=app.f_bold, small=app.f_small)
+            self.radio_row.pack(fill="x", pady=(0, 4))
+        msub = {True: "capture all traffic on the channel; leaves your network",
+                False: f"{cur['name']} does not support monitor mode",
+                None: "support unknown (iw not available)"}[cur["monitor_ok"]]
+        self.mon_row = SwitchRow(f, p, "Monitor mode", msub, mon, self._monitor, font=app.f_bold, small=app.f_small)
+        if cur["monitor_ok"] is False and not mon:
+            self.mon_row.switch.disabled = True
+            self.mon_row.switch.redraw()
+        self.mon_row.pack(fill="x", pady=(0, 4))
+
+        if not st["nm"]:
+            tk.Label(f, text="NetworkManager (nmcli) is not installed, so networks can't be listed here.",
+                     bg=p["bg"], fg=p["mut"], font=app.f_small, wraplength=580, justify="left").pack(fill="x", pady=8)
+            return
+        if mon:
+            tk.Label(f, text="Turn monitor mode off to see and join networks.", bg=p["bg"], fg=p["mut"],
+                     font=app.f_body, anchor="w").pack(fill="x", pady=10, padx=4)
+        elif st["radio"]:
+            _section_with_action(app, f, "Networks", "Scan", self._rescan)
+            if self.scanning or self.nets is None:
+                _loading(app, f, "Scanning…")
+            elif not self.nets:
+                tk.Label(f, text="No networks found.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=10)
+            else:
+                for n in self.nets:
+                    bits = []
+                    if n["in_use"]:
+                        bits.append("Connected")
+                    elif n["known"]:
+                        bits.append("Saved")
+                    bits.append(n["security"] or "Open")
+                    Row(f, p, n["ssid"], " · ".join(bits), icon="wifi", font=app.f_bold, small=app.f_small,
+                        hot=n["in_use"], right_text=f"{n['signal']}%",
+                        command=lambda n=n: self._net_tap(n), height=62, width=500).pack(fill="x")
+            Row(f, p, "Other network…", "join a hidden network by name", icon="search", font=app.f_bold,
+                small=app.f_small, command=self._hidden, height=58, width=500).pack(fill="x")
+        for e in st["ethernet"]:
+            app._section(f, "Ethernet")
+            Row(f, p, e["name"], e["state"] + (f" · {e['ip']}" if e["ip"] else ""), icon="net", font=app.f_bold,
+                small=app.f_small, chevron=False, height=58, width=500).pack(fill="x")
+
+    # ---------------- actions
+    def _pick_iface(self, name):
+        self.iface = name
+        self.render()
+
+    def _rescan(self):
+        self.scanning = True
+        self.render()
+        self.load(scan=True)
+
+    def _after_action(self, ok, msg, scan=True):
+        if msg:
+            self.app.toast(msg)
+        if self.alive():
+            self.load(scan=scan)
+
+    def _nm(self, fn, args, root_argv, busy_switch=None, ok_msg="", stdin_text=None, root_script=None):
+        """Run a NetworkManager action as the user; if it's refused for lack of rights,
+        repeat it as root after asking for the password."""
+        app = self.app
+        if busy_switch:
+            busy_switch.set_busy(True)
+
+        def done(res):
+            ok, out, needs_root = res
+            if ok or not needs_root:
+                if busy_switch:
+                    busy_switch.set_busy(False)
+                self._after_action(ok, ok_msg if ok else _short(out))
+                return
+            script = root_script or " ".join(shlex.quote(a) for a in root_argv)
+            app.as_root("change network settings", script,
+                        lambda rc, out2: (busy_switch and busy_switch.set_busy(False),
+                                          self._after_action(rc == 0, ok_msg if rc == 0 else _short(out2))),
+                        stdin_text=stdin_text,
+                        on_cancel=lambda: (busy_switch and busy_switch.set_busy(False), self._after_action(False, "")))
+        app.bg(lambda: fn(*args), done)
+
+    def _radio(self, on):
+        self.radio_row.set_sub("turning on…" if on else "turning off…")
+        self._nm(self.app.net.set_radio, (on,), ["nmcli", "radio", "wifi", "on" if on else "off"],
+                 busy_switch=self.radio_row.switch, ok_msg="Wi-Fi on" if on else "Wi-Fi off")
+
+    def _monitor(self, on):
+        sw = self.mon_row.switch
+        sw.set_busy(True)
+        iface = self.iface
+        self.mon_row.set_sub("switching…")
+
+        def done(rc, out):
+            sw.set_busy(False)
+            self._after_action(rc == 0, f"{iface}: monitor mode {'on' if on else 'off'}" if rc == 0 else _short(out))
+
+        self.app.as_root(f"switch {iface} to {'monitor' if on else 'normal'} mode",
+                         self.app.net.monitor_script(iface, on), done,
+                         on_cancel=lambda: (sw.set_busy(False), sw.set(not on)))
+
+    def _net_tap(self, n):
+        app = self.app
+        ssid = n["ssid"]
+        acts = []
+        if n["in_use"]:
+            acts.append(("Disconnect", "normal", lambda: self._nm(app.net.disconnect, (self.iface,),
+                                                                   ["nmcli", "device", "disconnect", self.iface],
+                                                                   ok_msg="Disconnected")))
+        else:
+            acts.append(("Connect", "primary", lambda: self._connect(n)))
+        if n["known"]:
+            acts.append(("Forget network", "danger", lambda: self._nm(app.net.forget, (ssid,),
+                                                                      ["nmcli", "connection", "delete", "id", ssid],
+                                                                      ok_msg=f"Forgot {ssid}")))
+        sub = f"{n['security'] or 'Open network'} · signal {n['signal']}%"
+        app.sheet(ssid, sub, acts)
+
+    def _connect(self, n, hidden=False):
+        if n["known"] or not n["security"]:
+            self._do_connect(n["ssid"], None, hidden)
+            return
+        self.app.ask_text(f"Password for {n['ssid']}", "Wi-Fi password", secret=True, ok_label="Connect",
+                          on_submit=lambda pw, dlg: (dlg.close(), self._do_connect(n["ssid"], pw, hidden)),
+                          validate=lambda pw: None if len(pw) >= 8 or len(pw) == 0 else "WPA passwords have at least 8 characters")
+
+    def _do_connect(self, ssid, pw, hidden=False):
+        app = self.app
+        app.toast(f"Connecting to {ssid}…")
+        argv = ["nmcli", "device", "wifi", "connect", ssid, "ifname", self.iface]
+        if hidden:
+            argv += ["hidden", "yes"]
+        root_script = None
+        if pw:
+            root_script = "read -r PW; " + " ".join(shlex.quote(a) for a in argv) + ' password "$PW"'
+
+        def done(res):
+            ok, out, needs_root = res
+            if not ok and not needs_root and pw and ("secrets" in out.lower() or "password" in out.lower()):
+                app.toast("Wrong password")
+                self._connect({"ssid": ssid, "known": False, "security": "WPA"}, hidden)
+                return
+            if not ok and needs_root:
+                app.as_root("join a Wi-Fi network", root_script or " ".join(shlex.quote(a) for a in argv),
+                            lambda rc, o: self._after_action(rc == 0, f"Connected to {ssid}" if rc == 0 else _short(o)),
+                            stdin_text=(pw + "\n") if pw else None)
+                return
+            self._after_action(ok, f"Connected to {ssid}" if ok else _short(out))
+        app.bg(lambda: app.net.connect(ssid, pw or None, self.iface, hidden), done)
+
+    def _hidden(self):
+        def got_name(name, dlg):
+            dlg.close()
+            name = name.strip()
+            if name:
+                self.app.ask_text(f"Password for {name}", "Leave empty for an open network", secret=True,
+                                  ok_label="Connect",
+                                  on_submit=lambda pw, d2: (d2.close(), self._do_connect(name, pw or None, hidden=True)))
+        self.app.ask_text("Hidden network", "Network name (SSID)", ok_label="Next", on_submit=got_name)
+
+
+# ====================================================================== Bluetooth
+class BluetoothPage:
+    def __init__(self, app):
+        self.app = app
+        self.st = None
+        self.devs = None
+        self.scanning = False
+        app.header("Bluetooth")
+        self.area = app.scroll()
+        self.token = object()
+        app._page_token = self.token
+        _loading(app, self.area.inner, "Reading Bluetooth status…")
+        self.load()
+
+    def alive(self):
+        return self.app._page_token is self.token and self.area.winfo_exists()
+
+    def load(self, scan=False):
+        bt = self.app.bt
+
+        def work():
+            st = bt.status()
+            devs = (bt.scan() if scan else bt.devices()) if st.get("powered") else []
+            return st, devs
+        self.app.bg(work, self._loaded)
+
+    def _loaded(self, res):
+        self.st, self.devs = res
+        self.scanning = False
+        if self.alive():
+            self.render()
+
+    def render(self):
+        app, p = self.app, self.app.pal
+        f = self.area.inner
+        for w in f.winfo_children():
+            w.destroy()
+        st = self.st
+        if not st["available"]:
+            _card(app, f, "info", "Bluetooth tools missing", ["Install them: sudo apt install bluez"], p["mut"])
+            return
+        if not st["controller"]:
+            _card(app, f, "info", "No Bluetooth adapter", ["No controller was found (or it is blocked)."], p["mut"])
+            if not st["blocked"]:
+                return
+        on = st["powered"]
+        connected = [d for d in self.devs if d["connected"]]
+        title = "Bluetooth is off" if not on else (f"Connected to {connected[0]['name']}" if connected else "Bluetooth is on")
+        lines = []
+        if st["name"]:
+            lines.append(f"This device is visible as {st['name']}" if on else f"Adapter: {st['name']}")
+        if st["blocked"]:
+            lines.append("Blocked by rfkill; turning it on unblocks it.")
+        if len(connected) > 1:
+            lines.append(f"{len(connected)} devices connected")
+        _card(app, f, "bt", title, lines, "#3d7eff" if on else p["mut"])
+        self.row = SwitchRow(f, p, "Bluetooth", "on" if on else "off", on, self._power, font=app.f_bold, small=app.f_small)
+        self.row.pack(fill="x", pady=(0, 4))
+        if not on:
+            return
+        _section_with_action(app, f, "Devices", "Scan", self._scan, icon="search")
+        if self.scanning:
+            _loading(app, f, "Looking for devices nearby (8 s)…")
+        if not self.devs and not self.scanning:
+            tk.Label(f, text="No devices yet. Put a device in pairing mode and tap Scan.", bg=p["bg"], fg=p["mut"],
+                     font=app.f_body, wraplength=560, justify="left").pack(fill="x", pady=10, padx=4)
+        for d in self.devs:
+            sub = "Connected" if d["connected"] else ("Paired" if d["paired"] else "Not paired")
+            Row(f, p, d["name"], sub + " · " + d["mac"], icon="bt", font=app.f_bold,
+                small=app.f_small, hot=d["connected"], command=lambda d=d: self._dev_tap(d), height=62, width=500).pack(fill="x")
+
+    def _act(self, fn, args, ok_msg, switch=None):
+        app = self.app
+        if switch:
+            switch.set_busy(True)
+
+        def done(res):
+            ok, out, needs_root = res
+            if switch:
+                switch.set_busy(False)
+            if not ok and needs_root and fn is app.bt.set_power:
+                on = args[0]
+                script = ("rfkill unblock bluetooth; " if on else "") + f"bluetoothctl power {'on' if on else 'off'}"
+                app.as_root("change Bluetooth power", script,
+                            lambda rc, o: (app.toast(ok_msg if rc == 0 else _short(o)), self.alive() and self.load()))
+                return
+            app.toast(ok_msg if ok else _short(out))
+            if self.alive():
+                self.load()
+        app.bg(lambda: fn(*args), done)
+
+    def _power(self, on):
+        self.row.set_sub("turning on…" if on else "turning off…")
+        self._act(self.app.bt.set_power, (on,), "Bluetooth on" if on else "Bluetooth off", switch=self.row.switch)
+
+    def _scan(self):
+        self.scanning = True
+        self.render()
+        self.load(scan=True)
+
+    def _dev_tap(self, d):
+        bt = self.app.bt
+        acts = []
+        if d["connected"]:
+            acts.append(("Disconnect", "normal", lambda: self._act(bt.disconnect, (d["mac"],), f"{d['name']} disconnected")))
+        elif d["paired"]:
+            acts.append(("Connect", "primary", lambda: (self.app.toast(f"Connecting to {d['name']}…"),
+                                                        self._act(bt.connect, (d["mac"],), f"{d['name']} connected"))))
+        else:
+            acts.append(("Pair and connect", "primary", lambda: (self.app.toast(f"Pairing with {d['name']}…"),
+                                                                 self._act(bt.pair, (d["mac"],), f"Paired with {d['name']}"))))
+        if d["paired"]:
+            acts.append(("Remove device", "danger", lambda: self._act(bt.remove, (d["mac"],), f"{d['name']} removed")))
+        self.app.sheet(d["name"], d["mac"], acts)
+
+
+# ====================================================================== Update
+class UpdatePage:
+    def __init__(self, app):
+        self.app = app
+        self.show_log = False
+        app.header("System update")
+        self.box = tk.Frame(app.body, bg=app.pal["bg"])
+        self.box.pack(fill="both", expand=True, padx=12, pady=(0, 8))
+        self.render()
+
+    def render(self):
+        app, p = self.app, self.app.pal
+        for w in self.box.winfo_children():
+            w.destroy()
+        job = app.update_job
+        last = app.s["last_update"]
+        if job is None:
+            _card(app, self.box, "update", "Ready to update",
+                  [f"Last update: {last}" if last else "Not updated from Tapdeck yet",
+                   "Runs apt update, full-upgrade, autoremove and clean in the background. No terminal."])
+            Button(self.box, p, "Update now", icon="update", kind="primary", font=app.f_key, height=72, width=400,
+                   command=self.start).pack(fill="x", pady=(8, 0))
+            return
+        if job.state == "running":
+            _card(app, self.box, "refresh", f"Step {max(1, job.step)} of {job.total}: {job.step_label}",
+                  ["Keep the PocketTerm powered. You can leave this page; the update keeps going."])
+            self.bar = ProgressBar(self.box, p, height=16)
+            self.bar.pack(fill="x", pady=(6, 4))
+            self.bar.set(job.progress)
+            self.pct = tk.Label(self.box, text="", bg=p["bg"], fg=p["fg"], font=app.f_bold, anchor="w")
+            self.pct.pack(fill="x")
+            self.detail = tk.Label(self.box, text="", bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w",
+                                   justify="left", wraplength=600)
+            self.detail.pack(fill="x")
+        else:
+            ok = job.state == "done"
+            took = int((job.finished or time.time()) - job.started)
+            _card(app, self.box, "shield" if ok else "x", job.summary(),
+                  [f"Finished in {took // 60} min {took % 60} s" if ok else job.detail], "#2fbf71" if ok else "#f0524f")
+            row = tk.Frame(self.box, bg=p["bg"])
+            row.pack(fill="x", pady=(8, 0))
+            Button(row, p, "Run again" if ok else "Try again", icon="refresh", kind="primary", font=app.f_bold,
+                   height=60, width=200, command=self.start).pack(side="left", expand=True, fill="x", padx=(0, 6))
+            Button(row, p, "Hide details" if self.show_log else "Show details", font=app.f_bold, height=60, width=200,
+                   command=self.toggle_log).pack(side="left", expand=True, fill="x")
+        if job.state == "running":
+            Button(self.box, p, "Hide details" if self.show_log else "Show details", font=app.f_bold, height=52,
+                   width=200, command=self.toggle_log).pack(fill="x", pady=(8, 0))
+        if self.show_log:
+            self.log = tk.Text(self.box, bg=p["bar"], fg=p["fg"], font=("DejaVu Sans Mono", app.f_small[1]),
+                               relief="flat", height=8, wrap="char", highlightthickness=0)
+            self.log.pack(fill="both", expand=True, pady=(8, 0))
+            self.log.insert("end", "\n".join(filter(None, (_log_line(l) for l in job.log[-300:]))))
+            self.log.see("end")
+            self.log.configure(state="disabled")
+        self.update_view()
+        if self._on_change not in job.listeners:
+            job.listeners.append(self._on_change)
+
+    def _on_change(self):
+        if not self.box.winfo_exists():
+            raise RuntimeError("page gone")  # removes this listener
+        job = self.app.update_job
+        if job.state != "running" or getattr(self, "_shown_step", None) != job.step:
+            self.render()
+            return
+        self.update_view()
+
+    def update_view(self):
+        job = self.app.update_job
+        if not job or job.state != "running" or not hasattr(self, "bar") or not self.bar.winfo_exists():
+            return
+        self._shown_step = job.step
+        self.bar.set(job.progress)
+        self.pct.configure(text=f"{int(job.progress * 100)} %")
+        self.detail.configure(text=job.detail)
+        if self.show_log and self.log.winfo_exists():
+            l = _log_line(job.log[-1]) if job.log else ""
+            if l:
+                self.log.configure(state="normal")
+                self.log.insert("end", "\n" + l)
+                self.log.see("end")
+                self.log.configure(state="disabled")
+
+    def toggle_log(self):
+        self.show_log = not self.show_log
+        self.render()
+
+    def start(self):
+        app = self.app
+        if app.update_job and app.update_job.state == "running":
+            return
+
+        def go():
+            job = updater.UpdateJob()
+            app.update_job = job
+
+            def done(rc, out):
+                job.finish(rc)
+                if rc == 0:
+                    app.s.set("last_update", time.strftime("%d %b %Y, %H:%M"))
+                app.toast(job.summary())
+            app.root_runner.run(updater.SCRIPT, on_line=job.feed, on_done=done)
+            if self.box.winfo_exists():
+                self.render()
+        app.as_root("update the system", None, None, then=go)
+
+
+def _log_line(line):
+    """Readable log line, or None for machine status lines."""
+    if line.startswith(("dlstatus:", "pmstatus:")) or line.startswith("@@DONE"):
+        return None
+    if line.startswith("@@STEP "):
+        parts = line.split(" ", 3)
+        return f"== {parts[3] if len(parts) > 3 else ''} =="
+    return line
+
+
+def _short(text):
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
+    msg = lines[-1] if lines else "Failed"
+    msg = msg.replace("Error: ", "")
+    return msg[:110]

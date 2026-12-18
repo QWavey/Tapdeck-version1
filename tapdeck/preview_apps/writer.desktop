@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=LibreOffice Writer
+Comment=Word processor
+Exec=libreoffice --writer %U
+Terminal=false
+Categories=Office;WordProcessor;

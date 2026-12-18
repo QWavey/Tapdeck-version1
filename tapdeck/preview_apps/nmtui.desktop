@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=nmtui
+Comment=NetworkManager text interface
+Exec=nmtui
+Terminal=true
+Categories=Network;Settings;
