@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tapdeck
+GenericName=Touch launcher
+Comment=Big-tile touch launcher for the PocketTerm35
+Exec=@BIN@
+Icon=tapdeck
+Terminal=false
+Categories=Utility;
+Keywords=launcher;touch;pocketterm;
+StartupWMClass=Tapdeck

@@ -1,0 +1,101 @@
+"""User settings (~/.config/tapdeck/settings.json) and colour themes."""
+import json
+import os
+
+CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "tapdeck")
+CONFIG_FILE = os.path.join(CONFIG_DIR, "settings.json")
+
+DEFAULTS = {
+    "theme": "dark",          # dark | graphite | light | contrast
+    "accent": "yellow",
+    "text_size": "M",          # S | M | L
+    "columns": 3,              # home tiles per row: 2 | 3 | 4
+    "fullscreen": "auto",      # auto | on | off
+    "terminal": "auto",
+    "hold": "auto",            # auto | close | wait
+    "show_clock": True,
+    "show_status": True,
+    "setup_script": "",
+}
+
+ACCENTS = {
+    "yellow": "#f2c200",
+    "orange": "#ff7a1a",
+    "red": "#f0524f",
+    "pink": "#e2397a",
+    "blue": "#3d7eff",
+    "teal": "#1fb5a8",
+    "green": "#2fbf71",
+    "lime": "#b8e62a",
+}
+
+THEMES = {
+    "dark":     {"bg": "#17181b", "bar": "#101113", "tile": "#25272b", "tile2": "#2e3035", "fg": "#ebe8e2", "mut": "#8f9399", "line": "#33363b"},
+    "graphite": {"bg": "#0f1012", "bar": "#08090a", "tile": "#1b1c1f", "tile2": "#24262a", "fg": "#e4e2dd", "mut": "#868a90", "line": "#2a2c30"},
+    "light":    {"bg": "#e9e7e2", "bar": "#dcd9d2", "tile": "#f7f6f3", "tile2": "#ffffff", "fg": "#1c1d1f", "mut": "#5f6268", "line": "#c9c6be"},
+    "contrast": {"bg": "#000000", "bar": "#000000", "tile": "#1a1a1a", "tile2": "#2a2a2a", "fg": "#ffffff", "mut": "#d0d0d0", "line": "#ffffff"},
+}
+
+TEXT_SCALE = {"S": 0.88, "M": 1.0, "L": 1.18}
+
+
+def text_on(color):
+    """Black or white text, whichever reads better on `color`."""
+    c = color.lstrip("#")
+    r, g, b = (int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    return "#141414" if lum > 0.55 else "#ffffff"
+
+
+def shade(color, factor):
+    c = color.lstrip("#")
+    r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
+    f = lambda v: max(0, min(255, int(v * factor)))
+    return "#%02x%02x%02x" % (f(r), f(g), f(b))
+
+
+class Settings:
+    def __init__(self, path=CONFIG_FILE):
+        self.path = path
+        self.data = dict(DEFAULTS)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                for k, v in loaded.items():
+                    if k in DEFAULTS and type(v) is type(DEFAULTS[k]):
+                        self.data[k] = v
+        except (OSError, ValueError):
+            pass
+        if self.data["accent"] not in ACCENTS:
+            self.data["accent"] = DEFAULTS["accent"]
+        if self.data["theme"] not in THEMES:
+            self.data["theme"] = DEFAULTS["theme"]
+        if self.data["text_size"] not in TEXT_SCALE:
+            self.data["text_size"] = "M"
+        if self.data["columns"] not in (2, 3, 4):
+            self.data["columns"] = 3
+
+    def __getitem__(self, k):
+        return self.data[k]
+
+    def set(self, k, v):
+        self.data[k] = v
+        self.save()
+
+    def save(self):
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self.data, fh, indent=2)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+    def palette(self):
+        p = dict(THEMES[self.data["theme"]])
+        p["acc"] = ACCENTS[self.data["accent"]]
+        p["on_acc"] = text_on(p["acc"])
+        p["acc_dn"] = shade(p["acc"], 0.8)
+        return p

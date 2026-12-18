@@ -1,0 +1,201 @@
+"""Builds the app list from the desktop menu entries installed on this machine.
+
+Every desktop (KDE Plasma, GNOME, XFCE) reads the same freedesktop .desktop files,
+so Tapdeck reads them too. Nothing is hardcoded: what you see is what is installed.
+"""
+import os
+import re
+import shlex
+from dataclasses import dataclass, field
+
+APP_DIRS = [
+    os.path.expanduser("~/.local/share/applications"),
+    "/usr/local/share/applications",
+    "/usr/share/applications",
+    "/var/lib/flatpak/exports/share/applications",
+    os.path.expanduser("~/.local/share/flatpak/exports/share/applications"),
+]
+
+# freedesktop main categories -> tile label and icon key
+MAIN_CATEGORIES = {
+    "Network": ("Network", "net"),
+    "System": ("System tools", "sys"),
+    "Utility": ("Utilities", "tool"),
+    "Development": ("Development", "code"),
+    "Office": ("Office", "doc"),
+    "Graphics": ("Graphics", "image"),
+    "AudioVideo": ("Media", "media"),
+    "Audio": ("Media", "media"),
+    "Video": ("Media", "media"),
+    "Game": ("Games", "game"),
+    "Education": ("Education", "book"),
+    "Science": ("Science", "book"),
+    "Settings": ("Settings", "sys"),
+}
+
+# Some distributions (Kali among them) number their own menu sections,
+# e.g. "06-wireless-attacks". Those become tiles with a readable label.
+NUMBERED = re.compile(r"^(\d\d)-([a-z0-9-]+)$")
+NUMBERED_ICONS = {
+    "01": "net", "02": "shield", "03": "web", "04": "db", "05": "key",
+    "06": "wifi", "07": "code", "08": "bolt", "09": "sniff", "10": "door",
+    "11": "search", "12": "doc", "13": "person", "14": "sys",
+}
+
+FIELD_CODES = re.compile(r"%[fFuUdDnNickvm]")
+
+
+@dataclass
+class App:
+    id: str
+    name: str
+    comment: str
+    exec_line: str
+    terminal: bool
+    categories: list = field(default_factory=list)
+    path: str = ""
+
+    @property
+    def letter(self):
+        c = self.name[:1].upper()
+        return c if c.isalpha() else "#"
+
+    def command(self):
+        """The Exec line with desktop field codes removed, as a shell string."""
+        cmd = FIELD_CODES.sub("", self.exec_line).replace("%%", "%").strip()
+        return re.sub(r"\s+", " ", cmd)
+
+
+@dataclass
+class Category:
+    key: str
+    label: str
+    icon: str
+    apps: list = field(default_factory=list)
+
+
+def _parse_desktop(path):
+    entry, section = {}, None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("[") and line.endswith("]"):
+                    section = line[1:-1]
+                    continue
+                if section != "Desktop Entry" or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                entry.setdefault(k.strip(), v.strip())
+    except OSError:
+        return None
+    return entry
+
+
+def _visible(e, desktop):
+    if e.get("Type", "Application") != "Application":
+        return False
+    if e.get("NoDisplay", "").lower() == "true" or e.get("Hidden", "").lower() == "true":
+        return False
+    if not e.get("Exec") or not e.get("Name"):
+        return False
+    only = [x for x in e.get("OnlyShowIn", "").split(";") if x]
+    never = [x for x in e.get("NotShowIn", "").split(";") if x]
+    if only and not any(d in only for d in desktop):
+        return False
+    if any(d in never for d in desktop):
+        return False
+    try_exec = e.get("TryExec")
+    if try_exec and not _which(try_exec):
+        return False
+    return True
+
+
+def _which(prog):
+    if os.path.isabs(prog):
+        return os.access(prog, os.X_OK)
+    for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep):
+        if os.access(os.path.join(d, prog), os.X_OK):
+            return True
+    return False
+
+
+def load_apps(dirs=None):
+    desktop = [d for d in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") if d]
+    seen, apps = set(), []
+    override = os.environ.get("TAPDECK_APP_DIRS")
+    if override and not dirs:
+        dirs = [d for d in override.split(os.pathsep) if d]
+    for d in dirs or APP_DIRS:
+        if not os.path.isdir(d):
+            continue
+        for fn in sorted(os.listdir(d)):
+            if not fn.endswith(".desktop") or fn in seen:
+                continue
+            seen.add(fn)  # earlier dirs override later ones, like the desktops do
+            e = _parse_desktop(os.path.join(d, fn))
+            if not e or not _visible(e, desktop):
+                continue
+            apps.append(App(
+                id=fn[:-8],
+                name=e.get("Name"),
+                comment=e.get("Comment", "") or e.get("GenericName", ""),
+                exec_line=e.get("Exec"),
+                terminal=e.get("Terminal", "").lower() == "true",
+                categories=[c for c in e.get("Categories", "").split(";") if c],
+                path=os.path.join(d, fn),
+            ))
+    apps.sort(key=lambda a: a.name.lower())
+    return apps
+
+
+def _pretty(slug):
+    words = slug.replace("-", " ").split()
+    small = {"and", "of", "the", "to"}
+    return " ".join(w if w in small else w.capitalize() for w in words)
+
+
+def build_categories(apps):
+    """Group apps into tiles. Numbered distro sections win over generic ones."""
+    cats = {}
+    for app in apps:
+        keys = []
+        numbered = [c for c in app.categories if NUMBERED.match(c)]
+        # only the top-level numbered section ("06-..."), not sub-sections ("06-01-...")
+        tops = [c for c in numbered if re.match(r"^\d\d-[a-z]", c)]
+        if tops:
+            for c in tops:
+                n, slug = NUMBERED.match(c).groups()
+                keys.append((c, _pretty(slug), NUMBERED_ICONS.get(n, "tool")))
+        else:
+            for c in app.categories:
+                if c in MAIN_CATEGORIES:
+                    label, icon = MAIN_CATEGORIES[c]
+                    keys.append((label, label, icon))
+                    break
+        if not keys:
+            keys.append(("Other", "Other", "tool"))
+        for key, label, icon in keys:
+            cat = cats.setdefault(key, Category(key, label, icon))
+            if app not in cat.apps:
+                cat.apps.append(app)
+    ordered = sorted(cats.values(), key=lambda c: (not NUMBERED.match(c.key), c.key.lower()))
+    return ordered
+
+
+def search(apps, text):
+    t = text.strip().lower()
+    if not t:
+        return []
+    starts = [a for a in apps if a.name.lower().startswith(t)]
+    rest = [a for a in apps if a not in starts and (t in a.name.lower() or t in a.comment.lower() or t in a.id.lower())]
+    return starts + rest
+
+
+def split_command(cmd):
+    try:
+        return shlex.split(cmd)
+    except ValueError:
+        return cmd.split()

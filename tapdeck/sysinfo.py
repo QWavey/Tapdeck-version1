@@ -1,0 +1,64 @@
+"""Status bar readings. Every reader returns None when the value is not available."""
+import glob
+import os
+import socket
+import subprocess
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return None
+
+
+def cpu_temp():
+    for zone in sorted(glob.glob("/sys/class/thermal/thermal_zone*/temp")):
+        v = _read(zone)
+        if v and v.lstrip("-").isdigit():
+            return int(v) / 1000.0
+    return None
+
+
+def battery():
+    """Percent from a power_supply battery node. The stock PocketTerm35 has no fuel gauge,
+    so this is usually None there."""
+    for node in glob.glob("/sys/class/power_supply/*"):
+        if _read(os.path.join(node, "type")) == "Battery":
+            cap = _read(os.path.join(node, "capacity"))
+            if cap and cap.isdigit():
+                return int(cap)
+    return None
+
+
+def ip_address():
+    """Address of the interface that holds the default route, without sending anything."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 9))  # TEST-NET address; connect() on UDP sends no packet
+        return s.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def wifi_ssid():
+    for argv in (["iwgetid", "-r"], ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"]):
+        try:
+            out = subprocess.run(argv, capture_output=True, text=True, timeout=2).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if argv[0] == "iwgetid":
+            if out.strip():
+                return out.strip()
+        else:
+            for line in out.splitlines():
+                if line.startswith("yes:"):
+                    return line[4:].replace("\\:", ":")
+    return None
+
+
+def snapshot():
+    return {"temp": cpu_temp(), "battery": battery(), "ip": ip_address(), "ssid": wifi_ssid()}

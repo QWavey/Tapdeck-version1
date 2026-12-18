@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PocketTerm35 launcher concepts</title>
+<style>
+:root{--paper:#16171a;--grid:#1f2124;--ink:#e9e7e2;--muted:#9a9ea5;--card:#1c1e21;--line:#2e3135;--pick:#ff7a1a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif;
+ background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:20px 20px}
+header,main{max-width:1440px;margin:0 auto;padding:0 16px}
+header{padding-top:24px}
+h1{font:700 26px/1.2 "Segoe UI",system-ui;margin:0 0 6px}
+.sub{color:var(--muted);max-width:950px;margin:0 0 12px}
+.spec{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 22px;font-size:13.5px;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 16px}
+.ctl{margin:10px 0;font-size:14px;display:flex;gap:18px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,660px),1fr));gap:16px;padding:10px 16px 90px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;cursor:pointer}
+.card:hover{border-color:var(--muted)}
+.card.sel{border-color:var(--pick);box-shadow:0 0 0 2px var(--pick) inset}
+.hd{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.num{font:700 38px/1 Consolas,monospace;min-width:48px}.name{font:700 18px Consolas,monospace}.tag{color:var(--muted);font-size:14px}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+.shots figure{margin:0}.shots figcaption{font-size:12px;color:var(--muted);text-align:center}
+svg.s{width:100%;height:auto;display:block;border-radius:4px;outline:6px solid #0a0b0d}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:2px 18px;font-size:13.5px}.notes p{margin:2px 0}.k{color:var(--muted)}
+.finger .fg{display:inline}.fg{display:none}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px;text-align:center}
+.bar b{color:var(--pick);font-size:18px}
+@media(max-width:700px){.shots,.notes{grid-template-columns:1fr}}
+</style></head><body>
+<header>
+<h1>PocketTerm35 launcher · 6 layout concepts</h1>
+<p class="sub">Every card shows two screens at the real 640 × 480 px of the PocketTerm35 display: the home screen, and what you see after you tap into a category. The apps are the same in all six. Only the layout changes. Click a card to mark it, then tell Claude the number.</p>
+<div class="spec">
+<div><b>Screen</b> 3.5" IPS, 640 × 480, touch + physical keyboard</div>
+<div><b>Desktops</b> KDE Plasma, GNOME, XFCE (all supported)</div>
+<div><b>App list</b> A–Z dropdowns per category, plus "All apps A–Z"</div>
+<div><b>Tap an app</b> opens it in a terminal; close the terminal and the app ends</div>
+<div><b>Categories</b> Wi-Fi · Network · Sniffing · Bluetooth · Web · Passwords · System</div>
+<div><b>Status bar</b> clock, IP, Wi-Fi, CPU temp, battery (if readable)</div>
+</div>
+<div class="ctl"><label><input type="checkbox" id="cbF"> show fingertip size (≈ 9 mm = 80 px on this screen)</label></div>
+</header>
+<main><div class="grid" id="grid"></div></main>
+<div class="bar" id="bar">Click a variant to mark your pick.</div>
+<script>
+const CATS=[['Wi-Fi','wifi'],['Network','net'],['Sniffing','sniff'],['Bluetooth','bt'],['Web','web'],['Passwords','pw'],['System','sys'],['All A–Z','az']];
+const APPS=['aircrack-ng','airgeddon','bettercap','bully','fern-wifi-cracker','kismet','mdk4','reaver','wifite'];
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const T=(x,y,s,sz=16,a='start',c='#e9e7e2',w=400,ff='DejaVu Sans,Segoe UI,sans-serif')=>`<text x="${x}" y="${y}" font-size="${sz}" text-anchor="${a}" fill="${c}" font-weight="${w}" font-family="${ff}">${esc(s)}</text>`;
+const R=(x,y,w,h,r,f,st='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}" ${st?`stroke="${st}" stroke-width="2"`:''}/>`;
+// simple line icons, drawn in a 40x40 box
+function icon(k,x,y,s,c){const g=(d)=>`<g transform="translate(${x} ${y}) scale(${s/40})" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${d}</g>`;
+ switch(k){
+ case'wifi':return g('<path d="M4 15a23 23 0 0 1 32 0M10 22a14 14 0 0 1 20 0M16 29a6 6 0 0 1 8 0"/><circle cx="20" cy="34" r="1.5" fill="'+c+'"/>');
+ case'net':return g('<rect x="15" y="4" width="10" height="9"/><rect x="4" y="27" width="10" height="9"/><rect x="26" y="27" width="10" height="9"/><path d="M20 13v7M9 27v-7h22v7"/>');
+ case'sniff':return g('<circle cx="17" cy="17" r="11"/><path d="M25 25l11 11M10 17h3l2-5 4 10 2-5h3"/>');
+ case'bt':return g('<path d="M12 12l16 16-8 7V5l8 7-16 16"/>');
+ case'web':return g('<circle cx="20" cy="20" r="15"/><path d="M5 20h30M20 5c6 7 6 23 0 30M20 5c-6 7-6 23 0 30"/>');
+ case'pw':return g('<rect x="8" y="18" width="24" height="17" rx="2"/><path d="M13 18v-5a7 7 0 0 1 14 0v5"/><circle cx="20" cy="26" r="2"/>');
+ case'sys':return g('<circle cx="20" cy="20" r="6"/><path d="M20 4v6M20 30v6M4 20h6M30 20h6M8.7 8.7l4.2 4.2M27.1 27.1l4.2 4.2M8.7 31.3l4.2-4.2M27.1 12.9l4.2-4.2"/>');
+ case'az':return g('<path d="M6 32l7-22 7 22M8.5 25h9M24 10h11l-11 22h11"/>');
+ case'back':return g('<path d="M25 8L13 20l12 12"/>');
+ case'term':return g('<rect x="4" y="7" width="32" height="26" rx="3"/><path d="M10 15l6 5-6 5M19 26h10"/>');
+ case'search':return g('<circle cx="17" cy="17" r="10"/><path d="M25 25l10 10"/>');
+ }return'';}
+function status(t){return R(0,0,640,32,0,t.bar)+T(12,22,'PocketTerm',15,'start',t.fg,700)+T(628,22,'wlan0 192.168.1.42   52°C   87%   14:32',13,'end',t.mut);}
+function finger(cx,cy){return `<g class="fg"><circle cx="${cx}" cy="${cy}" r="40" fill="#ff3b30" fill-opacity=".18" stroke="#ff3b30" stroke-dasharray="4 3" stroke-width="2"/></g>`;}
+const svg=(body,t)=>`<svg class="s" viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg">${R(0,0,640,480,0,t.bg)}${body}</svg>`;
+// A-Z list with letter groups (the dropdown content)
+function azList(x,y,w,rowH,t,n,opts={}){let s='',L='';APPS.slice(0,n).forEach((a,i)=>{const yy=y+i*rowH,l=a[0].toUpperCase();
+  if(opts.letters&&l!==L){s+=T(x+4,yy+rowH*0.62,l,13,'start',t.acc,700);}L=l;
+  const ox=opts.letters?x+26:x;
+  s+=R(ox,yy+3,w-(ox-x),rowH-6,t.r/2,i===2?t.tileOn:t.tile)+icon('term',ox+10,yy+rowH/2-11,22,i===2?t.onFg:t.mut)+T(ox+42,yy+rowH/2+6,a,17,'start',i===2?t.onFg:t.fg,i===2?700:400);
+  if(opts.chev)s+=T(x+w-14,yy+rowH/2+6,'›',22,'end',t.mut);});return s;}
+// ---------- variants ----------
+const V=[
+{n:1,name:'GRID-8',tag:'4 × 2 big square tiles, tap a tile and its A–Z app list drops down full-screen',
+ t:{bg:'#14161a',bar:'#0e1013',tile:'#22262c',tileOn:'#3d7eff',onFg:'#fff',fg:'#e9e7e2',mut:'#8d939b',acc:'#3d7eff',r:14},
+ home(t){let s=status(t);CATS.forEach((c,i)=>{const col=i%4,row=Math.floor(i/4),x=12+col*156,y=44+row*216;
+   s+=R(x,y,148,204,t.r,i===0?t.tileOn:t.tile)+icon(c[1],x+44,y+46,60,i===0?'#fff':t.fg)+T(x+74,y+150,c[0],19,'middle',i===0?'#fff':t.fg,600)+T(x+74,y+176,i===7?'every app':(i*3+4)+' apps',13,'middle',i===0?'#dbe6ff':t.mut);});
+   return s+finger(86,146);},
+ sub(t){let s=status(t)+R(0,32,640,52,0,t.bar)+icon('back',10,40,36,t.fg)+T(56,66,'Wi-Fi',20,'start',t.fg,700)+T(628,66,'A–Z',15,'end',t.acc,700);
+   return s+azList(12,90,616,64,t,6,{letters:true});},
+ notes:{Feel:'like a phone home screen, nothing to aim at',Touch:'tiles are 148 × 204 px, 2.5 fingertips wide',Plus:'fastest to learn, biggest targets',Minus:'only 8 tiles fit, more categories need a 2nd page'}},
+{n:2,name:'RAIL',tag:'Category rail on the left, the A–Z list fills the right side at all times',
+ t:{bg:'#121315',bar:'#0b0c0e',tile:'#1f2125',tileOn:'#ff7a1a',onFg:'#111',fg:'#ebe8e2',mut:'#8f9399',acc:'#ff7a1a',r:10},
+ home(t){let s=status(t)+R(0,32,128,448,0,t.bar);CATS.forEach((c,i)=>{const y=36+i*55;
+   s+=R(6,y,116,51,t.r,i===0?t.tileOn:'transparent')+icon(c[1],14,y+11,28,i===0?'#111':t.mut)+T(50,y+32,c[0].replace('All ',''),14,'start',i===0?'#111':t.fg,i===0?700:400);});
+   s+=T(144,62,'Wi-Fi · 9 apps',18,'start',t.fg,700);return s+azList(140,72,488,58,t,7,{chev:true})+finger(64,62);},
+ sub(t){let s=status(t)+R(0,32,128,448,0,t.bar);CATS.forEach((c,i)=>{const y=36+i*55;s+=R(6,y,116,51,t.r,i===0?t.tileOn:'transparent')+icon(c[1],14,y+11,28,i===0?'#111':t.mut)+T(50,y+32,c[0].replace('All ',''),14,'start',i===0?'#111':t.fg,i===0?700:400);});
+   s+=R(140,44,488,424,12,t.tile)+icon('term',156,58,28,t.acc)+T(194,80,'bettercap',20,'start',t.fg,700)+T(156,112,'Opens in a terminal window.',15,'start',t.mut)+T(156,134,'Close the terminal to stop it.',15,'start',t.mut)
+   +R(156,380,220,72,12,t.acc)+T(266,424,'Run',22,'middle','#111',700)+R(392,380,220,72,12,'#2a2d32')+T(502,424,'Run as root',20,'middle',t.fg,600);return s;},
+ notes:{Feel:'like a settings app, everything one tap away',Touch:'rail buttons 116 × 51, list rows 58 px tall',Plus:'no back button needed, see category + apps together',Minus:'rail eats 128 px, app names get less room'}},
+{n:3,name:'ACCORDION',tag:'One scrolling page: each category is a dropdown that opens its A–Z list in place',
+ t:{bg:'#101418',bar:'#0a0d10',tile:'#1b2229',tileOn:'#2fbf71',onFg:'#06140c',fg:'#e6ebee',mut:'#8a96a0',acc:'#2fbf71',r:10},
+ home(t){let s=status(t);CATS.slice(0,7).forEach((c,i)=>{const y=40+i*62;s+=R(10,y,620,56,t.r,t.tile)+icon(c[1],22,y+12,32,t.acc)+T(66,y+36,c[0],19,'start',t.fg,600)+T(586,y+36,(i*3+4)+' ▾',15,'end',t.mut);});return s+finger(320,68);},
+ sub(t){let s=status(t)+R(10,40,620,56,t.r,t.tileOn)+icon('wifi',22,52,32,t.onFg)+T(66,76,'Wi-Fi',19,'start',t.onFg,700)+T(610,76,'▴',18,'end',t.onFg);
+   s+=azList(26,100,604,54,t,6,{letters:true});s+=R(10,428,620,48,t.r,t.tile)+icon('net',22,436,30,t.acc)+T(66,458,'Network',19,'start',t.fg,600);return s;},
+ notes:{Feel:'like a file tree, swipe up and down',Touch:'rows 54–56 px, full width',Plus:'closest to "dropdown menus", everything on one page',Minus:'smaller targets than tiles, more scrolling'}},
+{n:4,name:'BIG-6',tag:'3 × 2 huge tiles with a thumb-friendly bottom bar (Back, Search, Home, Power)',
+ t:{bg:'#17181b',bar:'#101113',tile:'#25272b',tileOn:'#f2c200',onFg:'#17181b',fg:'#ebe8e2',mut:'#8f9399',acc:'#f2c200',r:18},
+ home(t){let s=status(t);const six=[CATS[0],CATS[1],CATS[2],CATS[3],CATS[7],CATS[6]];six.forEach((c,i)=>{const col=i%3,row=Math.floor(i/3),x=12+col*209,y=42+row*178;
+   s+=R(x,y,200,170,t.r,i===0?t.tileOn:t.tile)+icon(c[1],x+70,y+28,60,i===0?t.onFg:t.fg)+T(x+100,y+130,c[0],21,'middle',i===0?t.onFg:t.fg,700);});
+   s+=R(0,402,640,78,0,t.bar);['back','search','sys','term'].forEach((k,i)=>s+=icon(k,58+i*160,420,40,t.mut));return s+finger(112,127);},
+ sub(t){let s=status(t)+T(16,68,'Wi-Fi',22,'start',t.fg,700)+T(624,68,'tap = open in terminal',13,'end',t.mut);s+=azList(12,80,616,64,t,5,{letters:true});
+   s+=R(0,402,640,78,0,t.bar);['back','search','sys','term'].forEach((k,i)=>s+=icon(k,58+i*160,420,40,i===0?t.acc:t.mut));return s;},
+ notes:{Feel:'like a car dashboard, impossible to miss',Touch:'tiles 200 × 170, bottom bar 78 px',Plus:'one-thumb use, Back always in the same spot',Minus:'only 6 categories on the home screen'}},
+{n:5,name:'TABS',tag:'Category tabs across the top, A–Z app tiles in a 3-column grid below',
+ t:{bg:'#131416',bar:'#0c0d0f',tile:'#202226',tileOn:'#e2397a',onFg:'#fff',fg:'#ece9e4',mut:'#90949a',acc:'#e2397a',r:12},
+ home(t){let s=status(t)+R(0,32,640,56,0,t.bar);['Wi-Fi','Net','Sniff','BT','Web','A–Z'].forEach((c,i)=>{s+=R(6+i*105,38,99,44,10,i===0?t.tileOn:t.tile)+T(55+i*105,66,c,16,'middle',i===0?'#fff':t.fg,i===0?700:400);});
+   APPS.forEach((a,i)=>{const col=i%3,row=Math.floor(i/3),x=10+col*208,y=98+row*126;s+=R(x,y,200,118,t.r,t.tile)+icon('term',x+80,y+18,40,t.acc)+T(x+100,y+90,a,15,'middle',t.fg,600);});return s+finger(110,158);},
+ sub(t){let s=status(t)+R(80,90,480,300,16,t.tile,t.acc)+icon('term',104,112,36,t.acc)+T(150,138,'wifite',22,'start',t.fg,700)+T(104,180,'Automated Wi-Fi auditing',16,'start',t.mut)+T(104,206,'Opens in a terminal. Close it to stop.',15,'start',t.mut)
+   +R(104,300,200,70,12,t.acc)+T(204,343,'Open',22,'middle','#fff',700)+R(336,300,200,70,12,'#2c2e33')+T(436,343,'Cancel',20,'middle',t.fg);return s;},
+ notes:{Feel:'like an app store shelf',Touch:'tabs 99 × 44, app tiles 200 × 118',Plus:'apps themselves are big squares, not rows',Minus:'tabs are the smallest targets in all six'}},
+{n:6,name:'SPLIT-SEARCH',tag:'Big 2 × 2 favourites on the left, search + A–Z jump strip on the right (uses the keyboard)',
+ t:{bg:'#111315',bar:'#0b0c0d',tile:'#1e2124',tileOn:'#b8e62a',onFg:'#101208',fg:'#e8e8e2',mut:'#8b9080',acc:'#b8e62a',r:12},
+ home(t){let s=status(t);[['wifite','wifi'],['bettercap','net'],['wireshark','sniff'],['nmap','net']].forEach((a,i)=>{const x=10+(i%2)*158,y=42+Math.floor(i/2)*218;
+   s+=R(x,y,150,210,t.r,i===0?t.tileOn:t.tile)+icon(a[1],x+45,y+54,60,i===0?t.onFg:t.fg)+T(x+75,y+160,a[0],17,'middle',i===0?t.onFg:t.fg,700);});
+   s+=R(328,42,302,52,10,t.tile)+icon('search',340,52,30,t.mut)+T(380,75,'type to search…',16,'start',t.mut);
+   'ABCDEFGHIKLMNOPRSTW'.split('').forEach((l,i)=>{const col=i%5,row=Math.floor(i/5);s+=R(328+col*61,104+row*61,55,55,10,t.tile)+T(355+col*61,140+row*61,l,20,'middle',t.fg,700);});return s+finger(85,147);},
+ sub(t){let s=status(t)+R(10,42,620,52,10,t.tile)+icon('search',22,52,30,t.acc)+T(62,75,'wi',17,'start',t.fg)+T(618,75,'3 matches',13,'end',t.mut);
+   s+=azList(10,100,620,64,t,3,{chev:true});return s;},
+ notes:{Feel:'like a phone launcher with a dialer pad of letters',Touch:'favourites 150 × 210, letter keys 55 × 55',Plus:'any app in 2 taps or by typing on the real keyboard',Minus:'favourites need picking, more to explain'}},
+];
+document.getElementById('grid').innerHTML=V.map(v=>`<article class="card" data-n="${v.n}"><div class="hd"><span class="num">${v.n}</span><span class="name">${v.name}</span><span class="tag">${v.tag}</span></div>
+<div class="shots"><figure>${svg(v.home(v.t),v.t)}<figcaption>home screen</figcaption></figure><figure>${svg(v.sub(v.t),v.t)}<figcaption>after a tap</figcaption></figure></div>
+<div class="notes">${Object.entries(v.notes).map(([k,s])=>`<p><span class="k">${k}:</span> ${s}</p>`).join('')}</div></article>`).join('');
+document.getElementById('cbF').onchange=e=>document.body.classList.toggle('finger',e.target.checked);
+document.getElementById('grid').onclick=e=>{const c=e.target.closest('.card');if(!c)return;document.querySelectorAll('.sel').forEach(x=>x.classList.remove('sel'));c.classList.add('sel');const v=V[c.dataset.n-1];document.getElementById('bar').innerHTML=`Your pick: <b>#${v.n} ${v.name}</b>. Tell Claude this number.`;};
+</script></body></html>
