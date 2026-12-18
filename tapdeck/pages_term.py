@@ -134,10 +134,34 @@ class TerminalPage:
         acts = []
         if s is not None:
             acts.append(("Open this in the desktop's terminal", "normal", lambda: a.open_external(s.title, s.command)))
-        acts += [("Bigger text", "normal", lambda: self._font(+2)), ("Smaller text", "normal", lambda: self._font(-2))]
+        acts += [("Paste", "normal", self._paste), ("Copy visible text", "normal", self._copy),
+                 ("Bigger text", "normal", lambda: self._font(+2)), ("Smaller text", "normal", lambda: self._font(-2))]
         if s is not None:
             acts.append(("Close this session" if s.alive else "Remove this tab", "danger", lambda: a.term_close(s)))
         a.sheet("Terminal", "Apps from the menu open here. ⋯ → desktop terminal opens a normal one.", acts)
+
+    def _paste(self):
+        try:
+            text = self.app.root.clipboard_get()
+        except tk.TclError:
+            self.app.toast("The clipboard is empty")
+            return
+        s = self.session()
+        if s is not None and s.alive:
+            # bracketed paste keeps shells from running a pasted line before you press Enter
+            s.write(b"\x1b[200~" + text.replace("\r\n", "\n").encode("utf-8") + b"\x1b[201~")
+        self.canvas.focus_set()
+
+    def _copy(self):
+        s = self.session()
+        if s is None:
+            return
+        with s.lock:
+            text = "\n".join(line.rstrip() for line in s.screen.display).strip("\n")
+        r = self.app.root
+        r.clipboard_clear()
+        r.clipboard_append(text)
+        self.app.toast("Copied the visible text")
 
     def _font(self, d):
         a = self.app
