@@ -269,11 +269,14 @@ class DisplayPage:
             box = tk.Frame(f, bg=p["tile"], padx=10, pady=4)
             box.pack(fill="x")
             Slider(box, p, self.bri["value"], self._bright, height=52, bg=p["tile"]).pack(fill="x")
-            tk.Label(f, text="Backlight" if self.bri["mode"] == "backlight" else "Software dimming (xrandr)",
-                     bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", padx=4)
+            how = {"backlight": "Backlight", "xrandr": "Software dimming (xrandr)",
+                   "soft": "Soft Brightness Plus (GNOME extension)", "kscreen": "KDE screen brightness",
+                   "ddc": "Monitor brightness over DDC/CI"}.get(self.bri["mode"], self.bri["mode"])
+            tk.Label(f, text=how, bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", padx=4)
         else:
-            tk.Label(f, text="Not adjustable: " + self.bri["detail"], bg=p["bg"], fg=p["mut"], font=app.f_body,
-                     anchor="w").pack(fill="x", padx=4)
+            tk.Label(f, text="Not adjustable: " + self.bri["detail"] + ". On GNOME, the extension Soft Brightness "
+                             "Plus adds dimming that Tapdeck can control.", bg=p["bg"], fg=p["mut"], font=app.f_small,
+                     anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4)
         if self.blank["supported"]:
             tk.Frame(f, bg=p["bg"], height=8).pack()
             SwitchRow(f, p, "Keep screen on", "never blank or turn the display off", self.blank["seconds"] == 0,
