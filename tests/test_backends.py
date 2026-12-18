@@ -355,3 +355,13 @@ class EjectTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn(["udisksctl", "unmount"], calls)
         self.assertIn(["udisksctl", "power-off"], calls)
+
+
+class SearchActionTests(unittest.TestCase):
+    def test_actions_match(self):
+        from tapdeck.pages_main import MainPages
+        m = MainPages()
+        self.assertEqual(m.search_actions("hot")[0][1], "Hotspot")
+        self.assertEqual(m.search_actions("rot")[0][1], "Display")
+        self.assertIn("Files", [a[1] for a in m.search_actions("eject")])
+        self.assertEqual(m.search_actions("x"), [])       # one letter is too vague

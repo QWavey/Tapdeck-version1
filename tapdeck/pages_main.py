@@ -282,6 +282,44 @@ class MainPages:
                  sub="arguments, root, keep open").pack(fill="x", pady=(8, 8))
 
     # ------------------------------------------------------------ search
+    # settings and actions that search can find: (words, title, where, icon, action-name, args)
+    ACTIONS = [
+        ("wifi wlan wireless network connect internet", "Wi-Fi", "networks, status", "wifi", "go", ("wifi",)),
+        ("monitor mode capture sniff wlan1 adapter", "Monitor mode", "Wi-Fi page switch", "wifi", "go", ("wifi",)),
+        ("hotspot tether share access point ap qr", "Hotspot", "Wi-Fi page switch", "wifi", "go", ("wifi",)),
+        ("mac address random ip static dhcp dns gateway", "IP, MAC and DNS", "Wi-Fi → Advanced", "net", "go", ("wifi",)),
+        ("bluetooth bt pair headphones keyboard", "Bluetooth", "power, devices", "bt", "go", ("bluetooth",)),
+        ("update upgrade apt packages full-upgrade", "Update system", "apt, no terminal", "update", "go", ("update",)),
+        ("cpu temperature heat memory ram disk storage process kill", "System monitor", "live graphs", "chart", "go", ("monitor",)),
+        ("brightness screen display rotate rotation blank timeout", "Display", "brightness, rotation", "image", "go", ("display",)),
+        ("volume sound audio mute quick", "Quick settings", "Wi-Fi, Bluetooth, brightness, volume", "chev", "quick", ()),
+        ("files folder usb eject trash downloads", "Files", "browse, USB eject", "folder", "go", ("files",)),
+        ("theme colour color dark light accent font text size tiles", "Look & feel", "theme, colours, tiles", "palette", "go", ("sys_look",)),
+        ("terminal konsole xterm shell", "Terminal settings", "which terminal", "term", "go", ("sys_term",)),
+        ("reboot restart shutdown power off lock logout log out", "Power", "reboot, power off, lock", "power", "go", ("sys_power",)),
+        ("setup pocketterm overlay kde netplan touch", "PocketTerm35 setup", "setup.sh", "setup", "go", ("setup",)),
+        ("screenshot screen shot capture picture", "Take a screenshot", "saved to Pictures", "image", "shot", ()),
+        ("favourites favorites star", "Favourites", "starred and recent apps", "star", "go", ("favourites",)),
+        ("autostart login startup boot", "Start Tapdeck at login", "System page switch", "sys", "go", ("system",)),
+    ]
+
+    def search_actions(self, text):
+        t = text.strip().lower()
+        if len(t) < 2:
+            return []
+        hits = [a for a in self.ACTIONS if any(w.startswith(t) for w in a[0].split()) or t in a[1].lower()]
+        return hits[:4]
+
+    def run_action(self, a):
+        kind, args = a[4], a[5]
+        if kind == "go":
+            self.go(*args)
+        elif kind == "quick":
+            self.home()
+            self.root.after(300, self.open_quick)
+        elif kind == "shot":
+            self.take_screenshot()
+
     def page_search(self, initial=""):
         p = self.pal
         top = tk.Frame(self.body, bg=p["bg"])
@@ -301,10 +339,20 @@ class MainPages:
             for w in results.inner.winfo_children():
                 w.destroy()
             found = catalog.search(self.apps, var.get())
+            acts = self.search_actions(var.get())
+            if acts:
+                tk.Label(results.inner, text="Settings & actions", bg=p["bg"], fg=p["mut"], font=self.f_small,
+                         anchor="w").pack(fill="x", padx=4, pady=(4, 2))
+                for a in acts:
+                    Row(results.inner, p, a[1], a[2], icon=a[3], font=self.f_bold, small=self.f_small,
+                        command=lambda a=a: self.run_action(a), height=56, width=500).pack(fill="x")
+                if found:
+                    tk.Label(results.inner, text="Apps", bg=p["bg"], fg=p["mut"], font=self.f_small,
+                             anchor="w").pack(fill="x", padx=4, pady=(8, 2))
             if not var.get().strip():
                 tk.Label(results.inner, text="Type with the keyboard or tap the keys.", bg=p["bg"], fg=p["mut"],
                          font=self.f_body).pack(pady=12)
-            elif not found:
+            elif not found and not acts:
                 tk.Label(results.inner, text="No match.", bg=p["bg"], fg=p["mut"], font=self.f_body).pack(pady=12)
             for a in found[:20]:
                 self.app_row(results.inner, a)

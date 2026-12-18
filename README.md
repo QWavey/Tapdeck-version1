@@ -11,7 +11,7 @@ Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
 - **A–Z lists**: tap a category and its apps drop down alphabetically, with letter headers.
 - **Opens in a terminal**: tap an app, then **Open**. It runs in a terminal window; **close the terminal and the app closes with it**.
 - **Nav bar on every screen**: Back · Home · Search · Terminal · System. `Esc` goes back too.
-- **Search**: on-screen keyboard for touch-only use. Start typing on the real keyboard from any screen to jump straight into search.
+- **Search**: on-screen keyboard for touch-only use. Start typing on the real keyboard from any screen to jump straight into search. It finds **settings and actions** too: `hotspot`, `rotate`, `dns`, `eject`, `update`, `screenshot` … jump straight to the right page.
 - **Status bar**: Wi-Fi name, IP, CPU temperature, battery (only if the hardware reports one; the stock PocketTerm35 has no fuel gauge) and the clock.
 - **Drag to scroll** with fling, and taps that don't fire while you scroll.
 - **Animations**: pages slide in and out, tiles and rows sink when pressed, switches slide, toasts rise from the bottom, sheets slide up. Turn them off in Look & feel if you want maximum speed.
