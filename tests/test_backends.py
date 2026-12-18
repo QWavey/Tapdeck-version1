@@ -316,3 +316,14 @@ class AudioTests(unittest.TestCase):
                 mock.patch.object(audio, "run_user", lambda a, timeout=20: (0, out)):
             st = audio.status()
         self.assertEqual(st, {"tool": "amixer", "volume": 0.61, "muted": False})
+
+
+class ProgramTests(unittest.TestCase):
+    def test_program_from_menu_exec(self):
+        from tapdeck.catalog import App
+        cases = {'sh -c "nmap;${SHELL:-bash}"': "nmap", "wireshark %f": "wireshark", "sudo -E wifite": "wifite",
+                 'bash -c "msfconsole -q && exec bash"': "msfconsole", "env FOO=1 htop": "htop",
+                 "/usr/bin/kismet": "/usr/bin/kismet"}
+        for exec_line, prog in cases.items():
+            with self.subTest(exec_line=exec_line):
+                self.assertEqual(App("x", "x", "", exec_line, True).program(), prog)

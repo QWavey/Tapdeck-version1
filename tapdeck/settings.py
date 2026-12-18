@@ -28,6 +28,7 @@ DEFAULTS = {
     "files_hidden": False,
     "files_sort": "name",     # name | date | size
     "welcomed": False,
+    "app_opts": {},            # app id -> {"root": bool, "hold": "auto"|"wait", "args": str}
 }
 
 ACCENTS = {

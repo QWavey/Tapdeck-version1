@@ -48,6 +48,9 @@ One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt auto
 ### Monitor tile
 Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **storage**, coloured green / yellow / red. Uptime and load underneath, and a warning when the Pi reports under-voltage or throttling (`vcgencmd`). **Advanced**: per-core load, network speed, and the busiest processes; tap one to end it (asks first; processes of other users need your password).
 
+### App page
+**Open** runs the menu entry in a terminal. **Advanced** on the app page: **Open with arguments…** (runs the tool's own program with what you type and remembers it, e.g. a menu entry `sh -c "nmap;$SHELL"` becomes `nmap <your arguments>`), **Run as root (sudo)**, and **Keep terminal open** for that app.
+
 ### Favourites
 **Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use.
 

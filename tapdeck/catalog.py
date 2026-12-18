@@ -60,6 +60,20 @@ class App:
         c = self.name[:1].upper()
         return c if c.isalpha() else "#"
 
+    def program(self):
+        """The tool's own program name. Menu entries often wrap it, e.g.
+        sh -c "nmap -h;${SHELL:-bash}" -> nmap."""
+        argv = split_command(self.command())
+        if len(argv) >= 3 and os.path.basename(argv[0]) in ("sh", "bash", "dash", "zsh") and argv[1] == "-c":
+            inner = argv[2].split(";")[0].split("&&")[0].strip()
+            words = split_command(inner)
+            argv = words or argv
+        wrapped = False
+        while argv and (argv[0] in ("sudo", "env", "pkexec") or "=" in argv[0] or (wrapped and argv[0].startswith("-"))):
+            wrapped = wrapped or argv[0] in ("sudo", "env", "pkexec")
+            argv = argv[1:]
+        return argv[0] if argv else ""
+
     def command(self):
         """The Exec line with desktop field codes removed, as a shell string."""
         cmd = FIELD_CODES.sub("", self.exec_line).replace("%%", "%").strip()

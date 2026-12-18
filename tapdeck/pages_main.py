@@ -90,12 +90,35 @@ class MainPages:
     def _n(n):
         return f"{n} app" if n == 1 else f"{n} apps"
 
-    def launch(self, app):
+    def app_opts(self, app):
+        return dict({"root": False, "hold": "", "args": ""}, **self.s["app_opts"].get(app.id, {}))
+
+    def set_app_opt(self, app, key, value):
+        allopts = dict(self.s["app_opts"])
+        cur = dict(allopts.get(app.id, {}))
+        cur[key] = value
+        allopts[app.id] = cur
+        self.s.set("app_opts", allopts)
+
+    def app_command(self, app, args=None):
+        """What actually runs: the menu command, or program + arguments; with sudo if asked."""
+        o = self.app_opts(app)
+        if args:
+            cmd = app.program() + " " + args
+        else:
+            cmd = app.command()
+        if o["root"] and not cmd.startswith("sudo "):
+            cmd = "sudo " + cmd
+        return cmd
+
+    def launch(self, app, args=None):
         self._note_recent(app)
+        o = self.app_opts(app)
+        cmd = self.app_command(app, args)
         if self.preview:
-            self.toast(f"Preview: {app.name} would open in a terminal")
+            self.toast(f"Preview: would run  {cmd}")
             return
-        ok, msg = terminal.open_in_terminal(app.name, app.command(), self.s["terminal"], self.s["hold"])
+        ok, msg = terminal.open_in_terminal(app.name, cmd, self.s["terminal"], o["hold"] or self.s["hold"])
         self.toast(f"{app.name}: {msg}" if ok else msg)
 
     def open_terminal(self):
@@ -182,8 +205,18 @@ class MainPages:
             self.page_home()
             return
         p = self.pal
-        box = tk.Frame(self.body, bg=p["bg"])
-        box.pack(fill="both", expand=True, padx=16, pady=12)
+        # buttons pinned at the bottom; everything else scrolls above them
+        row = tk.Frame(self.body, bg=p["bg"])
+        row.pack(side="bottom", fill="x", padx=16, pady=(4, 10))
+        Button(row, p, "Open", icon="term", command=lambda: self.launch(app), kind="primary", font=self.f_key,
+               height=68, width=260).pack(side="left", expand=True, fill="x", padx=(0, 8))
+        fav = app.id in self.s["favourites"]
+        Button(row, p, "★" if fav else "☆", command=lambda: self.toggle_fav(app), kind="primary" if fav else "normal",
+               font=self.f_key, height=68, width=90).pack(side="left", padx=(0, 8))
+        Button(row, p, "Back", command=self.back, font=self.f_key, height=68, width=160).pack(side="left", expand=True, fill="x")
+        area = ScrollArea(self.body, bg=p["bg"])
+        area.pack(fill="both", expand=True, padx=16, pady=(10, 0))
+        box = area.inner
         top = tk.Canvas(box, height=56, bg=p["bg"], highlightthickness=0)
         top.pack(fill="x")
         draw_icon(top, "term", 0, 8, 40, p["acc"])
@@ -193,16 +226,29 @@ class MainPages:
                      wraplength=580).pack(fill="x", pady=(4, 0))
         tk.Label(box, text="Opens in a terminal window. Close the terminal and the app closes with it.",
                  bg=p["bg"], fg=p["mut"], font=self.f_small, anchor="w", justify="left", wraplength=580).pack(fill="x", pady=(10, 0))
-        tk.Label(box, text="$ " + app.command(), bg=p["tile"], fg=p["fg"], font=("DejaVu Sans Mono", self.f_small[1]),
-                 anchor="w", justify="left", wraplength=580, padx=10, pady=8).pack(fill="x", pady=(10, 0))
-        row = tk.Frame(box, bg=p["bg"])
-        row.pack(side="bottom", fill="x")
-        Button(row, p, "Open", icon="term", command=lambda: self.launch(app), kind="primary", font=self.f_key,
-               height=72, width=260).pack(side="left", expand=True, fill="x", padx=(0, 8))
-        fav = app.id in self.s["favourites"]
-        Button(row, p, "★" if fav else "☆", command=lambda: self.toggle_fav(app), kind="primary" if fav else "normal",
-               font=self.f_key, height=72, width=90).pack(side="left", padx=(0, 8))
-        Button(row, p, "Back", command=self.back, font=self.f_key, height=72, width=160).pack(side="left", expand=True, fill="x")
+        tk.Label(box, text="$ " + self.app_command(app), bg=p["tile"], fg=p["fg"],
+                 font=("DejaVu Sans Mono", self.f_small[1]), anchor="w", justify="left", wraplength=580,
+                 padx=10, pady=8).pack(fill="x", pady=(10, 0))
+
+        def adv(body):
+            o = self.app_opts(app)
+            prog = app.program()
+            Row(body, p, "Open with arguments…", f"runs {prog} with what you type" + (f" · last: {o['args']}" if o["args"] else ""),
+                icon="term", font=self.f_bold, small=self.f_small, height=62, width=500,
+                command=lambda: self.ask_text(f"{prog} arguments", f"Runs: {prog} <arguments> in a terminal",
+                                              initial=self.app_opts(app)["args"], ok_label="Run",
+                                              on_submit=lambda a, d: (d.close(), self.set_app_opt(app, "args", a.strip()),
+                                                                      self.launch(app, a.strip() or None)))).pack(fill="x")
+            SwitchRow(body, p, "Run as root (sudo)", "asks for your password in the terminal", o["root"],
+                      lambda v: (self.set_app_opt(app, "root", v), self.root.after(220, self.refresh)),
+                      font=self.f_bold, small=self.f_small).pack(fill="x", pady=(4, 0))
+            SwitchRow(body, p, "Keep terminal open", "wait for Enter after the app ends", o["hold"] == "wait",
+                      lambda v: self.set_app_opt(app, "hold", "wait" if v else ""),
+                      font=self.f_bold, small=self.f_small).pack(fill="x", pady=(4, 0))
+            tk.Label(body, text=f"Menu entry: {app.path}", bg=p["bg"], fg=p["mut"], font=self.f_small, anchor="w",
+                     wraplength=580, justify="left").pack(fill="x", padx=4, pady=(6, 4))
+        Expander(box, p, "Advanced", adv, font=self.f_bold, small=self.f_small,
+                 sub="arguments, root, keep open").pack(fill="x", pady=(8, 8))
 
     # ------------------------------------------------------------ search
     def page_search(self, initial=""):
