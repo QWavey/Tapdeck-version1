@@ -9,7 +9,12 @@ def main():
     g.add_argument("--windowed", action="store_true", help="force a 640x480 window")
     ap.add_argument("--preview", action="store_true",
                     help="try the UI on any PC with sample apps, Wi-Fi and Bluetooth data; changes nothing")
+    ap.add_argument("--doctor", action="store_true", help="print what Tapdeck detects on this machine and exit")
     args = ap.parse_args()
+    if args.doctor:
+        from .doctor import main as doctor
+        doctor()
+        return
     try:
         import tkinter as tk
     except ImportError:

@@ -121,7 +121,7 @@ The only system package it needs is `python3-tk`. The installer asks for sudo on
 
 Remove it with `./uninstall.sh` (`--purge` also deletes the settings).
 
-Run without installing: `python3 -m tapdeck` from this folder. Options: `--fullscreen`, `--windowed`.
+Run without installing: `python3 -m tapdeck` from this folder. Options: `--fullscreen`, `--windowed`, `--preview`, and `--doctor`, which prints what Tapdeck detects (desktop, terminal, Wi-Fi and monitor support, Bluetooth, brightness, audio, missing tools) without opening a window. Paste that output when reporting a problem.
 Full screen is automatic on screens up to 800 × 600, so it fills the PocketTerm35 and opens as a 640 × 480 window on a bigger monitor.
 
 ## How "close the terminal, close the app" works

@@ -2,6 +2,8 @@
 
 Preview mode on a PC checks the screens, but anything that touches hardware or the system has to be tried on the device. Go through this once after installing. Each line says what to do and what should happen. Note anything that doesn't match and send it back.
 
+First run `tapdeck --doctor` and keep its output: it shows what Tapdeck found (terminal, Wi-Fi adapters and monitor support, Bluetooth, brightness, audio, missing tools).
+
 Start it windowed first, so a problem can't trap you in full screen:
 
 ```bash
