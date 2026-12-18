@@ -84,7 +84,15 @@ tapdeck --windowed
 - [ ] ↑ on the top row of Home opens quick settings, ↓ closes them.
 - [ ] vim / nano in the Tapdeck terminal: the cursor moves straight down with j / ↓.
 
-## 10. Each desktop
+## 10. New in 1.10.5 – 1.11
+- [x] Typing in the Tapdeck terminal reaches the shell (confirmed by you on 1.11.0).
+- [ ] Files: tap a .txt / log → it opens inside Tapdeck and scrolls with the finger; a picture fits the screen; a video plays inside Tapdeck with mpv (Install mpv button if missing). Hold a file → menu.
+- [ ] Quick settings → Screenshot saves to Pictures/Screenshots (GNOME may ask once to allow it); if not, the sheet names the missing tool with an Install button.
+- [ ] System → Startup → Advanced → Block the desktop's edge swipes, log out and in: pulling down from the top opens only Tapdeck's panel. Switch it off again to get the desktop swipes back.
+- [ ] On-top mode: if the desktop bar appears, it disappears again within a moment.
+- [ ] Update with Wi-Fi off: the system update says "No internet connection" with Open Wi-Fi.
+
+## 11. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal.
 
 | Desktop | Terminal it should pick | Rotation | Screen-off timer |
