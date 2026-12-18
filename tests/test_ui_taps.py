@@ -44,16 +44,26 @@ class TapTests(unittest.TestCase):
         self.root.after(int(seconds * 1000), self.root.quit)
         self.root.mainloop()
 
-    def find(self, cls, pred):
-        res = []
+    def find(self, cls, pred, timeout=2.0):
+        """Wait until a matching, visible widget exists (screens rebuild and slide in)."""
+        end = time.monotonic() + timeout
+        while True:
+            res = []
 
-        def walk(w):
-            for c in w.winfo_children():
-                if isinstance(c, cls) and pred(c):
-                    res.append(c)
-                walk(c)
-        walk(self.root)
-        self.assertTrue(res, f"no {cls.__name__} matched on page {self.app.stack[-1] if self.app.stack else None}, overlay={self.app.overlay is not None}")
+            def walk(w):
+                for c in w.winfo_children():
+                    try:
+                        if isinstance(c, cls) and pred(c) and c.winfo_ismapped():
+                            res.append(c)
+                    except tk.TclError:
+                        pass
+                    walk(c)
+            walk(self.root)
+            if res or time.monotonic() > end:
+                break
+            self.pump(0.1)
+        self.assertTrue(res, f"no {cls.__name__} matched on page {self.app.stack[-1] if self.app.stack else None}, "
+                             f"overlay={self.app.overlay is not None}")
         return res[0]
 
     def tap(self, w):
