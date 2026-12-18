@@ -117,7 +117,7 @@ def profile_script(profile, cfg=None, sysfs="/sys"):
     if not cfg:
         return None
     q = shlex.quote
-    parts = [f"cp -n {q(cfg)} {q(cfg + '.tapdeck-backup')}",
+    parts = [f"{{ [ -e {q(cfg + '.tapdeck-backup')} ] || cp {q(cfg)} {q(cfg + '.tapdeck-backup')}; }}",
              f"sed -i '/^{BEGIN}/,/^{END}/d' {q(cfg)}"]
     lines = config_lines(profile)
     if lines:

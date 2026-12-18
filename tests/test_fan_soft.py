@@ -1,0 +1,87 @@
+"""Fan readings/profiles on a fake /sys, and the Soft Brightness Plus path with a fake gsettings."""
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tapdeck import fan, screen  # noqa: E402
+
+
+def w(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        fh.write(text)
+
+
+class FanTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.sys = self.tmp.name
+        hw = os.path.join(self.sys, "class", "hwmon", "hwmon2")
+        w(os.path.join(hw, "name"), "pwmfan")
+        w(os.path.join(hw, "fan1_input"), "3120")
+        w(os.path.join(hw, "pwm1"), "128")
+        cd = os.path.join(self.sys, "class", "thermal", "cooling_device0")
+        w(os.path.join(cd, "type"), "pwm-fan")
+        w(os.path.join(cd, "cur_state"), "2")
+        w(os.path.join(cd, "max_state"), "4")
+        z = os.path.join(self.sys, "class", "thermal", "thermal_zone0")
+        for i, (t, typ) in enumerate([(110000, "critical"), (50000, "active"), (60000, "active")]):
+            w(os.path.join(z, f"trip_point_{i}_type"), typ)
+            w(os.path.join(z, f"trip_point_{i}_temp"), str(t))
+        self.cfg = os.path.join(self.sys, "config.txt")
+        w(self.cfg, "[all]\ndtoverlay=vc4-kms-v3d\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_status(self):
+        st = fan.status(self.sys, self.cfg)
+        self.assertEqual((st["present"], st["rpm"], st["percent"], st["profile"]), (True, 3120, 50, "auto"))
+        self.assertEqual(fan.describe(st), "Fan 3120 rpm · 50 %")
+
+    def test_profile_lines_and_detection(self):
+        lines = fan.config_lines("cool")
+        self.assertIn("dtparam=fan_temp0=40000", lines)
+        self.assertEqual((lines[0], lines[-1]), (fan.BEGIN, fan.END))
+        with open(self.cfg, "a") as fh:
+            fh.write("\n".join(lines) + "\n")
+        self.assertEqual(fan.current_profile(self.cfg), "cool")
+        self.assertEqual(fan.config_lines("auto"), [])
+
+    def test_script_moves_only_active_trips(self):
+        s = fan.profile_script("quiet", self.cfg, self.sys)
+        self.assertIn("echo 60000 >", s)
+        self.assertIn("trip_point_1_temp", s)
+        self.assertNotIn("trip_point_0_temp", s)          # critical trip untouched
+        self.assertIn("sed -i", s)
+
+
+class SoftBrightnessTests(unittest.TestCase):
+    def test_found_and_set(self):
+        calls = []
+
+        def fake(cmd, timeout=None):
+            calls.append(cmd)
+            if cmd[:3] == ["gsettings", "get", "org.gnome.shell"]:
+                return 0, "['soft-brightness-plus@joelkitching.com']"
+            if cmd[-2:] == [screen.SOFT_SCHEMA, screen.SOFT_KEY] and cmd[1] == "get":
+                return 0, "0.6\n"
+            return 0, ""
+        with mock.patch.object(screen, "run_user", fake), mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n):
+            st = screen.status()
+            self.assertEqual((st["mode"], st["value"]), ("soft", 0.6))
+            ok, _, _ = screen.set_level("soft", 0.4)
+        self.assertTrue(ok)
+        self.assertEqual(calls[-1], ["gsettings", "set", screen.SOFT_SCHEMA, screen.SOFT_KEY, "0.400"])
+
+    def test_not_enabled_falls_through(self):
+        with mock.patch.object(screen, "run_user", lambda cmd, timeout=None: (0, "['other@x']")), \
+                mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n):
+            self.assertIsNone(screen._soft_args())
+
+
+if __name__ == "__main__":
+    unittest.main()
