@@ -8,7 +8,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
-from . import anim, bt, catalog, net, privileged, screen, sysinfo
+from . import anim, bt, catalog, monitor, net, privileged, screen, sysinfo
 from .pages_main import MainPages
 from .settings import TEXT_SCALE, Settings
 from .ui import Button, Gestures, Keyboard, NavButton, Pressable, draw_icon, round_rect
@@ -48,6 +48,7 @@ class Tapdeck(MainPages):
         if self.preview:
             from . import preview
             self.screen = preview.PreviewScreen()
+            self.monitor = preview.PreviewMonitor()
             self.net = preview.PreviewNet()
             self.bt = preview.PreviewBt()
             self.root_runner = preview.PreviewRoot(self.root, self.net)
@@ -55,6 +56,7 @@ class Tapdeck(MainPages):
             self.app_dirs = [preview.APPS_DIR]
         else:
             self.net, self.bt, self.screen = net, bt, screen
+            self.monitor = monitor.Backend()
             self.root_runner = privileged.Root(self.root)
             self.snapshot = sysinfo.snapshot
             self.app_dirs = None

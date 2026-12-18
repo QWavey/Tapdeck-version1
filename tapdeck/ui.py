@@ -16,6 +16,7 @@ ICONS = {
     "sniff": [("c", 17, 17, 11), ("l", 25, 25, 36, 36), ("l", 10, 17, 13, 17, 15, 12, 19, 22, 21, 17, 24, 17)],
     "bt": [("l", 12, 12, 28, 28, 20, 35, 20, 5, 28, 12, 12, 28)],
     "update": [("a", 20, 20, 14, 100, 260), ("l", 20, 13, 20, 27), ("l", 14, 21, 20, 27, 26, 21)],
+    "chart": [("l", 5, 5, 5, 35, 35, 35), ("l", 10, 27, 17, 18, 23, 23, 33, 10)],
     "web": [("c", 20, 20, 15), ("l", 5, 20, 35, 20), ("a", 20, 20, 15, 60, 60), ("l", 20, 5, 20, 35)],
     "key": [("c", 13, 20, 7), ("l", 20, 20, 36, 20, 36, 26), ("l", 30, 20, 30, 25)],
     "shield": [("l", 20, 4, 34, 9, 34, 20, 20, 36, 6, 20, 6, 9, 20, 4), ("l", 14, 20, 19, 25, 27, 15)],
@@ -747,3 +748,34 @@ class Slider(tk.Canvas):
         x = r + (w - 2 * r) * self.value
         round_rect(self, r - th / 2, r - th / 2, max(x, r + th / 2), r + th / 2, th / 2, fill=p["acc"], outline="")
         self.create_oval(x - r + 6, 6, x + r - 6, h - 6, fill="#ffffff", outline=p["acc"], width=3)
+
+
+class Spark(tk.Canvas):
+    """Sparkline of the last N values (0..1), filled under the line."""
+
+    def __init__(self, master, pal, n=30, height=46, bg=None, color=None):
+        super().__init__(master, height=height, highlightthickness=0, bd=0, bg=bg or pal["tile"])
+        self.pal, self.n, self.vals, self.color = pal, n, [], color or pal["acc"]
+        self.bind("<Configure>", lambda e: self.redraw())
+
+    def push(self, v, color=None):
+        self.vals.append(max(0.0, min(1.0, v)))
+        del self.vals[:-self.n]
+        if color:
+            self.color = color
+        self.redraw()
+
+    def redraw(self):
+        if not self.winfo_exists():
+            return
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        if len(self.vals) < 2:
+            return
+        step = w / (self.n - 1)
+        x0 = 0  # fills from the left like a recorder; scrolls once n samples are in
+        pts = []
+        for i, v in enumerate(self.vals):
+            pts += [x0 + i * step, h - 2 - v * (h - 4)]
+        self.create_polygon(x0, h, *pts, pts[-2], h, fill=anim.mix(self["bg"], self.color, 0.28), outline="")
+        self.create_line(*pts, fill=self.color, width=2, smooth=True)

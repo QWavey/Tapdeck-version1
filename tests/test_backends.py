@@ -153,3 +153,26 @@ class UpdaterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MonitorTests(unittest.TestCase):
+    def test_human(self):
+        from tapdeck import monitor
+        self.assertEqual(monitor.human_bytes(512), "512 B")
+        self.assertEqual(monitor.human_bytes(3 * 1024 ** 3), "3.0 GB")
+        self.assertEqual(monitor.human_duration(90061), "1 d 1 h 1 min")
+
+    def test_cpu_rate(self):
+        from tapdeck import monitor
+        stats = iter(["cpu  100 0 100 800 0 0 0 0\ncpu0 100 0 100 800 0 0 0 0\n",
+                      "cpu  150 0 150 900 0 0 0 0\ncpu0 150 0 150 900 0 0 0 0\n"])
+
+        def fake_read(path):
+            if path == "/proc/stat":
+                return next(stats)
+            return ""
+        with mock.patch.object(monitor, "_read", fake_read):
+            s = monitor.Sampler()
+            r = s.sample()
+        self.assertAlmostEqual(r["cpu"], 50.0)  # 100 busy of 200 total ticks
+        self.assertEqual(len(r["cores"]), 1)

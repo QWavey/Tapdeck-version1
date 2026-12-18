@@ -5,6 +5,7 @@ import tkinter as tk
 
 from . import anim, catalog, setupwrap, terminal
 from .pages_conn import BluetoothPage, UpdatePage, WifiPage
+from .pages_extra import MonitorPage
 from .settings import ACCENTS, THEMES
 from .ui import Button, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
 
@@ -74,7 +75,8 @@ class MainPages:
         tiles = [("az", "All A–Z", self._n(len(self.apps)), lambda: self.go("all")),
                  ("wifi", "Wi-Fi", ssid or "status & networks", lambda: self.go("wifi")),
                  ("bt", "Bluetooth", "power & devices", lambda: self.go("bluetooth")),
-                 ("update", "Update", upd, lambda: self.go("update"))]
+                 ("update", "Update", upd, lambda: self.go("update")),
+                 ("chart", "Monitor", "CPU, heat, memory", lambda: self.go("monitor"))]
         for c in self.cats:
             tiles.append((c.icon, c.label, self._n(len(c.apps)), lambda c=c: self.go("category", key=c.key)))
         tiles.append(("sys", "System", "look, setup, power", lambda: self.go("system")))
@@ -199,6 +201,9 @@ class MainPages:
     def page_bluetooth(self):
         self.current_page = BluetoothPage(self)
 
+    def page_monitor(self):
+        self.current_page = MonitorPage(self)
+
     def page_update(self):
         self.current_page = UpdatePage(self)
 
@@ -213,6 +218,7 @@ class MainPages:
             ("wifi", "Wi-Fi", "status, networks, monitor mode", lambda: self.go("wifi")),
             ("bt", "Bluetooth", "power and devices", lambda: self.go("bluetooth")),
             ("update", "Update system", "apt update, full-upgrade, autoremove, clean", lambda: self.go("update")),
+            ("chart", "System monitor", "CPU, temperature, memory, storage, processes", lambda: self.go("monitor")),
             ("term", "Terminal", "which terminal, what happens when an app ends", lambda: self.go("sys_term")),
             ("setup", "PocketTerm35 setup", "display overlay, KDE, network, touch", lambda: self.go("setup")),
             ("refresh", "Reload app list", f"{len(self.apps)} apps from the desktop menu", self._reload),

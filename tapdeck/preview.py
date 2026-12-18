@@ -239,3 +239,48 @@ class PreviewScreen:
     def set_level(self, mode, value):
         PreviewScreen.value = value
         return True, "", None
+
+
+class PreviewMonitor:
+    """Sample readings that wander a little each second."""
+
+    def __init__(self):
+        import random
+        self.r = random.Random(7)
+        self.cpu, self.temp, self.mem = 18.0, 51.0, 0.42
+        self.procs = [{"pid": 812, "user": "kali", "cpu": 6.0, "mem": 4.1, "name": "plasmashell"},
+                      {"pid": 1204, "user": "kali", "cpu": 3.5, "mem": 2.2, "name": "python3"},
+                      {"pid": 655, "user": "root", "cpu": 1.2, "mem": 1.5, "name": "Xorg"},
+                      {"pid": 1490, "user": "kali", "cpu": 0.8, "mem": 6.3, "name": "firefox-esr"},
+                      {"pid": 402, "user": "root", "cpu": 0.3, "mem": 0.4, "name": "NetworkManager"}]
+
+    class Sampler:
+        def __init__(self, outer):
+            self.o = outer
+
+        def sample(self):
+            o, r = self.o, self.o.r
+            o.cpu = max(2, min(97, o.cpu + r.uniform(-9, 9)))
+            o.temp = max(42, min(78, o.temp + (o.cpu - 30) * 0.03 + r.uniform(-0.6, 0.6)))
+            o.mem = max(0.2, min(0.9, o.mem + r.uniform(-0.01, 0.01)))
+            gb = 1024 ** 3
+            return {"cpu": o.cpu, "cores": [max(0, min(100, o.cpu + r.uniform(-15, 15))) for _ in range(4)],
+                    "temp": o.temp, "mem": {"total": 4 * gb, "used": o.mem * 4 * gb, "swap_total": gb, "swap_used": 0},
+                    "disk": {"total": 58 * gb, "used": 21.4 * gb}, "uptime": 3 * 3600 + 1260, "freq": 1500 + r.choice([0, 300, 900]),
+                    "rx": r.uniform(2e3, 9e4), "tx": r.uniform(1e3, 2e4), "load": (0.42, 0.38, 0.31)}
+
+    def sampler(self):
+        return PreviewMonitor.Sampler(self)
+
+    def throttled(self):
+        return []
+
+    def top_processes(self, n=6):
+        return self.procs[:n]
+
+    def end_process(self, pid):
+        p = next((x for x in self.procs if x["pid"] == pid), None)
+        if p and p["user"] == "root":
+            return False, "belongs to another user", True
+        self.procs = [x for x in self.procs if x["pid"] != pid]
+        return True, "", False
