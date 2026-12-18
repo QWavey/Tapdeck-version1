@@ -49,6 +49,42 @@ echo '@@DONE'
 UPGRADABLE_RE = re.compile(r"^(\S+?)/\S+\s+(\S+)\s+\S+(?:\s+\[upgradable from: ([^\]]+)\])?")
 
 
+# (patterns, kind, plain-language explanation) for apt/dpkg failures, most specific first
+APT_PROBLEMS = [
+    (("temporary failure resolving", "could not resolve"), "offline",
+     "No internet connection: the package servers could not be found. Connect to Wi-Fi and try again."),
+    (("connection timed out", "connection failed", "unable to connect"), "offline",
+     "The package servers did not answer. The connection is slow or blocked; try again or use another network."),
+    (("could not get lock", "unable to acquire the dpkg frontend lock", "is another process using it"), "lock",
+     "Another installer is running (maybe automatic updates). Wait a few minutes, then try again."),
+    (("dpkg was interrupted", "you must manually run 'sudo dpkg --configure -a'"), "repair",
+     "An earlier install was interrupted. Use Advanced → Repair interrupted installs, then update again."),
+    (("unmet dependencies", "held broken packages", "you might want to run 'apt --fix-broken install'"), "repair",
+     "Some packages don't fit together right now. Use Advanced → Repair, or wait a day for the mirror to catch up."),
+    (("no space left on device",), "disk",
+     "The storage is full. Free some space (Advanced → clean, or delete files), then try again."),
+    (("is not valid yet",), "clock",
+     "The clock is wrong, so the package lists look like they come from the future. Connect to the internet so "
+     "the time syncs, then try again."),
+    (("expkeysig", "no_pubkey", "signatures were invalid", "is not signed"), "key",
+     "The repository's signing key is expired or missing. Install the current key (kali-archive-keyring) and "
+     "try again."),
+    (("hash sum mismatch", "file has unexpected size", "mirror sync in progress"), "mirror",
+     "The download mirror is being updated right now. Try again in a few minutes."),
+    (("404  not found", "404 not found", "failed to fetch"), "mirror",
+     "Some files were missing on the mirror (lists out of date). Try again: the lists are refreshed first."),
+]
+
+
+def explain(log):
+    """(kind, text) for a failed apt run, or (None, None) when no known problem is found."""
+    text = "\n".join(log).lower()
+    for pats, kind, msg in APT_PROBLEMS:
+        if any(p in text for p in pats):
+            return kind, msg
+    return None, None
+
+
 def parse_upgradable(lines):
     """[(package, new_version, old_version)] from `apt list --upgradable` lines."""
     res = []
@@ -71,6 +107,8 @@ class UpdateJob:
 
     def __init__(self):
         self.state = "running"      # running | done | failed
+        self.raw_detail = ""
+        self.problem = None         # failed: "offline", "lock", "repair", "disk", "clock", "key", "mirror"
         self.step = 0
         self.total = len(STEPS)
         self.step_pct = 0.0
@@ -141,7 +179,10 @@ class UpdateJob:
         self.finished = time.time()
         if rc != 0:
             errs = [l for l in self.log if l.startswith(("E:", "W:", "dpkg:")) or "error" in l.lower()]
-            self.detail = (errs[-1] if errs else (self.log[-1] if self.log else f"exit code {rc}"))[:160]
+            raw = (errs[-1] if errs else (self.log[-1] if self.log else f"exit code {rc}"))[:160]
+            self.problem, nice = explain(self.log)
+            self.raw_detail = raw
+            self.detail = nice or raw
         self._notify()
 
     def summary(self):

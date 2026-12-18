@@ -814,12 +814,22 @@ class UpdatePage:
             else:
                 ok = job.state == "done"
                 took = int((job.finished or time.time()) - job.started)
-                _card(app, self.box, "shield" if ok else "x", job.summary(),
+                problem = getattr(job, "problem", None)
+                _card(app, self.box, "shield" if ok else ("wifi_off" if problem == "offline" else "x"), job.summary(),
                       [f"Finished in {took // 60} min {took % 60} s" if ok else job.detail],
                       "#2fbf71" if ok else "#f0524f")
+                fix = None if ok else {"offline": ("Open Wi-Fi", "wifi", lambda: app.go("wifi")),
+                                       "repair": ("Repair interrupted installs", "refresh",
+                                                  lambda: self.start("repair")),
+                                       "key": ("Install the current signing key", "shield", self._fix_key)}.get(problem)
+                if fix:
+                    Button(self.box, p, fix[0], icon=fix[1], kind="primary", font=app.f_bold, height=60, width=400,
+                           command=fix[2]).pack(fill="x", pady=(8, 0))
                 if ok and job.kind == "check" and job.upgradable:
                     self._upgradable_list(job.upgradable)
-            Button(self.box, p, "Update now", icon="update", kind="normal" if self.online is False else "primary",
+            fix_shown = job is not None and job.state == "failed" and getattr(job, "problem", None) in ("offline", "repair", "key")
+            Button(self.box, p, "Update now", icon="update",
+                   kind="normal" if (self.online is False or fix_shown) else "primary",
                    font=app.f_key, height=72, width=400,
                    command=lambda: self.start("update")).pack(fill="x", pady=(8, 0))
             row = tk.Frame(self.box, bg=p["bg"])
@@ -902,6 +912,16 @@ class UpdatePage:
                      secret=True, ok_label="Save",
                      on_submit=lambda t, d: (d.close(), app.s.set("github_token", t.strip()),
                                              app.toast("Token saved" if t.strip() else "Token removed")))
+
+    def _fix_key(self):
+        """Expired Kali signing key: fetch the current keyring package straight from the archive."""
+        app = self.app
+        script = ("set -e; cd /tmp; url=$(wget -qO- https://http.kali.org/kali/pool/main/k/kali-archive-keyring/ "
+                  "| grep -o 'kali-archive-keyring_[^\"]*_all.deb' | sort -V | tail -1); "
+                  "wget -q \"https://http.kali.org/kali/pool/main/k/kali-archive-keyring/$url\" -O kak.deb; "
+                  "dpkg -i kak.deb; rm -f kak.deb")
+        app.as_root("install the current Kali signing key", script,
+                    lambda rc, out: app.toast("Key installed: update again" if rc == 0 else out.strip()[-100:]))
 
     def _tapdeck_check(self):
         app = self.app

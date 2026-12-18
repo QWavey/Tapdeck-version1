@@ -143,7 +143,8 @@ class UpdaterTests(unittest.TestCase):
         j.feed("E: Could not get lock /var/lib/dpkg/lock-frontend")
         j.finish(100)
         self.assertEqual(j.state, "failed")
-        self.assertIn("Could not get lock", j.detail)
+        self.assertIn("Another installer is running", j.detail)       # plain language ...
+        self.assertIn("Could not get lock", j.raw_detail)              # ... the apt line is kept too
 
     def test_script_is_the_requested_sequence(self):
         s = updater.SCRIPT
@@ -513,6 +514,22 @@ class NetworkErrorTextTests(unittest.TestCase):
         self.assertEqual(su.explain_network_error("error connecting to api.github.com\ncheck your internet connection")[0], "offline")
         self.assertEqual(su.explain_network_error(U("certificate has expired"))[0], "ssl")
         self.assertIn("clock", su.explain_network_error(U("certificate has expired"))[1])
+
+
+class AptProblemTests(unittest.TestCase):
+    def test_explain(self):
+        from tapdeck import updater
+        cases = {
+            "Err:1 http://http.kali.org/kali kali-rolling InRelease\n  Temporary failure resolving 'http.kali.org'": "offline",
+            "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1234": "lock",
+            "E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem.": "repair",
+            "W: GPG error: http://http.kali.org/kali kali-rolling InRelease: EXPKEYSIG ED444FF07D8D0BF6": "key",
+            "E: Release file for http://http.kali.org/kali/dists/kali-rolling/InRelease is not valid yet": "clock",
+            "dpkg: error processing archive: No space left on device": "disk",
+        }
+        for log, kind in cases.items():
+            self.assertEqual(updater.explain(log.splitlines())[0], kind, log)
+        self.assertEqual(updater.explain(["E: something new"]), (None, None))
 
 
 if __name__ == "__main__":
