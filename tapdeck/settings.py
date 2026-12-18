@@ -28,6 +28,7 @@ DEFAULTS = {
     "files_hidden": False,
     "files_sort": "name",     # name | date | size
     "welcomed": False,
+    "tile_order": [],          # home tile labels in the user's order (others follow in default order)
     "app_opts": {},            # app id -> {"root": bool, "hold": "auto"|"wait", "args": str}
 }
 

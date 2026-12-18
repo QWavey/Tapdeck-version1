@@ -52,7 +52,7 @@ Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **
 **Open** runs the menu entry in a terminal. **Advanced** on the app page: **Open with arguments…** (runs the tool's own program with what you type and remembers it, e.g. a menu entry `sh -c "nmap;$SHELL"` becomes `nmap <your arguments>`), **Run as root (sudo)**, and **Keep terminal open** for that app.
 
 ### Favourites
-**Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use.
+**Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use. **Hold a home tile** to move it (to the front, left, right) or hide it.
 
 ### Files tile
 Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures and USB drives. Tap a file: **Open** (default app), **Edit in terminal** (nano, for text files), **Rename**, **Details**, **Move to trash** (the desktop's Trash, so you can restore it). **Advanced**: hidden files, sort by name / newest / largest, new folder, terminal here. On a USB drive an **Eject** button unmounts it and powers it down so it can be pulled safely.

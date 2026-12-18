@@ -155,10 +155,12 @@ class MainPages:
         tiles.append(("sys", "System", "look, setup, power", lambda: self.go("system")))
         hidden = set(self.s["hidden_tiles"])
         tiles = [t for t in tiles if t[1] not in hidden or t[1] in ("All A–Z", "System")]
+        tiles = self._ordered(tiles)
+        self._home_labels = [t[1] for t in tiles]
         tile_h = 170 if cols <= 3 else 140
         for i, (icon, label, sub, cmd) in enumerate(tiles):
             t = Tile(grid, p, icon, label, sub, command=cmd, hot=(i == 0), font=self.f_tile, small=self.f_small,
-                     width=180, height=tile_h)
+                     width=180, height=tile_h, on_long=lambda l=label: self._tile_menu(l))
             t.grid(row=i // cols, column=i % cols, sticky="nsew", padx=4, pady=4)
         for c in range(cols):
             grid.columnconfigure(c, weight=1, uniform="tile")
@@ -167,6 +169,35 @@ class MainPages:
                      font=self.f_body).grid(row=99, column=0, columnspan=cols, pady=8)
 
     # ------------------------------------------------------------ lists
+    def _ordered(self, tiles):
+        order = {label: i for i, label in enumerate(self.s["tile_order"])}
+        default = {t[1]: i for i, t in enumerate(tiles)}
+        # tiles the user placed come in their order; the rest keep their default spot
+        return sorted(tiles, key=lambda t: (order.get(t[1], len(order) + default[t[1]]),))
+
+    def _tile_menu(self, label):
+        labels = list(self._home_labels)
+        i = labels.index(label)
+
+        def move(new_i):
+            labels.insert(max(0, min(len(labels) - 1, new_i)), labels.pop(i))
+            self.s.set("tile_order", labels)
+            self.refresh()
+
+        acts = []
+        if i > 0:
+            acts.append(("Move to front", "normal", lambda: move(0)))
+            acts.append(("Move left", "normal", lambda: move(i - 1)))
+        if i < len(labels) - 1:
+            acts.append(("Move right", "normal", lambda: move(i + 1)))
+        if label not in ("All A–Z", "System"):
+            acts.append(("Hide this tile", "danger", lambda: (
+                self.s.set("hidden_tiles", list(self.s["hidden_tiles"]) + [label]), self.refresh(),
+                self.toast(f"{label} hidden · Look & feel → Home screen tiles brings it back"))))
+        if self.s["tile_order"]:
+            acts.append(("Reset tile order", "normal", lambda: (self.s.set("tile_order", []), self.refresh())))
+        self.sheet(label, "Arrange the home screen", acts)
+
     def home_tile_names(self):
         return (["Favourites", "Wi-Fi", "Bluetooth", "Update", "Monitor", "Files"] + [c.label for c in self.cats])
 
