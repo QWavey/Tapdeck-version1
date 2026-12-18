@@ -138,11 +138,14 @@ class Tapdeck(MainPages):
 
     # ------------------------------------------------------------ status bar
     def _tick_status(self):
+        if getattr(self, "_closing", False):
+            return
+
         def work():
             snap = self.snapshot()
             self.call_soon(self._set_status, snap)
         threading.Thread(target=work, daemon=True).start()
-        self.root.after(10000, self._tick_status)
+        self._tick_job = self.root.after(10000, self._tick_status)
 
     def _set_status(self, snap):
         self.status = snap
@@ -179,6 +182,22 @@ class Tapdeck(MainPages):
         c.create_line(w - 20, 13, w - 15, 18, w - 10, 13, fill=p["acc"], width=2, capstyle="round", joinstyle="round")
         if self.s["show_clock"] and not getattr(self, "_clock_job", None):
             self._clock_job = self.root.after(15000, self._clock)
+
+    def shutdown(self):
+        """Stop the repeating timers and close the window (Quit, tests)."""
+        for name in ("_tick_job", "_clock_job"):
+            job = getattr(self, name, None)
+            if job:
+                try:
+                    self.root.after_cancel(job)
+                except tk.TclError:
+                    pass
+                setattr(self, name, None)
+        self._closing = True
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
 
     def _clock(self):
         self._clock_job = None

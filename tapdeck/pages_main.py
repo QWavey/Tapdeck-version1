@@ -608,7 +608,7 @@ class MainPages:
                 "Log out?", "All apps in this session close.", "Log out", self._logout, danger=True)),
             ("key", "Forget sudo password", "Tapdeck keeps it in memory until you quit", self._forget_pw),
             ("refresh", "Restart Tapdeck", "reload the launcher", self._restart),
-            ("x", "Quit Tapdeck", "close the launcher", self.root.destroy),
+            ("x", "Quit Tapdeck", "close the launcher", self.shutdown),
         ]
         for icon, title, sub, cmd in rows:
             Row(f, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,
@@ -639,7 +639,7 @@ class MainPages:
             self.as_root(what, f"systemctl {what}", lambda rc, out: None)
 
     def _restart(self):
-        self.root.destroy()
+        self.shutdown()
         args = [a for a in sys.argv[1:]]
         os.execv(sys.executable, [sys.executable, "-m", "tapdeck"] + args)
 

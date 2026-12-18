@@ -35,7 +35,7 @@ class TapTests(unittest.TestCase):
         self.app.close_overlay()
 
     def tearDown(self):
-        self.root.destroy()
+        self.app.shutdown()
         self.cfg.cleanup()
 
     def pump(self, seconds):

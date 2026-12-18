@@ -278,7 +278,8 @@ class FilesTests(unittest.TestCase):
         trash = os.path.join(self.d, "share", "Trash")
         self.assertTrue(ok and ok2)
         self.assertTrue(os.path.exists(os.path.join(trash, "files", "a.log")))
-        info = open(os.path.join(trash, "info", "a.log.trashinfo"), encoding="utf-8").read()
+        with open(os.path.join(trash, "info", "a.log.trashinfo"), encoding="utf-8") as fh:
+            info = fh.read()
         self.assertIn("[Trash Info]", info)
         self.assertIn("DeletionDate=", info)
         self.assertFalse(os.path.exists(os.path.join(self.d, "a.log")))
@@ -294,7 +295,8 @@ class AutostartTests(unittest.TestCase):
                 self.assertFalse(autostart.enabled())
                 self.assertTrue(autostart.set_enabled(True)[0])
                 self.assertTrue(autostart.enabled())
-                txt = open(f, encoding="utf-8").read()
+                with open(f, encoding="utf-8") as fh:
+                    txt = fh.read()
                 self.assertIn("Exec=", txt)
                 self.assertIn("Type=Application", txt)
                 self.assertTrue(autostart.set_enabled(False)[0])

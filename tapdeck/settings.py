@@ -2,8 +2,10 @@
 import json
 import os
 
-CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "tapdeck")
-CONFIG_FILE = os.path.join(CONFIG_DIR, "settings.json")
+def config_file():
+    """Resolved when settings are loaded (not at import), so XDG_CONFIG_HOME set later counts."""
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "tapdeck", "settings.json")
 
 DEFAULTS = {
     "theme": "dark",          # dark | graphite | light | contrast
@@ -69,11 +71,11 @@ def shade(color, factor):
 
 
 class Settings:
-    def __init__(self, path=CONFIG_FILE):
-        self.path = path
+    def __init__(self, path=None):
+        self.path = path or config_file()
         self.data = dict(DEFAULTS)
         try:
-            with open(path, encoding="utf-8") as fh:
+            with open(self.path, encoding="utf-8") as fh:
                 loaded = json.load(fh)
             if isinstance(loaded, dict):
                 for k, v in loaded.items():
