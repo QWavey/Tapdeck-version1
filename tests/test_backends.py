@@ -435,3 +435,44 @@ class ReviewFixTests(unittest.TestCase):
         from tapdeck import autostart
         self.assertEqual(autostart._quote("/usr/bin/python3"), "/usr/bin/python3")
         self.assertEqual(autostart._quote('a b"c'), '"a b\\"c"')
+
+
+class SelfUpdateTests(unittest.TestCase):
+    def test_versions(self):
+        from tapdeck import selfupdate as su
+        self.assertTrue(su.is_newer("v1.10.0", "1.9.9"))
+        self.assertFalse(su.is_newer("v1.3.0", "1.3.0"))
+        self.assertEqual(su.parse_version("v2"), (2, 0, 0))
+
+    def _tar(self, d, members):
+        import io
+        import tarfile
+        path = os.path.join(d, "r.tar.gz")
+        with tarfile.open(path, "w:gz") as tf:
+            for name, data in members:
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+        return path
+
+    def test_safe_extract_accepts_release_layout(self):
+        import tempfile
+        from tapdeck import selfupdate as su
+        with tempfile.TemporaryDirectory() as d:
+            t = self._tar(d, [("QWavey-Tapdeck-abc/install.sh", b"#!/bin/sh\n"),
+                              ("QWavey-Tapdeck-abc/tapdeck/__init__.py", b"")])
+            out = os.path.join(d, "out")
+            os.makedirs(out)
+            su._safe_extract(t, out)
+            self.assertTrue(os.path.exists(os.path.join(out, "QWavey-Tapdeck-abc", "install.sh")))
+
+    def test_safe_extract_rejects_escape(self):
+        import tempfile
+        from tapdeck import selfupdate as su
+        with tempfile.TemporaryDirectory() as d:
+            t = self._tar(d, [("../evil.sh", b"x")])
+            out = os.path.join(d, "out")
+            os.makedirs(out)
+            with self.assertRaises(su.UpdateError):
+                su._safe_extract(t, out)
+            self.assertFalse(os.path.exists(os.path.join(d, "evil.sh")))

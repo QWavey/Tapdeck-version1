@@ -1,8 +1,11 @@
 """Wi-Fi, Bluetooth and Update pages. Slow calls run in worker threads (app.bg); the
 page re-renders when they finish, as long as it is still the page on screen."""
+import os
 import re
 import secrets
 import shlex
+import shutil
+import sys
 import string
 import time
 import tkinter as tk
@@ -833,9 +836,13 @@ class UpdatePage:
             self.log.see("end")
             self.log.configure(state="disabled")
         if job is None or job.state != "running":
+            from . import __version__
+            app._section(self.box, f"Tapdeck app · version {__version__}")
+            Button(self.box, p, "Check for new Tapdeck updates", icon="refresh", font=app.f_bold, height=56,
+                   width=400, command=self._tapdeck_check).pack(fill="x")
             tk.Frame(self.box, bg=p["bg"], height=6).pack()
             Expander(self.box, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
-                     sub="upgrade mode, cleanup, repair").pack(fill="x", pady=(4, 10))
+                     sub="upgrade mode, cleanup, repair, GitHub").pack(fill="x", pady=(4, 10))
         self.update_view()
         if job is not None and self._on_change not in job.listeners:
             job.listeners.append(self._on_change)
@@ -865,6 +872,68 @@ class UpdatePage:
         Row(body, p, "Repair interrupted installs", "dpkg --configure -a, then fix broken dependencies",
             icon="tool", font=app.f_bold, small=app.f_small, command=lambda: self.start("repair"),
             height=62, width=500).pack(fill="x", pady=(4, 0))
+        has = bool(app.s["github_token"])
+        Row(body, p, "GitHub token for Tapdeck updates", ("token saved · tap to change or remove" if has else
+            "only needed while the repository is private and gh isn't logged in"), icon="key",
+            font=app.f_bold, small=app.f_small, command=self._token, height=62, width=500).pack(fill="x", pady=(4, 0))
+
+    # ---------------- Tapdeck's own updates (GitHub Releases)
+    def _token(self):
+        app = self.app
+        app.ask_text("GitHub token", "A fine-grained token with read access to Tapdeck-version1 (empty = remove)",
+                     secret=True, ok_label="Save",
+                     on_submit=lambda t, d: (d.close(), app.s.set("github_token", t.strip()),
+                                             app.toast("Token saved" if t.strip() else "Token removed")))
+
+    def _tapdeck_check(self):
+        app = self.app
+        su = app.selfupdate
+        from . import __version__
+        app.toast("Checking GitHub for Tapdeck updates…")
+
+        def done(res):
+            if isinstance(res, dict):
+                if su.is_newer(res["tag"], __version__):
+                    notes = "\n".join(l for l in res["notes"].splitlines() if l.strip())[:420]
+                    app.sheet(f"{res['name']} is available", f"You have {__version__}. Released {res['published']}.\n{notes}",
+                              [("Install update", "primary", lambda: self._tapdeck_install(res["tag"]))],
+                              close_label="Later")
+                else:
+                    app.toast(f"Tapdeck {__version__} is the newest version")
+                return
+            msg = res[1] if isinstance(res, tuple) and len(res) > 1 else str(res)
+            acts = [("Add GitHub token…", "normal", self._token)]
+            if shutil.which("gh") and not app.preview:
+                from . import terminal
+                acts.insert(0, ("Log in with gh (terminal)", "primary",
+                                lambda: terminal.open_in_terminal("GitHub login", "gh auth login", app.s["terminal"], "wait")))
+            app.sheet("Can't check for Tapdeck updates", msg, acts, close_label="Close")
+        app.bg(lambda: su.latest_release(app.s["github_token"] or os.environ.get("GITHUB_TOKEN")), done)
+
+    def _tapdeck_install(self, tag):
+        app = self.app
+        su = app.selfupdate
+        log = lambda text: app.call_soon(app.toast, text)
+
+        def done(res):
+            if isinstance(res, str):
+                app.confirm("Tapdeck updated", f"{tag} is installed. Restart Tapdeck to use it?", "Restart",
+                            lambda: self._restart_new(su))
+            else:
+                msg = res[1] if isinstance(res, tuple) and len(res) > 1 else str(res)
+                app.sheet("Tapdeck update failed", msg, [], close_label="Close")
+        app.bg(lambda: su.install_release(tag, app.s["github_token"] or os.environ.get("GITHUB_TOKEN"), log), done)
+
+    def _restart_new(self, su):
+        app = self.app
+        if app.preview:
+            app.toast("Preview: Tapdeck would restart now")
+            return
+        cmd = su.restart_command()
+        if cmd:
+            app.shutdown()
+            os.execv(cmd[0], cmd + [a for a in sys.argv[1:] if a.startswith("--")])
+        app._restart()
 
     def _on_change(self):
         if not self.box.winfo_exists():

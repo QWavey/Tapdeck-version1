@@ -14,7 +14,7 @@ from .settings import TEXT_SCALE, Settings
 from .ui import Button, Gestures, Keyboard, NavButton, Pressable, draw_icon, round_rect
 
 APP_NAME = "Tapdeck"
-VERSION = "1.3.0"
+from . import __version__ as VERSION  # noqa: E402  (single source of the version)
 SLIDE_MS = 230
 
 
@@ -56,6 +56,7 @@ class Tapdeck(MainPages):
             self.session = preview.PreviewSession()
             self.files_backend = preview.PreviewFiles()
             self.audio = preview.PreviewAudio()
+            self.selfupdate = preview.PreviewSelfUpdate()
             self.net = preview.PreviewNet()
             self.bt = preview.PreviewBt()
             self.root_runner = preview.PreviewRoot(self.root, self.net)
@@ -68,6 +69,8 @@ class Tapdeck(MainPages):
             from . import audio, files
             self.files_backend = files
             self.audio = audio
+            from . import selfupdate
+            self.selfupdate = selfupdate
             self.root_runner = privileged.Root(self.root)
             self.snapshot = sysinfo.snapshot
             self.app_dirs = None

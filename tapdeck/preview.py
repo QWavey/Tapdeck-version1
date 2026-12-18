@@ -439,3 +439,25 @@ class PreviewAudio:
     def set_muted(self, tool, m):
         PreviewAudio.muted = m
         return True, ""
+
+
+class PreviewSelfUpdate:
+    """Pretends a newer release exists; installing only waits."""
+    UpdateError = Exception
+
+    def latest_release(self, token=None):
+        time.sleep(1.0)
+        return {"tag": "v9.9.0", "name": "Tapdeck 9.9.0 (sample)", "published": "2026-12-24", "via": "preview",
+                "notes": "New\n- Sample release shown in preview mode\n- Nothing is downloaded or installed"}
+
+    def is_newer(self, tag, current=None):
+        return True
+
+    def install_release(self, tag, token=None, log=print):
+        for step in ("Downloading…", "Unpacking…", "Installing…"):
+            log(step)
+            time.sleep(0.6)
+        return "~/.local/share/tapdeck"
+
+    def restart_command(self):
+        return None
