@@ -345,7 +345,7 @@ class Tapdeck(MainPages):
         box = tk.Frame(ov, bg=p["tile"], padx=16, pady=14)
         tk.Label(box, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(fill="x")
         if sub:
-            tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small if actions else self.f_body, anchor="w",
+            tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small if (actions and "\n" not in sub) else self.f_body, anchor="w",
                      justify="left", wraplength=600).pack(fill="x", pady=(0, 8))
         for label, kind, fn in actions:
             Button(box, p, label, command=lambda fn=fn: (self.close_overlay(), fn()), kind=kind, font=self.f_bold,

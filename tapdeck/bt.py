@@ -113,3 +113,49 @@ def disconnect(mac):
 def remove(mac):
     _check(mac)
     return _act(["bluetoothctl", "remove", mac])
+
+
+# ------------------------------------------------------------ advanced
+ALIAS_RE = re.compile(r"^[\w .\-]{1,40}$")
+
+
+def adapter_info():
+    rc, out = _ctl("show", timeout=8)
+    if rc != 0:
+        return None
+    flag = lambda k: bool(re.search(rf"{k}:\s*yes", out))
+    m = re.search(r"Controller ([0-9A-F:]{17})", out, re.I)
+    alias = re.search(r"Alias:\s*(.+)", out)
+    return {"address": m.group(1) if m else None, "alias": alias.group(1).strip() if alias else None,
+            "discoverable": flag("Discoverable"), "pairable": flag("Pairable")}
+
+
+def set_discoverable(on):
+    return _act(["bluetoothctl", "discoverable", "on" if on else "off"])
+
+
+def set_pairable(on):
+    return _act(["bluetoothctl", "pairable", "on" if on else "off"])
+
+
+def set_alias(name):
+    if not ALIAS_RE.match(name):
+        return False, "Use letters, digits, spaces, . _ - (max 40)", False
+    return _act(["bluetoothctl", "system-alias", name])
+
+
+def device_info(mac):
+    _check(mac)
+    rc, out = _ctl("info", mac)
+    if rc != 0:
+        return None
+    get = lambda k: (re.search(rf"{k}:\s*(.+)", out) or [None, None])[1]
+    bat = re.search(r"Battery Percentage:\s*\S+\s*\((\d+)\)", out)
+    return {"name": (get("Name") or mac).strip(), "type": (get("Icon") or "").strip(),
+            "trusted": (get("Trusted") or "").strip() == "yes", "paired": (get("Paired") or "").strip() == "yes",
+            "connected": (get("Connected") or "").strip() == "yes", "battery": int(bat.group(1)) if bat else None}
+
+
+def set_trusted(mac, on):
+    _check(mac)
+    return _act(["bluetoothctl", "trust" if on else "untrust", mac])

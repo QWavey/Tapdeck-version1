@@ -226,3 +226,15 @@ class ScreenTests(unittest.TestCase):
                 mock.patch.object(screen, "run_user", lambda a, timeout=20: (0, out)), \
                 mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n):
             self.assertEqual(screen.blanking(), {"supported": True, "seconds": 600})
+
+
+class BluetoothAdvancedTests(unittest.TestCase):
+    def test_device_info(self):
+        out = ("Device AA:BB:CC:DD:EE:01 (public)\n\tName: Keyboard K380\n\tIcon: input-keyboard\n\tPaired: yes\n"
+               "\tTrusted: yes\n\tConnected: yes\n\tBattery Percentage: 0x55 (85)\n")
+        with mock.patch.object(bt, "run_user", lambda a, timeout=20: (0, out)):
+            d = bt.device_info("AA:BB:CC:DD:EE:01")
+        self.assertEqual((d["name"], d["type"], d["trusted"], d["battery"]), ("Keyboard K380", "input-keyboard", True, 85))
+
+    def test_alias_validation(self):
+        self.assertFalse(bt.set_alias("bad;name")[0])

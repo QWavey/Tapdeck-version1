@@ -1,5 +1,6 @@
 """Wi-Fi, Bluetooth and Update pages. Slow calls run in worker threads (app.bg); the
 page re-renders when they finish, as long as it is still the page on screen."""
+import re
 import secrets
 import shlex
 import string
@@ -561,6 +562,40 @@ class BluetoothPage:
             sub = "Connected" if d["connected"] else ("Paired" if d["paired"] else "Not paired")
             Row(f, p, d["name"], sub + " · " + d["mac"], icon="bt", font=app.f_bold,
                 small=app.f_small, hot=d["connected"], command=lambda d=d: self._dev_tap(d), height=62, width=500).pack(fill="x")
+        tk.Frame(f, bg=p["bg"], height=8).pack()
+        Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
+                 sub="visibility, adapter name").pack(fill="x", pady=(4, 10))
+
+    def _advanced(self, body):
+        app, p = self.app, self.app.pal
+        holder = tk.Frame(body, bg=p["bg"])
+        holder.pack(fill="x")
+        _loading(app, holder, "Reading adapter…")
+
+        def show(info):
+            if not holder.winfo_exists():
+                return
+            for w in holder.winfo_children():
+                w.destroy()
+            if not isinstance(info, dict):
+                tk.Label(holder, text="Adapter details unavailable.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=6)
+                return
+            bt = app.bt
+            SwitchRow(holder, p, "Visible to others", "discoverable: other devices can find this PocketTerm",
+                      info["discoverable"], lambda v: self._act(bt.set_discoverable, (v,), "Visible" if v else "Hidden"),
+                      font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 4))
+            SwitchRow(holder, p, "Accept pairing requests", "pairable", info["pairable"],
+                      lambda v: self._act(bt.set_pairable, (v,), "Pairing on" if v else "Pairing off"),
+                      font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 4))
+            Row(holder, p, "Adapter name", f"{info['alias'] or '?'} · {info['address'] or ''}", icon="bt",
+                font=app.f_bold, small=app.f_small, height=62, width=500,
+                command=lambda: app.ask_text("Bluetooth name", "What other devices see", initial=info["alias"] or "",
+                                             ok_label="Save",
+                                             validate=lambda n: None if re.match(r"^[\w .\-]{1,40}$", n)
+                                             else "Letters, digits, spaces, . _ - (max 40)",
+                                             on_submit=lambda n, d: (d.close(), self._act(bt.set_alias, (n.strip(),),
+                                                                                           f"Renamed to {n.strip()}")))).pack(fill="x")
+        app.bg(app.bt.adapter_info, show)
 
     def _act(self, fn, args, ok_msg, switch=None):
         app = self.app
@@ -571,7 +606,7 @@ class BluetoothPage:
             ok, out, needs_root = res
             if switch:
                 switch.set_busy(False)
-            if not ok and needs_root and fn is app.bt.set_power:
+            if not ok and needs_root and getattr(fn, "__name__", "") == "set_power":
                 on = args[0]
                 script = ("rfkill unblock bluetooth; " if on else "") + f"bluetoothctl power {'on' if on else 'off'}"
                 app.as_root("change Bluetooth power", script,
@@ -602,9 +637,26 @@ class BluetoothPage:
         else:
             acts.append(("Pair and connect", "primary", lambda: (self.app.toast(f"Pairing with {d['name']}…"),
                                                                  self._act(bt.pair, (d["mac"],), f"Paired with {d['name']}"))))
+        acts.append(("Details", "normal", lambda: self._dev_info(d)))
         if d["paired"]:
             acts.append(("Remove device", "danger", lambda: self._act(bt.remove, (d["mac"],), f"{d['name']} removed")))
         self.app.sheet(d["name"], d["mac"], acts)
+
+    def _dev_info(self, d):
+        app, bt = self.app, self.app.bt
+
+        def show(info):
+            if not isinstance(info, dict):
+                app.toast("No details available")
+                return
+            lines = [f"Address: {d['mac']}", f"Type: {info['type'] or 'unknown'}",
+                     f"Battery: {info['battery']}%" if info["battery"] is not None else "Battery: not reported",
+                     f"Trusted: {'yes (reconnects by itself)' if info['trusted'] else 'no'}"]
+            app.sheet(info["name"], "\n".join(lines), [
+                ("Untrust" if info["trusted"] else "Trust", "normal",
+                 lambda: self._act(bt.set_trusted, (d["mac"], not info["trusted"]),
+                                   "Untrusted" if info["trusted"] else "Trusted"))], close_label="Close")
+        app.bg(lambda: bt.device_info(d["mac"]), show)
 
 
 # ====================================================================== Update

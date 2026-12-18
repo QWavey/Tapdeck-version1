@@ -182,6 +182,36 @@ class PreviewBt:
         self.devs = [d for d in self.devs if d["mac"] != mac]
         return True, "", False
 
+    adapter = {"address": "B8:27:EB:00:00:00", "alias": "pocketterm", "discoverable": False, "pairable": True}
+    trusted = {"AA:BB:CC:00:00:01"}
+
+    def adapter_info(self):
+        return dict(PreviewBt.adapter)
+
+    def set_discoverable(self, on):
+        time.sleep(0.4)
+        PreviewBt.adapter["discoverable"] = on
+        return True, "", False
+
+    def set_pairable(self, on):
+        time.sleep(0.4)
+        PreviewBt.adapter["pairable"] = on
+        return True, "", False
+
+    def set_alias(self, name):
+        PreviewBt.adapter["alias"] = name
+        return True, "", False
+
+    def device_info(self, mac):
+        d = self._find(mac)
+        return {"name": d["name"], "type": "input-keyboard" if "Keyboard" in d["name"] else "audio-headset",
+                "trusted": mac in PreviewBt.trusted, "paired": d["paired"], "connected": d["connected"],
+                "battery": 85 if d["connected"] else None}
+
+    def set_trusted(self, mac, on):
+        (PreviewBt.trusted.add if on else PreviewBt.trusted.discard)(mac)
+        return True, "", False
+
 
 class PreviewRoot:
     """Stands in for privileged.Root. Any password of 4+ characters is accepted."""
