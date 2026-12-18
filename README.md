@@ -22,8 +22,14 @@ Every page shows the one or two things you usually want, as big buttons and swit
 ### Physical keyboard
 **Arrow keys** move a white highlight between tiles, rows and buttons (lists scroll along), **Tab** / **Shift+Tab** step in reading order, **Enter** or **Space** presses, **Backspace** goes back, **Esc** closes dialogs. Typing letters anywhere jumps into search.
 
+### Sound, keyboard, power
+- **Tap sounds**: a soft click on every tap (Look & feel → Tap sound: off / soft / medium / loud).
+- On first start Tapdeck asks once whether to turn off the desktop's own **on-screen keyboard** (Tapdeck has its own).
+- **Power → Advanced → Really power off (Pi 5)**: if Power off only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown.
+- The mouse pointer is hidden in full screen, and full screen comes back by itself if a swipe drops it.
+
 ### Quick settings
-**Tap the status bar** (the ▾ on the right) and a panel slides down: big **Wi-Fi** and **Bluetooth** toggles (hold one to open its full page), **brightness** and **volume** sliders (tap the speaker to mute), and shortcuts to Update, Terminal, Display and Power. Tap outside it, the grip, or Back to close it.
+**Tap the status bar** (the ▾ on the right) and a panel slides down: big **Wi-Fi** and **Bluetooth** toggles (hold one to open its full page), **brightness** and **volume** sliders (tap the speaker to mute), **Power saver / Balanced / Performance**, and shortcuts to Update, Terminal, Display and Power. Tap outside it, the grip, or Back to close it.
 
 ### Wi-Fi tile
 Status first: **connected network, mode (Normal / Monitor), signal, channel, IP**, per interface (switch between `wlan0`, `wlan1`, … when you have a USB adapter).
@@ -49,6 +55,7 @@ One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt auto
 Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **storage**, coloured green / yellow / red. Uptime and load underneath, and a warning when the Pi reports under-voltage or throttling (`vcgencmd`). **Advanced**: per-core load, network speed, and the busiest processes; tap one to end it (asks first; processes of other users need your password).
 
 ### Tapdeck terminal
+Grey background and yellow text ("Graphite Gold", picked from [the palette concepts](concepts/terminal-palettes.html)); while you type, a command the shell knows turns **blue** and an unknown one **red** (zsh syntax highlighting, installed automatically). A root session (`sudo -i`) shows `root` in green and `#` on its tab; `exit` closes the tab. ⋯ also has **Paste** and **Copy visible text**.
 Terminal apps open in Tapdeck's own terminal page (and the nav-bar **Terminal** button opens a shell there): colours, full-screen apps, tabs for several sessions, a touch key row (Esc, Tab, Ctrl, Alt, arrows), the on-screen keyboard (⌨), drag to scroll back. When a program ends: **Restart** or **Close**. ⋯ → **Open this in the desktop's terminal** for a normal one; System → Terminal → *Apps open in* switches all apps to the desktop's terminal.
 
 ### App page
