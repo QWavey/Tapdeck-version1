@@ -96,6 +96,26 @@ class Gestures:
         root.bind_all("<ButtonPress-1>", self._press, add="+")
         root.bind_all("<B1-Motion>", self._motion, add="+")
         root.bind_all("<ButtonRelease-1>", self._release, add="+")
+        # one wheel handler for the whole app: scroll whatever area is under the pointer
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            root.bind_all(seq, self._wheel, add="+")
+
+    def _wheel(self, e):
+        try:
+            w = self.root.winfo_containing(e.x_root, e.y_root)
+        except (KeyError, tk.TclError):
+            return
+        area = self._find_area(w)
+        if area is None:
+            return
+        if getattr(e, "num", None) == 4:
+            d = -60
+        elif getattr(e, "num", None) == 5:
+            d = 60
+        else:
+            d = -int(e.delta / 120 * 60) if e.delta else 0
+        area.stop_fling()
+        area.scroll_by(d)
 
     def _find_area(self, w):
         while w is not None:
@@ -389,8 +409,6 @@ class ScrollArea(tk.Frame):
         self.inner.bind("<Configure>", self._sync)
         self.canvas.bind("<Configure>", lambda e: (self.canvas.itemconfigure(self._win, width=e.width), self._sync()))
         self._fling_job = None
-        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.bind_all(seq, self._wheel, add="+")
 
     def _sync(self, e=None):
         self.canvas.configure(scrollregion=(0, 0, self.inner.winfo_reqwidth(), self.inner.winfo_reqheight()))
@@ -421,20 +439,6 @@ class ScrollArea(tk.Frame):
             self.scroll_by(v)
             self._fling_job = self.after(16, step, v * 0.92)
         step()
-
-    def _wheel(self, e):
-        w = self.winfo_containing(e.x_root, e.y_root)
-        while w is not None and w is not self:
-            w = getattr(w, "master", None)
-        if w is not self or not self.winfo_ismapped():
-            return
-        if getattr(e, "num", None) == 4:
-            d = -60
-        elif getattr(e, "num", None) == 5:
-            d = 60
-        else:
-            d = -int(e.delta / 120 * 60) if e.delta else 0
-        self.scroll_by(d)
 
 
 # ---------------------------------------------------------------- switches, spinner, progress
