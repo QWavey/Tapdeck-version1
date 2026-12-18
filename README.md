@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.9)
+# Tapdeck version 1 (1.10)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -16,15 +16,18 @@ Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
 - **Drag to scroll** with fling, and taps that don't fire while you scroll.
 - **Animations**: pages slide in and out, tiles and rows sink when pressed, switches slide, toasts rise from the bottom, sheets slide up. Turn them off in Look & feel if you want maximum speed.
 
+### First start and updates
+New users get a short **setup wizard**: look (theme, accent), tap sounds, the desktop's on-screen keyboard, and whether Tapdeck opens after login. Every step has **Skip wizard**. After an **update** the wizard never shows again; instead Tapdeck shows a short **What's new** list once (tap to close).
+
 ### Simple first, Advanced when you need it
 Every page shows the one or two things you usually want, as big buttons and switches. The deeper options sit in a collapsed **Advanced** drawer at the bottom of the page (tap it to slide it open). **Hold** a tile or an app for extra actions.
 
 ### Physical keyboard
-**Arrow keys** move a white highlight between tiles, rows and buttons (lists scroll along), **Tab** / **Shift+Tab** step in reading order, **Enter** or **Space** presses, **Backspace** goes back, **Esc** closes dialogs. Typing letters anywhere jumps into search.
+**Arrow keys** move a white highlight between tiles, rows and buttons (lists scroll along), **Tab** / **Shift+Tab** step in reading order, **Enter** or **Space** presses, **Backspace** goes back, **Esc** closes dialogs. Typing letters anywhere jumps into search. **↑** on the top row opens quick settings, **↓** closes them. After **Back**, the tile you came from stays marked.
 
 ### Sound, keyboard, power
-- **Tap sounds**: a soft click on every tap (Look & feel → Tap sound: off / soft / medium / loud).
-- On first start Tapdeck asks once whether to turn off the desktop's own **on-screen keyboard** (Tapdeck has its own).
+- **Sounds**: a soft click on every tap and on Enter, a lighter tick for the arrow keys, and a short chime while you move the volume slider so you hear the new level (Look & feel → Tap sound: off / soft / medium / loud).
+- The desktop's own **on-screen keyboard** can be turned off (wizard, or Look & feel) and back on.
 - **Power → Advanced → Really power off (Pi 5)**: if Power off only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown.
 - The mouse pointer is hidden in full screen, and full screen comes back by itself if a swipe drops it.
 
@@ -60,7 +63,7 @@ One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt auto
 - **Advanced**: full upgrade or safe upgrade (never removes packages), autoremove on/off, cache cleaning on/off, and **Repair interrupted installs** (`dpkg --configure -a`, then `apt -f install`).
 
 ### Monitor tile
-Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **storage**, coloured green / yellow / red. Uptime and load underneath, and a warning when the Pi reports under-voltage or throttling (`vcgencmd`). **Advanced**: per-core load, network speed, and the busiest processes; tap one to end it (asks first; processes of other users need your password).
+Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **storage**, coloured green / yellow / red. If a **fan** is found (Pi 5 fan): its speed and **Automatic / Quiet / Cool / Full speed** (written to `config.txt`, with a backup; fully active after a restart). Uptime and load underneath, and a warning when the Pi reports under-voltage or throttling (`vcgencmd`). **Advanced**: per-core load, network speed, and the busiest processes; tap one to end it (asks first; processes of other users need your password).
 
 ### Tapdeck terminal
 Grey background and yellow text ("Graphite Gold", picked from [the palette concepts](concepts/terminal-palettes.html)); while you type, a command the shell knows turns **blue** and an unknown one **red** (zsh syntax highlighting, installed automatically). A root session (`sudo -i`) shows `root` in green and `#` on its tab; `exit` closes the tab. ⋯ also has **Paste** and **Copy visible text**.
@@ -79,7 +82,7 @@ Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures 
 Quick settings has a **Screenshot** button (saved to `~/Pictures/Screenshots`). Wi-Fi → Advanced has **Test connection** (router, DNS, internet). The first start shows a short welcome tour; Look & feel → Advanced brings it back and has **Reset all settings**.
 
 ### Display (System → Display)
-**Brightness** (real backlight via `brightnessctl` or sysfs, otherwise `xrandr` software dimming) and **Keep screen on**. **Advanced**: **rotation** (normal, left, right, upside down; the touchscreen is turned with it) with a 12-second **Keep / turn back** countdown so a wrong choice fixes itself, and **turn the screen off after** 1–30 min. Rotation uses `xrandr` on X11 and `kscreen-doctor` on KDE Wayland; the screen-off timer is X11 only (`xset`).
+**Brightness**: the GNOME extension **Soft Brightness Plus** when it is enabled (Tapdeck moves its dimming), else a real backlight via `brightnessctl` or sysfs, `kscreen-doctor` on KDE Wayland, DDC/CI monitors via `ddcutil`, or `xrandr` software dimming and **Keep screen on**. **Advanced**: **rotation** (normal, left, right, upside down; the touchscreen is turned with it) with a 12-second **Keep / turn back** countdown so a wrong choice fixes itself, and **turn the screen off after** 1–30 min. Rotation uses `xrandr` on X11 and `kscreen-doctor` on KDE Wayland; the screen-off timer is X11 only (`xset`).
 
 ### The sudo password
 Anything that needs root asks for your password **inside Tapdeck** (with the on-screen keyboard). It is checked with `sudo -v`, kept **in memory only** until you quit (System → Power → Forget sudo password clears it), and passed to `sudo` on stdin. Wi-Fi changes are tried as your user first; Tapdeck only asks when NetworkManager refuses.
