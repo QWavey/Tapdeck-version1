@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0
+- **Tapdeck terminal**: a built-in terminal page (pty + pyte: colours, full-screen apps like htop/nano, scrollback by dragging). Session tabs, touch key row (Esc, Tab, Ctrl, Alt, arrows), on-screen keyboard, Restart/Close when a program ends. Terminal apps from the menu open here; graphical apps start directly. ⋯ → open the session in the desktop's normal terminal. The nav-bar Terminal button opens it.
+- **Tapdeck updates run in the Tapdeck terminal**, showing every `[ OK ]` / `[FAIL]` check; sudo can ask for the password there.
+- **Installer installs everything automatically** (only what's missing): Tk, the DejaVu font, the terminal, Wi-Fi/Bluetooth/brightness/eject/audio/power-profile helpers. Green `[ OK ]`, red `[FAIL]`, white brackets, green `[ SUCCESS ]` at the end. Puts a **Tapdeck icon on the Desktop**.
+- Update page: **Install missing Tapdeck parts** when something is missing (for installs from older versions).
+- **Mouse pointer hidden** while full screen. **Full screen comes back by itself** if a swipe or the window manager drops it. **Battery** (icon + %) in the right corner of the status bar when the system reports one.
+- Tapdeck Link (PC screen sharing) removed: a plain USB cable can't work on the PocketTerm (its USB-C port is used).
+
 ## 1.5.0
 - **Tapdeck Link**: a PC app (`TapdeckLink.bat` / `link/tapdeck_link.py`, pure Python + Tk) that finds PocketTerms on the network, shows the screen live and controls it with mouse, wheel and keyboard, with screenshots. Built-in VNC client (RFB 3.8, VNC password auth with its own DES, raw + CopyRect), tested against a fake server and the DES reference vector.
 - **Share screen** page on the PocketTerm (System → Share screen): x11vnc with a fresh password per share (0600 file, not on a command line), discovery beacon, watch-only option, one-tap x11vnc install.

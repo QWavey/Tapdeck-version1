@@ -11,7 +11,8 @@ APPS_DIR = os.path.join(HERE, "preview_apps")
 
 
 def snapshot():
-    return {"temp": 48.0 + (time.time() % 7), "battery": None, "ip": "192.168.1.42", "ssid": PreviewNet.current}
+    return {"temp": 48.0 + (time.time() % 7), "battery": 76, "charging": False, "ip": "192.168.1.42",
+            "ssid": PreviewNet.current}
 
 
 class PreviewNet:
@@ -465,6 +466,10 @@ class PreviewSelfUpdate:
     def restart_command(self):
         return None
 
+    def prepare_release(self, tag, token=None, log=print):
+        time.sleep(0.8)
+        return "/tmp/tapdeck-update-preview/src/Tapdeck"
+
 
 class PreviewStartup:
     state = {"dm": "sddm", "enabled": False, "user": "kali"}
@@ -483,23 +488,3 @@ class PreviewStartup:
         PreviewStartup.state.update(enabled=on, user=user)
         return "#preview-autologin"
 
-
-class PreviewSharer:
-    def __init__(self):
-        self.on, self.password, self.view_only = False, None, False
-
-    def running(self):
-        return self.on
-
-    def start(self, view_only=False):
-        from .share import new_password
-        time.sleep(0.6)
-        self.on, self.password, self.view_only = True, new_password(), view_only
-        return True, ""
-
-    def stop(self):
-        self.on = False
-
-
-def preview_share_support():
-    return True, ""

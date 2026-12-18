@@ -110,6 +110,24 @@ def _safe_extract(tar_path, into):
         tf.extractall(into)
 
 
+def prepare_release(tag, token=None, log=print):
+    """Download and unpack `tag`; returns the folder with install.sh (kept for the installer run)."""
+    if os.name != "posix":
+        raise UpdateError("updating works on the PocketTerm (Linux) only")
+    work = tempfile.mkdtemp(prefix="tapdeck-update-")
+    tar = os.path.join(work, "release.tar.gz")
+    log(f"Downloading {tag}…")
+    _download_tarball(tag, token, tar)
+    out = os.path.join(work, "src")
+    os.makedirs(out)
+    _safe_extract(tar, out)
+    for d in os.listdir(out):
+        t = os.path.join(out, d)
+        if os.path.isfile(os.path.join(t, "install.sh")) and os.path.isdir(os.path.join(t, "tapdeck")):
+            return t
+    raise UpdateError("the release has no install.sh / tapdeck folder")
+
+
 def install_release(tag, token=None, log=print):
     """Download `tag`, run its install.sh as the user. Returns the install folder."""
     if os.name != "posix":

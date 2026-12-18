@@ -32,6 +32,7 @@ class Tapdeck(MainPages):
         self.update_job = None
         self._page_token = None
         self.apps, self.cats = [], []
+        self.sessions, self.term_cur = [], 0      # Tapdeck terminal sessions
         self._setup_backends()
         root.title(APP_NAME + (" (preview)" if self.preview else ""))
         root.minsize(480, 360)
@@ -62,8 +63,7 @@ class Tapdeck(MainPages):
             self.audio = preview.PreviewAudio()
             self.selfupdate = preview.PreviewSelfUpdate()
             self.startup = preview.PreviewStartup()
-            self.sharer = preview.PreviewSharer()
-            self.share_support = preview.preview_share_support
+
             self.net = preview.PreviewNet()
             self.bt = preview.PreviewBt()
             self.root_runner = preview.PreviewRoot(self.root, self.net)
@@ -79,9 +79,7 @@ class Tapdeck(MainPages):
             from . import selfupdate, startup
             self.selfupdate = selfupdate
             self.startup = startup
-            from . import share
-            self.sharer = share.Sharer()
-            self.share_support = share.support
+
             self.root_runner = privileged.Root(self.root)
             self.snapshot = sysinfo.snapshot
             self.app_dirs = None
@@ -124,12 +122,65 @@ class Tapdeck(MainPages):
         elif self.args.fullscreen or self.s["on_top"]:
             fs = "on"
         full = fs == "on" or (fs == "auto" and sw <= 800 and sh <= 600)
+        self._want_full = full
         if full:
             self.root.geometry(f"{sw}x{sh}+0+0")
             self.root.attributes("-fullscreen", True)
         else:
             self.root.attributes("-fullscreen", False)
             self.root.geometry("640x480")
+        self._apply_cursor()
+        if not getattr(self, "_full_watch", False):
+            self._full_watch = True
+            self.root.bind("<Configure>", self._check_full, add="+")
+            self._full_tick()
+
+    def _check_full(self, e=None):
+        """A swipe or the window manager can drop full screen (the panel shows up). Put it back."""
+        if e is not None and e.widget is not self.root:
+            return
+        if getattr(self, "_want_full", False) and not getattr(self, "_full_job", None):
+            try:
+                if not bool(self.root.attributes("-fullscreen")):
+                    self._full_job = self.root.after(250, self._refull)
+            except tk.TclError:
+                pass
+
+    def _refull(self):
+        self._full_job = None
+        if getattr(self, "_want_full", False):
+            try:
+                self.root.attributes("-fullscreen", True)
+                if self.s["on_top"]:
+                    self.root.attributes("-topmost", True)
+            except tk.TclError:
+                pass
+
+    def _full_tick(self):
+        if getattr(self, "_closing", False):
+            return
+        self._check_full()
+        self.root.after(1500, self._full_tick)
+
+    def _apply_cursor(self):
+        """No mouse pointer on the touchscreen (full screen); normal pointer in a window."""
+        hide = self.s["hide_cursor"] and getattr(self, "_want_full", False)
+        cur = "none" if hide else ""
+        try:
+            self.root.option_add("*Cursor", cur if cur else "left_ptr")
+            self.root.configure(cursor=cur)
+            for w in self.root.winfo_children():
+                self._cursor_all(w, cur)
+        except tk.TclError:
+            pass
+
+    def _cursor_all(self, w, cur):
+        try:
+            w.configure(cursor=cur)
+        except tk.TclError:
+            pass
+        for c in w.winfo_children():
+            self._cursor_all(c, cur)
 
     def _fonts(self):
         k = TEXT_SCALE[self.s["text_size"]]
@@ -217,21 +268,33 @@ class Tapdeck(MainPages):
             parts.append(st["ip"])
         if st.get("temp") is not None:
             parts.append(f"{st['temp']:.0f}°C")
-        if st.get("battery") is not None:
-            parts.append(f"{st['battery']}%")
         if self.s["show_clock"]:
             parts.append(time.strftime("%H:%M"))
-        c.create_text(w - 30, 16, text="   ".join(parts), anchor="e", fill=p["mut"], font=self.f_status)
+        right = w - 30
+        bat = st.get("battery")
+        if bat is not None:                     # battery in the right corner: icon + percent
+            col = "#f0524f" if bat <= 15 else (p["acc"] if st.get("charging") else p["fg"])
+            tw = self.root.tk.call("font", "measure", self.f_status, f"{bat}%")
+            c.create_text(right, 16, text=f"{bat}%", anchor="e", fill=col, font=self.f_status)
+            bx = right - tw - 30
+            c.create_rectangle(bx, 9, bx + 22, 23, outline=col, width=2)
+            c.create_rectangle(bx + 22, 13, bx + 25, 19, fill=col, outline="")
+            c.create_rectangle(bx + 3, 12, bx + 3 + max(1, round(16 * bat / 100)), 20, fill=col, outline="")
+            if st.get("charging"):
+                c.create_line(bx + 13, 10, bx + 9, 16, bx + 14, 16, bx + 10, 22, fill=p["bar"], width=2)
+            right = bx - 12
+        c.create_text(right, 16, text="   ".join(parts), anchor="e", fill=p["mut"], font=self.f_status)
         c.create_line(w - 20, 13, w - 15, 18, w - 10, 13, fill=p["acc"], width=2, capstyle="round", joinstyle="round")
         if self.s["show_clock"] and not getattr(self, "_clock_job", None):
             self._clock_job = self.root.after(15000, self._clock)
 
     def shutdown(self):
         """Stop the repeating timers and close the window (Quit, tests)."""
-        try:
-            self.sharer.stop()
-        except Exception:
-            pass
+        for s in list(getattr(self, "sessions", [])):
+            try:
+                s.close()          # hang up programs running in Tapdeck terminals
+            except Exception:
+                pass
         for name in ("_tick_job", "_clock_job"):
             job = getattr(self, name, None)
             if job:

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tapdeck terminal · 10 colour concepts</title>
+<style>
+:root{--paper:#16171a;--grid:#1f2124;--ink:#e9e7e2;--muted:#9a9ea5;--card:#1c1e21;--line:#2e3135;--pick:#ff7a1a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif;
+ background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:20px 20px}
+header{max-width:1440px;margin:0 auto;padding:24px 16px 6px}
+h1{font:700 26px/1.2 "Segoe UI",system-ui;margin:0 0 6px}
+.sub{color:var(--muted);max-width:980px;margin:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:16px;padding:14px 16px 90px;max-width:1440px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;cursor:pointer}
+.card:hover{border-color:var(--muted)} .card.sel{border-color:var(--pick);box-shadow:0 0 0 2px var(--pick) inset}
+.hd{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.num{font:700 36px/1 Consolas,monospace;min-width:46px}.name{font:700 18px Consolas,monospace}.tag{color:var(--muted);font-size:14px}
+.screen{width:100%;aspect-ratio:4/3;margin:10px 0 8px;border-radius:6px;overflow:hidden;outline:6px solid #0a0b0d;display:flex;flex-direction:column;font-family:"DejaVu Sans Mono",Consolas,monospace}
+.tabs{display:flex;gap:6px;padding:6px;height:12%}
+.tab{border-radius:7px;padding:0 12px;display:flex;align-items:center;font:600 13px "Segoe UI",system-ui}
+.term{flex:1;padding:8px 10px;font-size:13.5px;line-height:1.45;white-space:pre;overflow:hidden}
+.keys{display:flex;gap:4px;padding:5px;height:11%}
+.key{flex:1;border-radius:6px;display:flex;align-items:center;justify-content:center;font:600 12px "Segoe UI",system-ui}
+.cur{display:inline-block;width:.6em;height:1.15em;vertical-align:-2px}
+.sw{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.sw span{display:inline-flex;align-items:center;gap:4px}.sw i{width:14px;height:14px;border-radius:3px;display:inline-block;outline:1px solid #0006}
+.notes{font-size:13.5px;margin-top:6px}.k{color:var(--muted)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px;text-align:center}
+.bar b{color:var(--pick);font-size:18px}
+</style></head><body>
+<header>
+<h1>Tapdeck terminal · 10 colour concepts</h1>
+<p class="sub">Each card is the terminal page at the PocketTerm's 640 × 480. In every concept the command you type turns into the <b>recognized</b> colour as soon as the shell knows it (<code>htop</code>, <code>ls</code>), and into the <b>unknown</b> colour when it doesn't (<code>lss</code>). Kali's shell (zsh) already does this colouring while you type; Tapdeck just paints it with the palette you pick. Click a card to mark it, then tell Claude the number.</p>
+</header>
+<div class="grid" id="grid"></div>
+<div class="bar" id="bar">Click a concept to mark your pick.</div>
+<script>
+// bg, text (normal output), prompt, typed text, recognized, unknown, ok, fail, dir, chrome (tab/key bg), accent (active tab), cursor
+const C=[
+ {n:1,name:"GRAPHITE GOLD",tag:"Mid-grey background, yellow text, commands turn blue",bg:"#2b2d31",fg:"#f2d36b",prompt:"#f2c200",typed:"#f2d36b",ok:"#4d9bff",bad:"#ff6b6b",good:"#5fd38a",fail:"#ff6b6b",dir:"#8cc8ff",chrome:"#1f2023",acc:"#f2c200",cur:"#f2c200",feel:"warm and calm, very readable",minus:"yellow on grey is less crisp in direct sun"},
+ {n:2,name:"SLATE AMBER",tag:"Blue-grey slate, amber text, bright blue commands",bg:"#33373e",fg:"#ffcc66",prompt:"#ffb84d",typed:"#ffd98a",ok:"#5aa9ff",bad:"#ff7a6e",good:"#6edc9a",fail:"#ff7a6e",dir:"#9ecbff",chrome:"#262a30",acc:"#ffb84d",cur:"#ffb84d",feel:"like a dimmed dashboard",minus:"amber and orange-red are close for colour-blind eyes"},
+ {n:3,name:"CHARCOAL LEMON",tag:"Dark charcoal, lemon text, sky-blue commands",bg:"#1f2023",fg:"#fff27a",prompt:"#ffe14d",typed:"#fff27a",ok:"#66b8ff",bad:"#ff5f5f",good:"#59e08f",fail:"#ff5f5f",dir:"#7fd4ff",chrome:"#151618",acc:"#ffe14d",cur:"#ffe14d",feel:"sharp and punchy, strongest contrast of the yellows",minus:"can feel loud for long sessions"},
+ {n:4,name:"CONCRETE DAY",tag:"Light grey background, dark text, deep-blue commands (sunlight)",bg:"#d8d6d1",fg:"#2a2b2e",prompt:"#8a6100",typed:"#2a2b2e",ok:"#0b57d0",bad:"#c62828",good:"#1b7f3b",fail:"#c62828",dir:"#0b57d0",chrome:"#c3c1bb",acc:"#f2c200",cur:"#2a2b2e",feel:"paper-like, best outdoors",minus:"bright at night"},
+ {n:5,name:"AMBER PHOSPHOR",tag:"Near-black brown, classic amber monitor, cyan commands",bg:"#1b1612",fg:"#ffb000",prompt:"#ffcc33",typed:"#ffb000",ok:"#4fd8ff",bad:"#ff5a3c",good:"#9bea5a",fail:"#ff5a3c",dir:"#ffd27a",chrome:"#130f0c",acc:"#ffb000",cur:"#ffb000",feel:"retro terminal",minus:"most of the screen is one hue"},
+ {n:6,name:"STEEL",tag:"Cool steel-grey, soft yellow text, light-blue commands",bg:"#2f3640",fg:"#f5d76e",prompt:"#f5c542",typed:"#f5d76e",ok:"#74b9ff",bad:"#ff7675",good:"#55efc4",fail:"#ff7675",dir:"#a29bfe",chrome:"#232930",acc:"#f5c542",cur:"#f5c542",feel:"technical and tidy",minus:"cooler, less 'Tapdeck yellow'"},
+ {n:7,name:"TAPDECK HOUSE",tag:"Same dark as the app, off-white text, yellow prompt, blue commands",bg:"#17181b",fg:"#ebe8e2",prompt:"#f2c200",typed:"#ebe8e2",ok:"#4d8dff",bad:"#f0524f",good:"#2fbf71",fail:"#f0524f",dir:"#7fb0ff",chrome:"#101113",acc:"#f2c200",cur:"#f2c200",feel:"matches the rest of Tapdeck exactly",minus:"text is white, yellow only on the prompt"},
+ {n:8,name:"SOFT GREY KHAKI",tag:"Soft grey, khaki-yellow text, blue commands, mint OK",bg:"#3a3d42",fg:"#efe09a",prompt:"#f2c200",typed:"#efe09a",ok:"#6ab0ff",bad:"#ff8a80",good:"#7fe3b8",fail:"#ff8a80",dir:"#9fd0ff",chrome:"#2c2f33",acc:"#f2c200",cur:"#f2c200",feel:"gentle on the eyes, lowest glare",minus:"lowest contrast of the ten"},
+ {n:9,name:"SUN MODE",tag:"Almost black, pure yellow text, strong blue commands",bg:"#0e0e0f",fg:"#ffe600",prompt:"#ffe600",typed:"#ffe600",ok:"#3d9bff",bad:"#ff4d4d",good:"#3ddc84",fail:"#ff4d4d",dir:"#66c2ff",chrome:"#000000",acc:"#ffe600",cur:"#ffe600",feel:"maximum contrast, readable in daylight",minus:"harsh in a dark room"},
+ {n:10,name:"WARM SAND",tag:"Warm grey-brown, sand-yellow text, periwinkle commands",bg:"#403d38",fg:"#f7d774",prompt:"#ffc94d",typed:"#f7d774",ok:"#8ab4ff",bad:"#ff8f70",good:"#a5e08a",fail:"#ff8f70",dir:"#c3b1ff",chrome:"#33302c",acc:"#ffc94d",cur:"#ffc94d",feel:"cosy, like a warm desk lamp",minus:"brown tint isn't for everyone"},
+];
+const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+function screen(c){
+  const span=(col,t,extra="")=>`<span style="color:${col};${extra}">${esc(t)}</span>`;
+  const P=span(c.prompt,"kali@pocketterm")+span(c.fg,":")+span(c.dir,"~")+span(c.fg,"$ ");
+  const L=[
+    P+span(c.ok,"ls")+span(c.typed," -la Downloads"),
+    span(c.dir,"drwxr-xr-x")+span(c.fg,"  kali  4096  ")+span(c.dir,"captures/"),
+    span(c.fg,"-rw-r--r--  kali  420   notes.txt"),
+    P+span(c.bad,"lss","text-decoration:underline wavy")+span(c.fg,"          ← unknown command"),
+    span(c.fg,"zsh: command not found: lss"),
+    span("#ffffff","[")+span(c.good,"  OK  ")+span("#ffffff","]")+span(c.fg," network-manager"),
+    span("#ffffff","[")+span(c.fail," FAIL ")+span("#ffffff","]")+span(c.fg," python3-pyte"),
+    P+span(c.ok,"htop")+span(c.fg,"         ← recognized")+`<span class="cur" style="background:${c.cur}"></span>`,
+  ];
+  // brackets stay white on the light concept would vanish: use dark there
+  const html=L.join("\n").replace(/color:#ffffff/g, c.n===4?"color:#2a2b2e":"color:#ffffff");
+  const tab=(t,on)=>`<div class="tab" style="background:${on?c.acc:c.chrome};color:${on?"#141414":c.fg}">${t}</div>`;
+  const keys=["Esc","Tab","Ctrl","Alt","↑","↓","←","→","|","-","/","~"].map(k=>`<div class="key" style="background:${c.chrome};color:${c.fg}">${k}</div>`).join("");
+  return `<div class="screen" style="background:${c.bg}"><div class="tabs" style="background:${c.chrome}">${tab("Shell",true)}${tab("htop",false)}${tab("+",false)}</div>`+
+         `<div class="term">${html}</div><div class="keys" style="background:${c.chrome}">${keys}</div></div>`;
+}
+function swatches(c){
+  return `<div class="sw">`+[["background",c.bg],["text",c.fg],["prompt",c.prompt],["recognized",c.ok],["unknown",c.bad],["OK",c.good],["FAIL",c.fail]]
+    .map(([n,v])=>`<span><i style="background:${v}"></i>${n}</span>`).join("")+`</div>`;
+}
+document.getElementById("grid").innerHTML=C.map(c=>`<article class="card" data-n="${c.n}"><div class="hd"><span class="num">${c.n}</span><span class="name">${c.name}</span><span class="tag">${c.tag}</span></div>${screen(c)}${swatches(c)}<div class="notes"><span class="k">Feel:</span> ${c.feel} · <span class="k">Minus:</span> ${c.minus}</div></article>`).join("");
+document.getElementById("grid").onclick=e=>{const c=e.target.closest(".card");if(!c)return;document.querySelectorAll(".sel").forEach(x=>x.classList.remove("sel"));c.classList.add("sel");const v=C[c.dataset.n-1];document.getElementById("bar").innerHTML=`Your pick: <b>#${v.n} ${v.name}</b>. Tell Claude this number.`;};
+</script></body></html>

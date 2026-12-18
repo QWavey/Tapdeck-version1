@@ -1,0 +1,242 @@
+"""Tapdeck's built-in terminal: a pty per session, interpreted by pyte (VT100/xterm emulation,
+colours, full-screen apps like htop or nano). Closing a session hangs up its program, like
+closing a terminal window. Needs python3-pyte and a POSIX system; otherwise Tapdeck falls back
+to the desktop's terminal."""
+import os
+import signal
+import threading
+import time
+
+try:
+    import pyte
+except ImportError:          # the installer adds python3-pyte; without it the desktop terminal is used
+    pyte = None
+
+HISTORY = 2000
+
+
+def available():
+    return pyte is not None and os.name == "posix"
+
+
+def _screen(cols, rows):
+    s = pyte.HistoryScreen(cols, rows, history=HISTORY, ratio=0.5)
+    s.set_mode(pyte.modes.LNM)          # newline = CR+LF, like a real terminal's default for output
+    return s
+
+
+def resize_screen(screen, rows, cols):
+    """Resize like a real terminal: when it gets shorter, keep the top and drop empty lines at the
+    bottom; only if the cursor would fall off, scroll that many lines into the history.
+    (pyte's own resize always deletes from the top and leaves the cursor misplaced.)"""
+    if rows < screen.lines:
+        extra = max(0, screen.cursor.y - (rows - 1))
+        if extra:
+            x, y = screen.cursor.x, screen.cursor.y
+            screen.cursor.y = screen.lines - 1
+            for _ in range(extra):
+                screen.index()                  # scroll up one line (top line goes to history)
+            screen.cursor.y, screen.cursor.x = y - extra, x
+        for yy in range(rows, screen.lines):
+            screen.buffer.pop(yy, None)
+        screen.lines = rows
+    screen.resize(rows, cols)
+
+
+class Session:
+    """One running program in a pty. `dirty` is set whenever the screen changed."""
+
+    def __init__(self, title, command=None, cols=80, rows=24, cwd=None, on_exit=None):
+        import fcntl
+        import pty
+        import struct
+        import termios
+        self.title, self.command = title, command
+        self.cols, self.rows = cols, rows
+        self.on_exit = on_exit
+        self.lock = threading.Lock()
+        self.screen = _screen(cols, rows)
+        self.stream = pyte.ByteStream(self.screen)
+        self.dirty, self.alive, self.exit_code = True, True, None
+        self.started = time.time()
+        env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor", TAPDECK_TERMINAL="1")
+        shell = env.get("SHELL") or "/bin/bash"
+        argv = [shell, "-l"] if command is None else ["/bin/bash", "-c", command]
+        pid, fd = pty.fork()
+        if pid == 0:                        # child: becomes the program
+            try:
+                if cwd:
+                    os.chdir(cwd)
+                os.execvpe(argv[0], argv, env)
+            finally:
+                os._exit(127)
+        self.pid, self.fd = pid, fd
+        self._winsize = lambda c, r: fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r, c, 0, 0))
+        self._winsize(cols, rows)
+        threading.Thread(target=self._reader, daemon=True).start()
+
+    def _reader(self):
+        while True:
+            try:
+                data = os.read(self.fd, 65536)
+            except OSError:
+                break
+            if not data:
+                break
+            with self.lock:
+                self.stream.feed(data)
+                self.dirty = True
+        try:
+            _, status = os.waitpid(self.pid, 0)
+            self.exit_code = os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") \
+                else (status >> 8)
+        except ChildProcessError:
+            self.exit_code = None
+        self.alive = False
+        self.dirty = True
+        try:
+            os.close(self.fd)
+        except OSError:
+            pass
+        if self.on_exit:
+            self.on_exit(self)
+
+    def write(self, data):
+        if self.alive:
+            try:
+                os.write(self.fd, data if isinstance(data, bytes) else data.encode("utf-8"))
+            except OSError:
+                pass
+
+    def resize(self, cols, rows):
+        if (cols, rows) == (self.cols, self.rows) or cols < 10 or rows < 3:
+            return
+        self.cols, self.rows = cols, rows
+        with self.lock:
+            resize_screen(self.screen, rows, cols)
+            self.dirty = True
+        if self.alive:
+            try:
+                self._winsize(cols, rows)
+                os.kill(self.pid, signal.SIGWINCH)
+            except OSError:
+                pass
+
+    def app_cursor(self):
+        """True when the app asked for 'application cursor keys' (DECCKM), e.g. vim, less."""
+        return pyte.modes.DECCKM in self.screen.mode
+
+    def scroll(self, lines):
+        with self.lock:
+            if lines < 0:
+                self.screen.prev_page()
+            else:
+                self.screen.next_page()
+            self.dirty = True
+
+    def close(self):
+        """Hang up the program (like closing a terminal window)."""
+        if self.alive:
+            try:
+                os.killpg(self.pid, signal.SIGHUP)
+            except OSError:
+                try:
+                    os.kill(self.pid, signal.SIGHUP)
+                except OSError:
+                    pass
+
+
+class DemoSession:
+    """Preview mode (and tests): a fake shell that echoes input, so the terminal UI can be tried
+    on any PC. Nothing is executed."""
+
+    def __init__(self, title, command=None, cols=80, rows=24, cwd=None, on_exit=None):
+        self.title, self.command, self.cols, self.rows = title, command, cols, rows
+        self.lock = threading.Lock()
+        self.screen = _screen(cols, rows)
+        self.stream = pyte.ByteStream(self.screen)
+        self.dirty, self.alive, self.exit_code, self.on_exit = True, True, None, on_exit
+        self.line = ""
+        self.started = time.time()
+        intro = (b"\x1b[1;32mkali@pocketterm\x1b[0m:\x1b[1;34m~\x1b[0m$ " + (command or "").encode() + b"\r\n"
+                 if command else b"")
+        if command and "install.sh" in command:
+            intro += (b"\x1b[97mTapdeck install\x1b[0m\r\n"
+                      b"\x1b[97m[\x1b[92m  OK  \x1b[97m]\x1b[0m python3 3.13.7\r\n"
+                      b"\x1b[97m[\x1b[92m  OK  \x1b[97m]\x1b[0m all system packages already installed\r\n"
+                      b"\x1b[97m[\x1b[92m  OK  \x1b[97m]\x1b[0m terminal emulator (python3-pyte)\r\n"
+                      b"\x1b[97m[\x1b[91m FAIL \x1b[97m]\x1b[0m example of a failed check (preview)\r\n"
+                      b"\x1b[97m[\x1b[92m SUCCESS \x1b[97m]\x1b[0m Tapdeck is installed.\r\n")
+        else:
+            intro += (b"Preview terminal: typing works, commands are not run.\r\n"
+                      b"\x1b[33mhtop  nano  nmap  wireshark  \x1b[44;97m colours \x1b[0m  \x1b[1mbold\x1b[0m\r\n")
+        self.stream.feed(intro + b"\x1b[1;32mkali@pocketterm\x1b[0m:\x1b[1;34m~\x1b[0m$ ")
+
+    def write(self, data):
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        with self.lock:
+            for b in data:
+                c = bytes([b])
+                if c == b"\r":
+                    self.stream.feed(b"\r\n(preview) " + self.line.encode() + b"\r\n\x1b[1;32mkali@pocketterm"
+                                     b"\x1b[0m:\x1b[1;34m~\x1b[0m$ ")
+                    self.line = ""
+                elif c == b"\x7f":
+                    if self.line:
+                        self.line = self.line[:-1]
+                        self.stream.feed(b"\b \b")
+                elif b >= 32:
+                    self.line += c.decode("latin-1")
+                    self.stream.feed(c)
+            self.dirty = True
+
+    def resize(self, cols, rows):
+        if (cols, rows) != (self.cols, self.rows) and cols >= 10 and rows >= 3:
+            self.cols, self.rows = cols, rows
+            with self.lock:
+                resize_screen(self.screen, rows, cols)
+                self.dirty = True
+
+    def app_cursor(self):
+        return False
+
+    def scroll(self, lines):
+        with self.lock:
+            (self.screen.prev_page if lines < 0 else self.screen.next_page)()
+            self.dirty = True
+
+    def close(self):
+        self.alive = False
+        self.exit_code = 0
+        self.dirty = True
+        if self.on_exit:
+            self.on_exit(self)
+
+
+# ---------------------------------------------------------------- keys -> bytes
+SPECIAL = {
+    "Return": b"\r", "KP_Enter": b"\r", "BackSpace": b"\x7f", "Tab": b"\t", "Escape": b"\x1b",
+    "Delete": b"\x1b[3~", "Insert": b"\x1b[2~", "Prior": b"\x1b[5~", "Next": b"\x1b[6~",
+    "Home": b"\x1b[H", "End": b"\x1b[F",
+    "F1": b"\x1bOP", "F2": b"\x1bOQ", "F3": b"\x1bOR", "F4": b"\x1bOS", "F5": b"\x1b[15~", "F6": b"\x1b[17~",
+    "F7": b"\x1b[18~", "F8": b"\x1b[19~", "F9": b"\x1b[20~", "F10": b"\x1b[21~", "F11": b"\x1b[23~", "F12": b"\x1b[24~",
+}
+ARROWS = {"Up": "A", "Down": "B", "Right": "C", "Left": "D"}
+
+
+def key_bytes(keysym, char, ctrl=False, alt=False, app_cursor=False):
+    """Bytes a terminal sends for a key press."""
+    if keysym in ARROWS:
+        return (b"\x1bO" if app_cursor else b"\x1b[") + ARROWS[keysym].encode()
+    if keysym in SPECIAL:
+        out = SPECIAL[keysym]
+    elif ctrl and char and len(char) == 1 and (char.isalpha() or char in "@[\\]^_ "):
+        out = bytes([ord(char.upper()) & 0x1F]) if char != " " else b"\x00"
+    elif ctrl and keysym and len(keysym) == 1 and keysym.isalpha():
+        out = bytes([ord(keysym.upper()) & 0x1F])
+    elif char:
+        out = char.encode("utf-8")
+    else:
+        return b""
+    return b"\x1b" + out if alt else out

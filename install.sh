@@ -1,26 +1,30 @@
 #!/usr/bin/env bash
-# Install Tapdeck for the current user.
-#   ./install.sh                 install, app menu entry, start at login (KDE, GNOME, XFCE)
+# Install Tapdeck for the current user. Everything it needs is installed automatically.
+#   ./install.sh                 install, app menu, Desktop icon, start after login
 #   ./install.sh --boot          also keep Tapdeck full screen on top (login still asks for your password)
-#   ./install.sh --no-autostart  don't start Tapdeck at login
-#   ./install.sh --no-deps       skip the apt step (python3-tk)
-#   ./install.sh --extras        also install optional helpers (brightness, eject, Wi-Fi tools)
-set -euo pipefail
+#   ./install.sh --no-autostart  don't start Tapdeck after login
+#   ./install.sh --no-deps       don't install system packages (no sudo)
+set -uo pipefail
 
-AUTOSTART=1; DEPS=1; EXTRAS=0; BOOT=0
+AUTOSTART=1; DEPS=1; BOOT=0; FAILS=0
 for a in "$@"; do
   case "$a" in
     --autostart) AUTOSTART=1 ;;
     --no-autostart) AUTOSTART=0 ;;
     --boot) BOOT=1; AUTOSTART=1 ;;
     --no-deps) DEPS=0 ;;
-    --extras) EXTRAS=1 ;;
+    --extras) ;;   # kept for old instructions: helpers are always installed now
     -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
     *) echo "Unknown option: $a"; exit 2 ;;
   esac
 done
 
-[ "$(id -u)" -ne 0 ] || { echo "Run this as your normal user, not with sudo. It asks for sudo only for apt."; exit 1; }
+W=$'\033[97m'; G=$'\033[92m'; R=$'\033[91m'; Y=$'\033[93m'; N=$'\033[0m'
+ok()   { printf '%s[%s  OK  %s]%s %s\n' "$W" "$G" "$W" "$N" "$*"; }
+fail() { printf '%s[%s FAIL %s]%s %s\n' "$W" "$R" "$W" "$N" "$*"; FAILS=$((FAILS + 1)); }
+info() { printf '%s[%s .... %s]%s %s\n' "$W" "$Y" "$W" "$N" "$*"; }
+
+[ "$(id -u)" -ne 0 ] || { fail "run this as your normal user, not with sudo (it asks for sudo itself)"; exit 1; }
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/tapdeck"
 BIN="$HOME/.local/bin"
@@ -28,63 +32,96 @@ APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICONS="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
 AUTO="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 
-echo "==> Tapdeck install"
-command -v python3 >/dev/null || { echo "python3 is missing: sudo apt install python3"; exit 1; }
-if ! python3 -c 'import tkinter' 2>/dev/null; then
-  if [ "$DEPS" = 1 ]; then
-    echo "    installing python3-tk (needs sudo)"
-    sudo apt-get update -qq && sudo apt-get install -y python3-tk
-  else
-    echo "    python3-tk is missing; install it: sudo apt install python3-tk"; exit 1
-  fi
-fi
-fc-list 2>/dev/null | grep -qi "DejaVu Sans" || echo "    tip: sudo apt install fonts-dejavu-core for the intended font"
+echo "${W}Tapdeck install${N}"
+command -v python3 >/dev/null && ok "python3 $(python3 -c 'import sys; print(sys.version.split()[0])')" || { fail "python3 is missing"; exit 1; }
 
-if [ "$EXTRAS" = 1 ]; then
-  # tool -> package; only missing ones are installed
+# ---------------------------------------------------------------- system packages (only missing ones)
+if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
   WANT=""
+  # (grep without -q: with pipefail, -q stops reading early and the writer dies of SIGPIPE -> false "missing")
+  need_pkg() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep "install ok installed" >/dev/null || WANT="$WANT $1"; }
+  # app itself: Tk, the intended font, the built-in terminal
+  for p in python3-tk fonts-dejavu-core python3-pyte; do need_pkg "$p"; done
+  # helpers for Wi-Fi, Bluetooth, brightness, USB eject, tap sounds, performance modes, screenshots
   for pair in nmcli:network-manager iw:iw rfkill:rfkill bluetoothctl:bluez brightnessctl:brightnessctl \
-              iwgetid:wireless-tools udisksctl:udisks2 xdg-open:xdg-utils xrandr:x11-xserver-utils x11vnc:x11vnc; do
-    tool=${pair%%:*}; pkg=${pair#*:}
-    command -v "$tool" >/dev/null 2>&1 || WANT="$WANT $pkg"
+              iwgetid:wireless-tools udisksctl:udisks2 xdg-open:xdg-utils xrandr:x11-xserver-utils \
+              aplay:alsa-utils powerprofilesctl:power-profiles-daemon; do
+    command -v "${pair%%:*}" >/dev/null 2>&1 || WANT="$WANT ${pair#*:}"
   done
   if [ -n "$WANT" ]; then
-    echo "    installing optional helpers:$WANT"
-    # shellcheck disable=SC2086
-    sudo apt-get install -y $WANT
+    info "installing:$WANT (asks for your sudo password)"
+    if sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $WANT >/tmp/tapdeck-apt.log 2>&1; then
+      ok "system packages installed"
+    else
+      # install one by one so one unavailable helper doesn't block the rest
+      for p in $WANT; do
+        if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$p" >>/tmp/tapdeck-apt.log 2>&1; then ok "$p"
+        else fail "$p could not be installed (see /tmp/tapdeck-apt.log)"; fi
+      done
+    fi
   else
-    echo "    optional helpers already installed"
+    ok "all system packages already installed"
   fi
+elif [ "$DEPS" = 1 ]; then
+  info "no apt-get here; install python3-tk and python3-pyte yourself"
 fi
 
+python3 -c 'import tkinter' 2>/dev/null && ok "Tk (python3-tk)" || fail "Tk is missing: sudo apt install python3-tk"
+python3 -c 'import pyte' 2>/dev/null && ok "terminal emulator (python3-pyte)" || fail "python3-pyte is missing: the built-in terminal falls back to the desktop's terminal"
+fc-list 2>/dev/null | grep -i "DejaVu Sans" >/dev/null && ok "font DejaVu Sans" || fail "font DejaVu Sans missing: sudo apt install fonts-dejavu-core"
+
+# ---------------------------------------------------------------- files
 mkdir -p "$DEST" "$BIN" "$APPS" "$ICONS"
 rm -rf "$DEST/tapdeck"
-cp -r "$SRC/tapdeck" "$DEST/"
-find "$DEST/tapdeck" -name '__pycache__' -prune -exec rm -rf {} +
-install -m 644 "$SRC/data/tapdeck.svg" "$ICONS/tapdeck.svg"
+if cp -r "$SRC/tapdeck" "$DEST/" && find "$DEST/tapdeck" -name '__pycache__' -prune -exec rm -rf {} +; then
+  ok "app files in $DEST"
+else
+  fail "could not copy the app to $DEST"
+fi
+install -m 644 "$SRC/data/tapdeck.svg" "$ICONS/tapdeck.svg" && ok "icon"
 
 cat > "$BIN/tapdeck" <<EOF
 #!/bin/sh
 cd "$DEST" && exec python3 -m tapdeck "\$@"
 EOF
-chmod 755 "$BIN/tapdeck"
+chmod 755 "$BIN/tapdeck" && ok "launcher $BIN/tapdeck"
 
-sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$APPS/tapdeck.desktop"
+sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$APPS/tapdeck.desktop" && ok "app menu entry"
+command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
+
+# Desktop icon (KDE trusts executable .desktop files, GNOME needs the 'trusted' flag)
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
+[ "$DESK" = "$HOME" ] && DESK="$HOME/Desktop"
+mkdir -p "$DESK"
+if cp "$APPS/tapdeck.desktop" "$DESK/tapdeck.desktop" && chmod 755 "$DESK/tapdeck.desktop"; then
+  command -v gio >/dev/null && gio set "$DESK/tapdeck.desktop" metadata::trusted true 2>/dev/null || true
+  ok "Desktop icon $DESK/tapdeck.desktop"
+else
+  fail "could not place the Desktop icon"
+fi
+
 if [ "$AUTOSTART" = 1 ]; then
   mkdir -p "$AUTO"
   sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$AUTO/tapdeck.desktop"
   printf 'X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=3\nX-KDE-autostart-phase=2\nX-KDE-autostart-after=panel\n' >> "$AUTO/tapdeck.desktop"
-  echo "    autostart: $AUTO/tapdeck.desktop"
+  ok "starts after login"
+elif [ -f "$AUTO/tapdeck.desktop" ]; then
+  rm -f "$AUTO/tapdeck.desktop" && ok "start after login turned off"
 fi
-if [ "$AUTOSTART" = 0 ] && [ -f "$AUTO/tapdeck.desktop" ]; then rm -f "$AUTO/tapdeck.desktop"; fi
-command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
 
 if [ "$BOOT" = 1 ]; then
-  # login still needs user + password; Tapdeck opens right after it, full screen on top
-  (cd "$DEST" && python3 -c 'from tapdeck.settings import Settings; s = Settings(); s.set("on_top", True)')
-  echo "    after login: Tapdeck opens full screen and stays on top"
+  (cd "$DEST" && python3 -c 'from tapdeck.settings import Settings; s = Settings(); s.set("on_top", True)') \
+    && ok "full screen on top after login (login still asks for your password)" || fail "could not turn on on-top mode"
 fi
 
-echo "    installed to $DEST"
-echo "    start it from the app menu (Tapdeck) or run: $BIN/tapdeck"
-case ":$PATH:" in *":$BIN:"*) ;; *) echo "    note: $BIN is not in PATH yet; log out and back in, or use the full path" ;; esac
+# ---------------------------------------------------------------- final check
+if (cd "$DEST" && python3 -m tapdeck --doctor >/dev/null 2>&1); then ok "self-check (tapdeck --doctor)"; else fail "self-check failed: run tapdeck --doctor"; fi
+case ":$PATH:" in *":$BIN:"*) ;; *) info "$BIN is not in PATH yet; the menu, Desktop icon and autostart work anyway" ;; esac
+
+echo
+if [ "$FAILS" = 0 ]; then
+  printf '%s[%s SUCCESS %s]%s Tapdeck is installed. Open it from the Desktop or the app menu.\n' "$W" "$G" "$W" "$N"
+else
+  printf '%s[%s DONE WITH %d PROBLEM(S) %s]%s see the [FAIL] lines above\n' "$W" "$R" "$FAILS" "$W" "$N"
+fi
+exit 0

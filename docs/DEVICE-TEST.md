@@ -56,14 +56,7 @@ tapdeck --windowed
 - [ ] With on-top mode: open an app from Tapdeck → its terminal is in front; close it → Tapdeck is back on top. Other windows (e.g. the desktop's own menu) stay behind Tapdeck until you open them from Tapdeck.
 - [ ] System → Startup → off again: after the next login Tapdeck doesn't start.
 
-## 7. Tapdeck Link (PC app)
-- [ ] On the PocketTerm (X11 session): System → **Share screen** on (install x11vnc when asked). A password appears.
-- [ ] On the PC (same Wi-Fi): double-click `TapdeckLink.bat`. The PocketTerm shows up in the list within a few seconds. If not, type its address (shown on the Share page).
-- [ ] Connect with the password: the screen appears; clicking and typing on the PC act on the PocketTerm; **Screenshot** saves a PNG.
-- [ ] No router: PocketTerm hotspot on, PC joins it, connect again.
-- [ ] Share screen off: the PC shows "Connection ended".
-
-## 8. Each desktop
+## 7. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal.
 
 | Desktop | Terminal it should pick | Rotation | Screen-off timer |

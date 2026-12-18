@@ -6,7 +6,7 @@ import sys
 
 TOOLS = ["nmcli", "nmtui", "iw", "iwgetid", "rfkill", "bluetoothctl", "brightnessctl", "xrandr", "xinput", "xset",
          "kscreen-doctor", "wpctl", "pactl", "amixer", "xdg-open", "gio", "udisksctl", "loginctl", "vcgencmd",
-         "x11vnc", "spectacle", "gnome-screenshot", "xfce4-screenshooter", "scrot", "grim", "sudo", "ping"]
+         "spectacle", "gnome-screenshot", "xfce4-screenshooter", "scrot", "grim", "sudo", "ping"]
 
 
 def _safe(fn, default="error"):
@@ -55,7 +55,7 @@ def report():
     add(f"  python      {sys.version.split()[0]} on {platform.platform()}")
     try:
         import tkinter
-        add(f"  tk          {tkinter.TkVersion}")
+        add(f"  tk          {getattr(tkinter, 'TkVersion', '?')}")
     except ImportError:
         add("  tk          MISSING (sudo apt install python3-tk)")
     add(f"  desktop     {os.environ.get('XDG_CURRENT_DESKTOP', '?')}  session {os.environ.get('XDG_SESSION_TYPE', '?')}")

@@ -32,7 +32,9 @@ DEFAULTS = {
     "welcomed": False,
     "updates_available": -1,   # from the last check; -1 = unknown
     "tile_order": [],          # home tile labels in the user's order (others follow in default order)
-    "share_viewonly": False,
+    "hide_cursor": True,
+    "apps_in": "tapdeck",      # tapdeck | desktop : where terminal apps open
+    "term_font": 15,        # hidden while full screen
     "on_top": False,           # full screen above every other window (steps aside for launched apps)
     "github_token": "",        # only needed while the repository is private and gh is not logged in
     "app_opts": {},            # app id -> {"root": bool, "hold": "auto"|"wait", "args": str}

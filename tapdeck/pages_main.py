@@ -5,8 +5,10 @@ import tkinter as tk
 
 from . import anim, catalog, setupwrap, terminal
 from .pages_conn import BluetoothPage, UpdatePage, WifiPage
-from .pages_extra import DisplayPage, MonitorPage, SharePage
+from .pages_extra import DisplayPage, MonitorPage
 from .pages_files import FilesPage
+from .pages_term import TerminalPage
+from . import term as termmod
 from .settings import ACCENTS, THEMES
 from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
 
@@ -115,18 +117,113 @@ class MainPages:
         self._note_recent(app)
         o = self.app_opts(app)
         cmd = self.app_command(app, args)
+        if not app.terminal and not args and not o["root"] and not o["hold"]:
+            # graphical app (Wireshark, Firefox …): start it directly, no terminal needed
+            if self.preview:
+                self.toast(f"Preview: would start {app.name}")
+                return
+            if terminal.syntax_error(cmd):
+                self.toast("The menu entry's command has a quoting mistake")
+                return
+            terminal.run_detached(["bash", "-c", cmd])
+            terminal.notify_launch()
+            self.toast(f"Starting {app.name}…")
+            return
+        if self.s["apps_in"] == "tapdeck" and self.term_usable():
+            self.term_new(app.name, cmd)
+            return
         if self.preview:
             self.toast(f"Preview: would run  {cmd}")
             return
         ok, msg = terminal.open_in_terminal(app.name, cmd, self.s["terminal"], o["hold"] or self.s["hold"])
         self.toast(f"{app.name}: {msg}" if ok else msg)
 
-    def open_terminal(self):
-        if self.preview:
-            self.toast("Preview: a terminal would open here")
+    # ------------------------------------------------------------ Tapdeck terminal
+    def term_usable(self):
+        return termmod.pyte is not None and (self.preview or termmod.available())
+
+    def term_new(self, title, command, show=True, on_done=None, cwd=None):
+        """Start a session in the Tapdeck terminal (falls back to the desktop's terminal)."""
+        if not self.term_usable() or self.s["apps_in"] == "desktop" and show and command is not None:
+            self.open_external(title, command)
+            return None
+
+        def exited(sess):
+            if on_done:
+                self.call_soon(on_done, sess)
+        cls = termmod.DemoSession if self.preview else termmod.Session
+        cols, rows = self.term_size()
+        try:
+            sess = cls(title, command, cols=cols, rows=rows, cwd=cwd, on_exit=exited)
+        except OSError as exc:
+            self.toast(f"Could not start: {exc}")
+            return None
+        self.sessions.append(sess)
+        if len(self.sessions) > 6:                 # keep the tab row short: drop the oldest finished one
+            done = [x for x in self.sessions if not x.alive]
+            if done:
+                self.sessions.remove(done[0])
+        self.term_cur = self.sessions.index(sess)
+        if show:
+            self.go("terminal")
+        return sess
+
+    def term_size(self):
+        """Columns/rows the terminal page will have, so a session starts at its final size
+        (shrinking a terminal later drops lines from the top)."""
+        if getattr(self, "_term_size", None):
+            return self._term_size
+        import tkinter.font as tkfont
+        f = tkfont.Font(family=TerminalPage._mono(), size=-self.s["term_font"])
+        cw, ch = max(1, f.measure("M")), max(1, f.metrics("linespace"))
+        w = max(320, self.root.winfo_width() or 640) - 8
+        h = max(240, self.root.winfo_height() or 480) - 32 - 74 - 42 - 44 - 6
+        return max(20, w // cw), max(5, h // ch)
+
+    def term_close(self, sess):
+        if sess is None:
             return
-        ok, msg = terminal.open_shell(self.s["terminal"])
+        sess.close()
+        if sess in self.sessions:
+            self.sessions.remove(sess)
+        self.term_cur = max(0, min(self.term_cur, len(self.sessions) - 1))
+        if self.stack and self.stack[-1][0] == "terminal":
+            if self.sessions:
+                self.refresh()
+            else:
+                self.back()
+
+    def term_restart(self, sess):
+        if sess is None:
+            return
+        i = self.sessions.index(sess) if sess in self.sessions else len(self.sessions)
+        self.term_close(sess)
+        new = self.term_new(sess.title, sess.command, show=False)
+        if new and new in self.sessions:
+            self.sessions.remove(new)
+            self.sessions.insert(min(i, len(self.sessions)), new)
+            self.term_cur = self.sessions.index(new)
+        self.go("terminal", push=not (self.stack and self.stack[-1][0] == "terminal"), direction=0)
+
+    def open_external(self, title, command=None):
+        """The desktop's own terminal (konsole, gnome-terminal, xfce4-terminal …)."""
+        if self.preview:
+            self.toast("Preview: the desktop's terminal would open here")
+            return
+        if command is None:
+            ok, msg = terminal.open_shell(self.s["terminal"])
+        else:
+            ok, msg = terminal.open_in_terminal(title, command, self.s["terminal"], self.s["hold"])
         self.toast(msg)
+
+    def open_terminal(self):
+        if self.term_usable():
+            self.go("terminal")
+        else:
+            self.open_external("Terminal")
+
+    def page_terminal(self):
+        self.current_page = TerminalPage(self)
 
     # ------------------------------------------------------------ home
     def page_home(self):
@@ -303,7 +400,6 @@ class MainPages:
         ("setup pocketterm overlay kde netplan touch", "PocketTerm35 setup", "setup.sh", "setup", "go", ("setup",)),
         ("screenshot screen shot capture picture", "Take a screenshot", "saved to Pictures", "image", "shot", ()),
         ("favourites favorites star", "Favourites", "starred and recent apps", "star", "go", ("favourites",)),
-        ("share screen vnc pc link remote stream mirror", "Share screen", "Tapdeck Link on a PC", "net", "go", ("share",)),
         ("autostart login startup boot", "Start Tapdeck at login", "System page switch", "sys", "go", ("system",)),
     ]
 
@@ -424,9 +520,6 @@ class MainPages:
     def page_files(self, path=None):
         self.current_page = FilesPage(self, path)
 
-    def page_share(self):
-        self.current_page = SharePage(self)
-
     def page_display(self):
         self.current_page = DisplayPage(self)
 
@@ -445,7 +538,6 @@ class MainPages:
             ("chev", "Quick settings", "Wi-Fi, Bluetooth, brightness (or tap the status bar)", self.open_quick),
             ("palette", "Look & feel", "theme, colour, text size, tiles, animations", lambda: self.go("sys_look")),
             ("image", "Display", "brightness, keep screen on, rotation", lambda: self.go("display")),
-            ("net", "Share screen", "see and control the PocketTerm from a PC (Tapdeck Link)", lambda: self.go("share")),
             ("wifi", "Wi-Fi", "status, networks, monitor mode", lambda: self.go("wifi")),
             ("bt", "Bluetooth", "power and devices", lambda: self.go("bluetooth")),
             ("update", "Update system", "apt update, full-upgrade, autoremove, clean", lambda: self.go("update")),
@@ -686,7 +778,13 @@ class MainPages:
         for t in found:
             Row(f, p, t, "", icon="term", font=self.f_bold, small=self.f_small, hot=self.s["terminal"] == t,
                 chevron=False, command=lambda t=t: self._set("terminal", t), height=56, width=500).pack(fill="x")
-        self._section(f, "When an app ends")
+        self._section(f, "Apps open in")
+        Segmented(f, p, [("tapdeck", "Tapdeck terminal"), ("desktop", "Desktop terminal")], self.s["apps_in"],
+                  lambda v: self._set("apps_in", v, rebuild=False), font=self.f_bold).pack(fill="x")
+        if not self.term_usable():
+            tk.Label(f, text="The Tapdeck terminal needs python3-pyte (the installer adds it).", bg=p["bg"],
+                     fg="#f2a200", font=self.f_small, anchor="w").pack(fill="x", padx=4, pady=(2, 0))
+        self._section(f, "When an app ends (desktop terminal)")
         Segmented(f, p, [("auto", "Smart"), ("close", "Close"), ("wait", "Wait")], self.s["hold"],
                   lambda v: self._set("hold", v, rebuild=False), font=self.f_bold).pack(fill="x")
         tk.Label(f, text="Smart closes the terminal when the app ends normally, and keeps it open when the app "

@@ -499,19 +499,3 @@ class StartupTests(unittest.TestCase):
         with mock.patch.object(startup, "_read", lambda p: files.get(p)):
             st = startup.autologin_status()
         self.assertEqual(st, {"dm": "sddm", "enabled": True, "user": "kali"})
-
-
-class ShareTests(unittest.TestCase):
-    def test_password_shape(self):
-        from tapdeck import share
-        pw = share.new_password()
-        self.assertEqual(len(pw), 8)
-        self.assertFalse(set(pw) & set("0O1lI"))
-
-    def test_support_reasons(self):
-        from tapdeck import share
-        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0"}):
-            self.assertIn("Wayland", share.support()[1])
-        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"}), \
-                mock.patch.object(share.shutil, "which", lambda n: None):
-            self.assertIn("not installed", share.support()[1])

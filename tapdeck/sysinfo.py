@@ -61,5 +61,13 @@ def wifi_ssid():
     return None
 
 
+def charging():
+    for node in glob.glob("/sys/class/power_supply/*"):
+        if _read(os.path.join(node, "type")) == "Battery":
+            return _read(os.path.join(node, "status")) in ("Charging", "Full")
+    return False
+
+
 def snapshot():
-    return {"temp": cpu_temp(), "battery": battery(), "ip": ip_address(), "ssid": wifi_ssid()}
+    return {"temp": cpu_temp(), "battery": battery(), "charging": charging(), "ip": ip_address(),
+            "ssid": wifi_ssid()}
