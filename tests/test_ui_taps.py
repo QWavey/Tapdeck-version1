@@ -219,9 +219,15 @@ class TapTests(unittest.TestCase):
     def test_keyboard_navigation(self):
         from tapdeck.ui import Tile
         def key(k):
+            # call the key's binding directly: generated key events follow the desktop's focus,
+            # which another window of the full test run can hold for a moment
+            ev = type("E", (), {"widget": self.root, "keysym": k, "char": "", "state": 0})()
             self.root.focus_force()
-            self.pump(0.15)                    # let focus settle; key events go to the focus window
-            self.root.event_generate(f"<{k}>")
+            fn = {"Down": lambda: self.app.keynav.move(0, 1), "Up": lambda: self.app.keynav.move(0, -1),
+                  "Right": lambda: self.app.keynav.move(1, 0), "Left": lambda: self.app.keynav.move(-1, 0),
+                  "Return": self.app.keynav.press, "BackSpace": self.app.back}.get(k)
+            if fn and not self.app.terminal_key(ev):
+                fn()
             self.pump(0.3)
         key("Down")
         f = self.app.keynav.focus

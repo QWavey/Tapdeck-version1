@@ -1,0 +1,7 @@
+{
+  "uuid": "tapdeck-kiosk@tapdeck",
+  "name": "Tapdeck kiosk",
+  "description": "Turns off the desktop's touch edge swipes (pull down from the top, swipe up from the bottom) so they reach Tapdeck instead. Disable this extension to get them back.",
+  "shell-version": ["45", "46", "47", "48", "49"],
+  "url": "https://github.com/QWavey/Tapdeck-version1"
+}

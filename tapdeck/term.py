@@ -9,8 +9,20 @@ import time
 
 try:
     import pyte
-except ImportError:          # the installer adds python3-pyte; without it the desktop terminal is used
-    pyte = None
+except ImportError:
+    # Not installed system-wide: use the copy Tapdeck ships (tapdeck/_vendor), so the terminal works
+    # right after an update without apt. wcwidth gets a small stand-in when it is missing too.
+    import sys as _sys
+    _vendor = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_vendor")
+    try:
+        import wcwidth  # noqa: F401
+    except ImportError:
+        _sys.path.append(os.path.join(_vendor, "wcwidth_shim"))
+    _sys.path.append(_vendor)                    # appended: a system copy always wins
+    try:
+        import pyte
+    except ImportError:
+        pyte = None
 
 HISTORY = 2000
 

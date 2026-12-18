@@ -58,6 +58,79 @@ def current_session():
 THEME_CONF = "/etc/sddm.conf.d/zz-tapdeck-theme.conf"
 
 
+KIOSK_UUID = "tapdeck-kiosk@tapdeck"
+
+
+def _kiosk_src():
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for d in (os.path.join(here, "data", "gnome-tapdeck-kiosk"),
+              os.path.expanduser("~/.local/share/tapdeck/data/gnome-tapdeck-kiosk")):
+        if os.path.isfile(os.path.join(d, "extension.js")):
+            return d
+    return None
+
+
+def edge_block_status():
+    """{"desktop": "gnome"|"kde"|None, "on": bool} for "Block the desktop's edge swipes"."""
+    import shutil
+    from .privileged import run_user
+    d = os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
+    if "GNOME" in d and shutil.which("gnome-extensions"):
+        rc, out = run_user(["gnome-extensions", "list", "--enabled"], timeout=8)
+        return {"desktop": "gnome", "on": rc == 0 and KIOSK_UUID in out}
+    if "KDE" in d:
+        tool = shutil.which("kreadconfig6") or shutil.which("kreadconfig5")
+        if tool:
+            rc, out = run_user([tool, "--file", "kwinrc", "--group", "TouchEdges", "--key", "Top"], timeout=5)
+            return {"desktop": "kde", "on": out.strip() == "None"}
+    return {"desktop": None, "on": False}
+
+
+def edge_block(on):
+    """Turn the desktop's touch edge swipes off (on=True) or back on. Returns (ok, message)."""
+    import shutil
+    from .privileged import run_user
+    st = edge_block_status()
+    if st["desktop"] == "gnome":
+        if on:
+            src = _kiosk_src()
+            if not src:
+                return False, "the Tapdeck kiosk extension files are missing (update Tapdeck)"
+            dest = os.path.expanduser(f"~/.local/share/gnome-shell/extensions/{KIOSK_UUID}")
+            os.makedirs(dest, exist_ok=True)
+            for f in ("metadata.json", "extension.js"):
+                shutil.copy(os.path.join(src, f), os.path.join(dest, f))
+            run_user(["gsettings", "set", "org.gnome.shell", "disable-user-extensions", "false"], timeout=5)
+            rc, out = run_user(["gnome-extensions", "enable", KIOSK_UUID], timeout=8)
+            if rc != 0:
+                # a new extension is only found after logging in again (Wayland); enable it then
+                _add_enabled_extension(KIOSK_UUID)
+                return True, "On after you log out and back in"
+            return True, "Desktop swipes are off"
+        rc, out = run_user(["gnome-extensions", "disable", KIOSK_UUID], timeout=8)
+        return rc == 0, "Desktop swipes are back" if rc == 0 else out.strip()[-100:]
+    if st["desktop"] == "kde":
+        tool = shutil.which("kwriteconfig6") or shutil.which("kwriteconfig5")
+        args = [tool, "--file", "kwinrc", "--group", "TouchEdges", "--key", "Top"]
+        rc, out = run_user(args + (["None"] if on else ["--delete"]), timeout=5)
+        for q in ("qdbus6", "qdbus"):
+            if shutil.which(q):
+                run_user([q, "org.kde.KWin", "/KWin", "reconfigure"], timeout=5)
+                break
+        return rc == 0, ("Desktop swipe from the top is off" if on else "Desktop swipe is back") if rc == 0 else out
+    return False, "only for GNOME and KDE"
+
+
+def _add_enabled_extension(uuid):
+    from .privileged import run_user
+    rc, out = run_user(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], timeout=5)
+    if rc != 0 or uuid in out:
+        return
+    items = re.findall(r"'([^']+)'", out) + [uuid]
+    run_user(["gsettings", "set", "org.gnome.shell", "enabled-extensions",
+              "[" + ", ".join(f"'{i}'" for i in items) + "]"], timeout=5)
+
+
 def login_theme_on():
     return os.path.exists(THEME_CONF)
 

@@ -507,8 +507,18 @@ class MainPages:
 
         kbtn = Button(top, p, "", icon="kbd", command=toggle_kb, kind="primary", font=self.f_bold, height=52, width=64)
         kbtn.pack(side="left", padx=(8, 0))
-        kb.pack(side="bottom", fill="x")
         results.pack(fill="both", expand=True, padx=10, pady=(4, 4))
+
+        def show_kb():
+            # the page slides in first; ~45 keys moving every frame is too heavy for the Pi and
+            # showed the keyboard half drawn / cut off. It appears once the page stands still.
+            try:
+                if state["kb"] and not kb.winfo_ismapped() and kb.winfo_exists():
+                    kb.pack(side="bottom", fill="x", before=results)
+            except tk.TclError:
+                pass
+        from .app import SLIDE_MS
+        self.root.after(SLIDE_MS + 20 if getattr(self, "sliding_in", False) else 0, show_kb)
 
         def physical(e):
             if state["kb"] and e.char and e.char.isprintable():
@@ -603,22 +613,37 @@ class MainPages:
                  bg=p["bg"], fg=p["mut"], font=self.f_small, wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=6)
         tk.Frame(f, bg=p["bg"], height=4).pack()
         Expander(f, p, "Advanced", self._startup_advanced, font=self.f_bold, small=self.f_small,
-                 sub="automatic login (skips the password)").pack(fill="x", pady=(4, 10))
+                 sub="edge swipes, login screen, automatic login").pack(fill="x", pady=(4, 10))
 
     def _startup_advanced(self, body):
         p = self.pal
-        tk.Label(body, text="Off by default. When on, the PocketTerm skips the login screen: anyone who turns it "
-                            "on gets your desktop without a password.", bg=p["bg"], fg="#f2a200", font=self.f_small,
-                 wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=(4, 6))
+        tk.Frame(body, bg=p["bg"], height=4).pack()
         from . import startup as _st
         self._theme_row = SwitchRow(body, p, "Tapdeck login screen",
                                     "SDDM theme in Tapdeck's look; still asks for user and password",
                                     (not self.preview) and _st.login_theme_on(), self._login_theme,
                                     font=self.f_bold, small=self.f_small)
         self._theme_row.pack(fill="x", pady=(0, 6))
+        self._edge_row = SwitchRow(body, p, "Block the desktop's edge swipes",
+                                   "pull-down opens Tapdeck's panel, not the desktop bar", False, self._edge_block,
+                                   font=self.f_bold, small=self.f_small)
+        self._edge_row.pack(fill="x", pady=(0, 6))
+
+        def edge_known(st):
+            if isinstance(st, dict) and self._edge_row.winfo_exists():
+                self._edge_row.switch.set(st["on"], animate=False)
+                if not st["desktop"]:
+                    self._edge_row.set_sub("only for GNOME and KDE")
+        if self.preview:
+            edge_known({"desktop": "gnome", "on": MainPages.preview_edge})
+        else:
+            self.bg(_st.edge_block_status, edge_known)
         self._auto_row = SwitchRow(body, p, "Log in automatically at boot", "checking the login manager…", False,
                                    self._autologin, font=self.f_bold, small=self.f_small)
-        self._auto_row.pack(fill="x", pady=(0, 6))
+        self._auto_row.pack(fill="x", pady=(0, 2))
+        tk.Label(body, text="Automatic login is off by default. When on, the PocketTerm skips the login screen: "
+                            "anyone who turns it on gets your desktop without a password.", bg=p["bg"], fg="#f2a200",
+                 font=self.f_small, wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=(0, 8))
         self._auto_row.switch.disabled = True
         token = object()
         self._startup_token = token
@@ -637,6 +662,23 @@ class MainPages:
                 self._auto_row.set_sub("no SDDM, LightDM or GDM found; set it in your login manager")
             sw.redraw()
         self.bg(self.startup.autologin_status, show)
+
+    preview_edge = False
+
+    def _edge_block(self, on):
+        from . import startup as _st
+        if self.preview:
+            MainPages.preview_edge = on
+            self.toast("Preview: desktop swipes " + ("off" if on else "on"))
+            return
+        sw = self._edge_row.switch
+
+        def done(res):
+            ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
+            if not ok and sw.winfo_exists():
+                sw.set(not on)
+            self.toast(msg[:100])
+        self.bg(lambda: _st.edge_block(on), done)
 
     def _login_theme(self, on):
         import os as _os

@@ -112,5 +112,39 @@ class ScreenshotTests(unittest.TestCase):
                     self.assertEqual(session.screenshot(), (True, path))
 
 
+class EdgeBlockTests(unittest.TestCase):
+    def test_gnome_installs_and_enables_extension(self):
+        from tapdeck import startup
+        calls = []
+
+        def fake(cmd, timeout=None):
+            calls.append(cmd)
+            if cmd[:2] == ["gnome-extensions", "list"]:
+                return 0, ""
+            return 0, ""
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "ubuntu:GNOME", "HOME": home, "USERPROFILE": home}), \
+                mock.patch("tapdeck.privileged.run_user", fake), \
+                mock.patch("shutil.which", lambda n: "/usr/bin/" + n):
+            ok, msg = startup.edge_block(True)
+            dest = os.path.join(home, ".local", "share", "gnome-shell", "extensions", startup.KIOSK_UUID)
+            self.assertTrue(ok, msg)
+            self.assertTrue(os.path.isfile(os.path.join(dest, "extension.js")))
+        self.assertIn(["gnome-extensions", "enable", startup.KIOSK_UUID], calls)
+
+    def test_kde_top_edge(self):
+        from tapdeck import startup
+        calls = []
+        with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "KDE"}), \
+                mock.patch("tapdeck.privileged.run_user", lambda cmd, timeout=None: (calls.append(cmd), (0, ""))[1]), \
+                mock.patch("shutil.which", lambda n: "/usr/bin/" + n):
+            ok, _ = startup.edge_block(True)
+            self.assertTrue(ok)
+            startup.edge_block(False)
+        writes = [c for c in calls if "kwriteconfig6" in c[0]]
+        self.assertEqual(writes[0][-1], "None")
+        self.assertEqual(writes[1][-1], "--delete")
+
+
 if __name__ == "__main__":
     unittest.main()

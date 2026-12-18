@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.10
+- Fixed: the Tapdeck terminal works right after the update: Tapdeck now ships its terminal engine (pyte), so it no longer depends on a system package that updates could not install. Typing goes to the shell instead of Search.
+- Added "Block the desktop's edge swipes" (System → Startup → Advanced): pulling down from the top opens Tapdeck's panel, not the desktop bar (GNOME: a small extension, active after logging in again; KDE: the top screen edge).
+- Fixed: in on-top mode Tapdeck takes the focus back within a moment when the desktop grabs it, so the desktop bar disappears again.
+- Fixed: the search keyboard could look cut off while the page slid in; it now appears once the page stands still.
+
 ## 1.10.9
 - Fixed: typing in the Tapdeck terminal could open Search instead (and Backspace could go back): on the Terminal page every key now goes to the shell.
 - Fixed: when Tapdeck takes the focus back, it returns to the terminal or text field you were in.

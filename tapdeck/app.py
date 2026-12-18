@@ -53,6 +53,7 @@ class Tapdeck(MainPages):
         from . import terminal as _term
         _term.LAUNCH_HOOKS.append(lambda: self.call_soon(self.step_aside))
         root.bind("<FocusIn>", self._regain_top, add="+")
+        root.bind("<FocusOut>", self._lost_focus, add="+")
         self.apply_on_top()
         self._start_hotplug()
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
@@ -183,6 +184,23 @@ class Tapdeck(MainPages):
         self._keep_front()
         self._tick_full_job = self.root.after(1500, self._full_tick)
 
+    def _lost_focus(self, e=None):
+        """On-top mode: the desktop took the focus (a swipe from the screen edge, a notification),
+        so its top bar shows. Check again in a moment and take the focus back at once."""
+        if self.s["on_top"] and getattr(self, "_want_full", False) and not getattr(self, "_aside", False):
+            if not getattr(self, "_refocus_job", None):
+                self._refocus_job = self.root.after(200, self._refocus)
+
+    def _refocus(self):
+        self._refocus_job = None
+        try:
+            if self.root.focus_get() is not None or getattr(self, "_aside", False) or not self.s["on_top"]:
+                return                           # focus only moved inside Tapdeck, or an app is in front
+        except (tk.TclError, KeyError):
+            return
+        self._unfocused = 2                      # the watchdog's "lost it" path, right now
+        self._keep_front()
+
     def _keep_front(self):
         """GNOME and KDE show their top bar over a full-screen window as soon as it loses focus.
         In on-top mode, take focus back (and re-assert full screen) when nothing of ours has it,
@@ -196,8 +214,8 @@ class Tapdeck(MainPages):
             has_focus = True                    # a focused popup Tk doesn't know: leave it alone
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         covered = self.root.winfo_rooty() <= 0 and self.root.winfo_height() >= sh and self.root.winfo_width() >= sw
-        self._unfocused = 0 if (has_focus and covered) else getattr(self, "_unfocused", 0) + 1
-        if self._unfocused >= 2:                # ~3 s: not a passing blip
+        self._unfocused = 0 if (has_focus and covered) else max(getattr(self, "_unfocused", 0), 1) + 1
+        if self._unfocused >= 3:                # ~3 s: not a passing blip
             self._unfocused = 0
             try:
                 self.root.attributes("-fullscreen", False)
@@ -435,6 +453,7 @@ class Tapdeck(MainPages):
         self.body = new
         self._page_token = None
         self.current_page = None        # pages with async work set this again
+        self.sliding_in = bool(old is not None and direction and anim.ENABLED)   # heavy pages wait for it
         getattr(self, "page_" + page)(**kw)
         nav_active = {"home": "home", "search": "search", "system": "sys", "terminal": "term"}.get(
             page, "sys" if page.startswith("sys_") or page == "setup" else None)
