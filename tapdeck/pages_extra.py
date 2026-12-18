@@ -62,6 +62,7 @@ class MonitorPage:
         self.fan_box = tk.Frame(f, bg=p["bg"])
         self.fan_box.pack(fill="x", pady=(6, 0))
         self.fan_lbl = None
+        self.fan_rpm = None
         app.bg(self._fan_status, self._fan_show)
         self.adv = None
         Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
@@ -103,6 +104,7 @@ class MonitorPage:
                      bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
                      wraplength=560).pack(fill="x", pady=(4, 0))
         self.fan_lbl.configure(text=fan.describe(st))
+        self.fan_rpm = st.get("rpm")
         self.app.root.after(2000, lambda: self.alive() and self.app.bg(self._fan_status, self._fan_show))
 
     def _fan_set(self, profile):
@@ -147,7 +149,11 @@ class MonitorPage:
         if t is None:
             c["temp"].update("–", "no sensor", 0, self.app.pal["mut"])
         else:
-            c["temp"].update(f"{t:.0f} °C", "throttles at 80 °C" if t >= 70 else "fine", (t - 30) / 55, _level(t, 70, 80))
+            note = "throttles at 80 °C" if t >= 70 else "fine"
+            fan_rpm = getattr(self, "fan_rpm", None)
+            if fan_rpm is not None:
+                note = ("fan off" if fan_rpm == 0 else f"fan {fan_rpm} rpm") + (" · hot" if t >= 70 else "")
+            c["temp"].update(f"{t:.0f} °C", note, (t - 30) / 55, _level(t, 70, 80))
         m = s["mem"]
         mf = m["used"] / m["total"] if m["total"] else 0
         c["mem"].update(f"{mf * 100:.0f} %", f"{human_bytes(m['used'])} of {human_bytes(m['total'])}", mf, _level(mf * 100, 80, 92))
