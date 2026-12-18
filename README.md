@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.1)
+# Tapdeck version 1 (1.2)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -16,18 +16,40 @@ Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
 - **Drag to scroll** with fling, and taps that don't fire while you scroll.
 - **Animations**: pages slide in and out, tiles and rows sink when pressed, switches slide, toasts rise from the bottom, sheets slide up. Turn them off in Look & feel if you want maximum speed.
 
+### Simple first, Advanced when you need it
+Every page shows the one or two things you usually want, as big buttons and switches. The deeper options sit in a collapsed **Advanced** drawer at the bottom of the page (tap it to slide it open). **Hold** a tile or an app for extra actions.
+
+### Quick settings
+**Tap the status bar** (the ▾ on the right) and a panel slides down: big **Wi-Fi** and **Bluetooth** toggles (hold one to open its full page), a **brightness** slider, and shortcuts to Update, Terminal, Display and Power. Tap outside it, the grip, or Back to close it.
+
 ### Wi-Fi tile
 Status first: **connected network, mode (Normal / Monitor), signal, channel, IP**, per interface (switch between `wlan0`, `wlan1`, … when you have a USB adapter).
 - **Wi-Fi on/off** switch
 - **Monitor mode** switch. Tapdeck checks `iw phy` and greys the switch out when the adapter can't do it. (The Pi's built-in Wi-Fi usually can't; most USB adapters can.) Turning it off puts the interface back in normal mode and hands it back to NetworkManager.
 - **Networks** list, strongest first: tap one to **Connect**, **Disconnect** or **Forget**. Secured networks ask for the password on a full on-screen keyboard (shift, numbers, symbols, Show/Hide). **Other network…** joins a hidden one.
+- **Hotspot** switch: share this PocketTerm as a Wi-Fi network. First time it asks for a name and fills in a random 10-character password you can change.
+- Each network's menu shows channel and band (2.4 / 5 / 6 GHz) and a **Details** view (BSSID, rate).
 - Ethernet status underneath.
+- **Advanced**: the interface's MAC address, driver, regulatory country and supported modes; for the connected network **connect automatically**, **random MAC address**, **IP settings** (DHCP, static address with gateway and DNS, or custom DNS only) and **show saved password**; hotspot name and password.
 
 ### Bluetooth tile
-Power **on/off** switch (unblocks rfkill if needed), the connected device, paired devices, **Scan** for new ones, and per device **Pair and connect**, **Connect**, **Disconnect** or **Remove**.
+Power **on/off** switch (unblocks rfkill if needed), the connected device, paired devices, **Scan** for new ones, and per device **Pair and connect**, **Connect**, **Disconnect**, **Remove** or **Details** (type, battery level if the device reports it, Trust/Untrust).
+**Advanced**: **visible to others** (discoverable), **accept pairing requests**, and rename the adapter.
 
 ### Update tile
 One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt autoremove -y && apt clean` in the background with a progress bar (step 1–4 and percent from apt itself), the current package, a **Show details** log, and a summary at the end ("12 packages upgraded, 2 removed"). You can leave the page; the status bar shows "updating 45%". Configuration-file questions keep your current file, so nothing can hang waiting for input.
+- **Check for updates** only refreshes the package lists and shows what would be upgraded (old → new version).
+- When an update needs a restart, a banner with **Reboot** appears.
+- **Advanced**: full upgrade or safe upgrade (never removes packages), autoremove on/off, cache cleaning on/off, and **Repair interrupted installs** (`dpkg --configure -a`, then `apt -f install`).
+
+### Monitor tile
+Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **storage**, coloured green / yellow / red. Uptime and load underneath, and a warning when the Pi reports under-voltage or throttling (`vcgencmd`). **Advanced**: per-core load, network speed, and the busiest processes; tap one to end it (asks first; processes of other users need your password).
+
+### Favourites
+**Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use.
+
+### Display (System → Display)
+**Brightness** (real backlight via `brightnessctl` or sysfs, otherwise `xrandr` software dimming) and **Keep screen on**. **Advanced**: **rotation** (normal, left, right, upside down; the touchscreen is turned with it) with a 12-second **Keep / turn back** countdown so a wrong choice fixes itself, and **turn the screen off after** 1–30 min. Rotation uses `xrandr` on X11 and `kscreen-doctor` on KDE Wayland; the screen-off timer is X11 only (`xset`).
 
 ### The sudo password
 Anything that needs root asks for your password **inside Tapdeck** (with the on-screen keyboard). It is checked with `sudo -v`, kept **in memory only** until you quit (System → Power → Forget sudo password clears it), and passed to `sudo` on stdin. Wi-Fi changes are tried as your user first; Tapdeck only asks when NetworkManager refuses.
@@ -41,7 +63,9 @@ The app list is **not hardcoded**. Tapdeck reads the standard desktop menu entri
 | Item | What's in it |
 |---|---|
 | **Look & feel** | Theme (Dark / Graphite / Light / Contrast), 8 accent colours, text size S/M/L, 2/3/4 tiles per row, full screen auto/on/window, switches for animations, status bar and clock |
-| **Wi-Fi**, **Bluetooth**, **Update system** | Same pages as the home tiles |
+| **Quick settings** | The panel from the status bar, for when the status bar is hidden |
+| **Display** | Brightness, keep screen on, rotation, screen-off timer |
+| **Wi-Fi**, **Bluetooth**, **Update system**, **System monitor** | Same pages as the home tiles |
 | **Terminal** | Automatic or a fixed terminal (konsole, gnome-terminal, ptyxis, kgx, xfce4-terminal, qterminal, xterm and more), and what happens when an app ends: **Smart** / Close / Wait |
 | **PocketTerm35 setup** | Runs [`setup.sh`](https://github.com/QWavey/Unofficial-Setup-Waveshare-PocketTerm35) in a terminal with on/off switches for KDE, NetworkManager, Wi-Fi and reboot, plus a live check list: overlay lines, .dtbo file, Goodix touch, multitouch rule, eth0/wlan0 managed, systemd-networkd masked |
 | **Reload app list** | Re-reads the desktop menu |
@@ -106,6 +130,10 @@ tapdeck/
   privileged.py root jobs in the background, in-app sudo password
   anim.py       animation timing and easing
   preview.py    sample data for --preview
+  quick.py      quick settings panel
+  screen.py     brightness, rotation, screen blanking
+  monitor.py    CPU, memory, disk, network readings, processes
+  pages_extra.py Monitor and Display pages
 tests/          parsing tests: python -m unittest discover -s tests
 data/           menu entry and icon
 concepts/       the six layout concepts (open variants.html in a browser)
