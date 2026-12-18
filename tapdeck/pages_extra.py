@@ -312,11 +312,14 @@ class DisplayPage:
                           font=app.f_small, height=50).pack(fill="x")
             tk.Frame(body, bg=p["bg"], height=10).pack()
         tk.Frame(f, bg=p["bg"], height=8).pack()
-        Expander(f, p, "Advanced", adv, font=app.f_bold, small=app.f_small, sub="brightness control, rotation, screen-off timer").pack(fill="x")
+        Expander(f, p, "Advanced", adv, font=app.f_bold, small=app.f_small,
+                 sub="brightness control, rotation, screen-off timer",
+                 open_=getattr(self, "_adv_open", False)).pack(fill="x")
 
     def _method(self, m):
         app = self.app
         app.s.set("bright_method", m)
+        self._adv_open = True                 # stay in the drawer after the page redraws
         scr = app.screen
 
         def done(st):
