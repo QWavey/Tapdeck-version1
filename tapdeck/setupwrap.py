@@ -183,4 +183,4 @@ def page(app):
               ("ok", "Touch controller", "example: Goodix GT911 found"),
               ("warn", "systemd-networkd", "example: enabled (setup masks it)")])
     else:
-        threading.Thread(target=lambda: app.root.after(0, show, checks()), daemon=True).start()
+        threading.Thread(target=lambda: app.call_soon(show, checks()), daemon=True).start()

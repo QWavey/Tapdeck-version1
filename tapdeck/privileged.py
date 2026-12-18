@@ -40,7 +40,7 @@ class Root:
                 ok = False
             if ok:
                 self.password = pw
-            self.tk.after(0, done, ok)
+            _safe_after(self.tk, done, ok)
         threading.Thread(target=work, daemon=True).start()
 
     def forget(self):
@@ -76,14 +76,21 @@ class Root:
                     line = line.rstrip("\n")
                     lines.append(line)
                     if on_line:
-                        self.tk.after(0, on_line, line)
+                        _safe_after(self.tk, on_line, line)
                 rc = proc.wait()
             except OSError as exc:
                 lines.append(str(exc))
                 rc = 127
             if on_done:
-                self.tk.after(0, on_done, rc, "\n".join(lines))
+                _safe_after(self.tk, on_done, rc, "\n".join(lines))
         threading.Thread(target=work, daemon=True).start()
+
+
+def _safe_after(tk_root, fn, *args):
+    try:
+        tk_root.after(0, fn, *args)
+    except Exception:   # window already closed
+        pass
 
 
 def run_user(argv, timeout=20):

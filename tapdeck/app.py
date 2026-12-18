@@ -140,7 +140,7 @@ class Tapdeck(MainPages):
     def _tick_status(self):
         def work():
             snap = self.snapshot()
-            self.root.after(0, lambda: self._set_status(snap))
+            self.call_soon(self._set_status, snap)
         threading.Thread(target=work, daemon=True).start()
         self.root.after(10000, self._tick_status)
 
@@ -245,6 +245,14 @@ class Tapdeck(MainPages):
                 self.go("search", initial=e.char)
 
     # ------------------------------------------------------------ background work
+    def call_soon(self, fn, *args):
+        """Hand a result from a worker thread to the Tk thread. Quietly drops it when the
+        window is already closed (a worker can outlive the app on quit)."""
+        try:
+            self.root.after(0, fn, *args)
+        except (RuntimeError, tk.TclError):
+            pass
+
     def bg(self, fn, done=None):
         """Run fn() in a worker thread, then done(result) on the Tk thread."""
         def work():
@@ -253,7 +261,7 @@ class Tapdeck(MainPages):
             except Exception as exc:  # report instead of dying silently
                 res = (False, str(exc), False)
             if done:
-                self.root.after(0, done, res)
+                self.call_soon(done, res)
         threading.Thread(target=work, daemon=True).start()
 
     def as_root(self, reason, script, on_done, stdin_text=None, on_cancel=None, then=None):

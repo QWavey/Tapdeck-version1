@@ -30,15 +30,34 @@ class MainPages:
         tk.Label(parent, text=title, bg=self.pal["bg"], fg=self.pal["mut"], font=self.f_small, anchor="w").pack(
             fill="x", padx=4, pady=(12, 4))
 
+    FIRST_ROWS = 14      # built right away: a screenful and a bit
+    BATCH_ROWS = 24      # then added in batches so long lists don't freeze the screen
+
     def letter_rows(self, parent, apps):
-        """A–Z list with a letter header before each new letter."""
-        last = None
-        for app in apps:
-            if app.letter != last:
-                last = app.letter
-                tk.Label(parent, text=last, bg=self.pal["bg"], fg=self.pal["acc"], font=self.f_bold,
-                         anchor="w").pack(fill="x", padx=6, pady=(8, 0))
-            self.app_row(parent, app)
+        """A–Z list with a letter header before each new letter. Builds the first screenful
+        at once and the rest in small batches after the page has slid in."""
+        token = object()
+        self._rows_token = token
+        state = {"i": 0, "last": None}
+
+        def build(n):
+            end = min(len(apps), state["i"] + n)
+            for app in apps[state["i"]:end]:
+                if app.letter != state["last"]:
+                    state["last"] = app.letter
+                    tk.Label(parent, text=app.letter, bg=self.pal["bg"], fg=self.pal["acc"], font=self.f_bold,
+                             anchor="w").pack(fill="x", padx=6, pady=(8, 0))
+                self.app_row(parent, app)
+            state["i"] = end
+
+        def more():
+            if self._rows_token is not token or not parent.winfo_exists() or state["i"] >= len(apps):
+                return
+            build(self.BATCH_ROWS)
+            self.root.after(15, more)
+        build(self.FIRST_ROWS)
+        if state["i"] < len(apps):
+            self.root.after(260, more)   # after the slide animation
 
     def app_row(self, parent, app, sub=None):
         fav = app.id in self.s["favourites"]
@@ -206,8 +225,11 @@ class MainPages:
                          font=self.f_body).pack(pady=12)
             elif not found:
                 tk.Label(results.inner, text="No match.", bg=p["bg"], fg=p["mut"], font=self.f_body).pack(pady=12)
-            for a in found[:40]:
+            for a in found[:20]:
                 self.app_row(results.inner, a)
+            if len(found) > 20:
+                tk.Label(results.inner, text=f"{len(found) - 20} more: keep typing to narrow it down", bg=p["bg"],
+                         fg=p["mut"], font=self.f_small).pack(pady=6)
             results.scroll_top()
 
         def key(k):
@@ -244,7 +266,13 @@ class MainPages:
 
         entry.bind("<Key>", physical)
         entry.bind("<Return>", lambda e: key("\n"))
-        var.trace_add("write", render)
+        pending = {"job": None}
+
+        def render_soon(*_):
+            if pending["job"]:
+                self.root.after_cancel(pending["job"])
+            pending["job"] = self.root.after(140, render)   # wait for a pause in typing
+        var.trace_add("write", render_soon)
         render()
         entry.focus_set()
         entry.icursor("end")
