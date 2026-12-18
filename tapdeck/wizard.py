@@ -46,7 +46,7 @@ def run(app, i=0):
         def accent(v):
             app._set("accent", v)
             run(app, i)
-        Swatches(body, p, ACCENTS, app.s["accent"], accent, size=46).pack(anchor="w", pady=(10, 0))
+        Swatches(body, p, ACCENTS, app.s["accent"], accent, size=46, bg=p["tile"]).pack(anchor="w", pady=(10, 0))
     elif key == "sound":
         def pick(v):
             app.s.set("tap_sound", v)

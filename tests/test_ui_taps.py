@@ -38,6 +38,33 @@ class TapTests(unittest.TestCase):
         self.app.shutdown()
         self.cfg.cleanup()
 
+    def test_whats_new_after_update_not_wizard(self):
+        """An existing user (welcomed, older version seen) gets 'What's new', never the wizard;
+        a fresh start the next time shows nothing."""
+        from tapdeck.app import Tapdeck
+        self.app.s.set("seen_version", "1.9.0")
+        self.app.shutdown()
+        self.root = tk.Tk()
+        self.app = Tapdeck(self.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
+        self.pump(1.4)
+        self.assertIsNotNone(self.app.overlay, "What's new is shown after an update")
+        texts = []
+
+        def walk(w):
+            for c in w.winfo_children():
+                if isinstance(c, tk.Label):
+                    texts.append(c.cget("text"))
+                walk(c)
+        walk(self.app.overlay)
+        self.assertTrue(any(t.startswith("Updated to Tapdeck") for t in texts), texts)
+        self.assertFalse(any("Skip wizard" in t for t in texts))
+        self.app.close_overlay()
+        self.app.shutdown()
+        self.root = tk.Tk()
+        self.app = Tapdeck(self.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
+        self.pump(1.4)
+        self.assertIsNone(self.app.overlay, "shown only once per version")
+
     def pump(self, seconds):
         """Run Tk's real main loop for a while (worker threads can only hand results to Tk
         while mainloop runs, exactly as in the app)."""

@@ -415,12 +415,13 @@ class Segmented(tk.Frame):
 
 
 class Swatches(tk.Frame):
-    def __init__(self, master, pal, colors, value, on_change, size=48):
-        super().__init__(master, bg=pal["bg"])
+    def __init__(self, master, pal, colors, value, on_change, size=48, bg=None):
+        super().__init__(master, bg=bg or pal["bg"])
         self.pal, self.value, self.on_change = pal, value, on_change
         self.cells = []
         for i, (name, col) in enumerate(colors.items()):
-            c = _Swatch(self, pal, col, name == value, command=lambda n=name: self._pick(n), width=size, height=size)
+            c = _Swatch(self, pal, col, name == value, command=lambda n=name: self._pick(n), width=size, height=size,
+                        bg=self["bg"])
             c.grid(row=0, column=i, padx=(0 if i == 0 else 6, 0))
             self.cells.append((name, c))
 

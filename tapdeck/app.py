@@ -58,6 +58,8 @@ class Tapdeck(MainPages):
         self._tick_status()
         from . import __version__
         last = self.s["seen_version"]
+        if not last and self.s["welcomed"]:
+            last = "1.9.0"          # updated from before "What's new" existed: show what came since
         if last != __version__:
             self.s.set("seen_version", __version__)
         if not self.s["welcomed"]:
