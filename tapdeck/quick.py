@@ -4,7 +4,7 @@ import time
 import tkinter as tk
 
 from . import anim
-from .ui import Button, Pressable, Slider, draw_icon, round_rect
+from .ui import Button, Pressable, Segmented, Slider, draw_icon, round_rect
 
 
 class QuickToggle(Pressable):
@@ -129,6 +129,35 @@ def open_quick(app):
         vstate["muted"] = not vstate["muted"]
         mute_btn.redraw()
         app.bg(lambda: app.audio.set_muted(vstate["tool"], vstate["muted"]))
+
+    # -- performance mode
+    prow = tk.Frame(panel, bg=p["tile"])
+    prow.pack(fill="x", pady=(8, 0))
+    pstate = {"how": None}
+
+    def set_perf(mode):
+        def done(res):
+            ok, msg, script = res
+            if not ok and script:
+                app.as_root("change the performance mode", script,
+                            lambda rc, o: app.toast(("Mode: " + dict(perf.MODES)[mode]) if rc == 0 else o[-90:]))
+            else:
+                app.toast(("Mode: " + dict(perf.MODES)[mode]) if ok else msg[:90])
+        if app.preview:
+            app.toast("Preview: mode " + dict(perf.MODES)[mode])
+            return
+        app.bg(lambda: perf.set_mode(pstate["how"], mode), done)
+
+    def show_perf(st):
+        if not prow.winfo_exists() or not isinstance(st, dict) or not st.get("how"):
+            return
+        pstate["how"] = st["how"]
+        Segmented(prow, p, perf.MODES, st["mode"], set_perf, font=app.f_small, height=44).pack(fill="x")
+    from . import perf
+    if app.preview:
+        show_perf({"how": "ppd", "mode": "balanced"})
+    else:
+        app.bg(perf.status, show_perf)
 
     # -- shortcuts
     sc = tk.Frame(panel, bg=p["tile"])

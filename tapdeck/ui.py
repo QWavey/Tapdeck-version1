@@ -194,9 +194,13 @@ class Pressable(tk.Canvas):
                 p._cancel_long()
                 p._animate_press(0.0, 120)
 
+    tap_hook = None    # set by the app: plays the tap sound
+
     def _down(self, e):
         self.pressed = True
         self._long_fired = False
+        if Pressable.tap_hook and self.command:
+            Pressable.tap_hook()
         self._animate_press(1.0, 70)
         if self.on_long:
             self._long_job = self._root().after(self.LONG_MS, self._fire_long)

@@ -151,6 +151,8 @@ class MainPages:
         def exited(sess):
             if on_done:
                 self.call_soon(on_done, sess)
+            if sess.command is None:                # 'exit' in a shell closes its tab, like a terminal window
+                self.call_soon(self.term_close, sess)
         cls = termmod.DemoSession if self.preview else termmod.Session
         cols, rows = self.term_size()
         try:
@@ -704,6 +706,10 @@ class MainPages:
         tk.Frame(f, bg=p["bg"], height=8).pack()
         Expander(f, p, "Home screen tiles", build_tiles, font=self.f_bold, small=self.f_small,
                  sub="show or hide each tile").pack(fill="x")
+        self._section(f, "Tap sound")
+        Segmented(f, p, [("off", "Off"), ("low", "Soft"), ("medium", "Medium"), ("high", "Loud")], self.s["tap_sound"],
+                  lambda v: (self.s.set("tap_sound", v), v != "off" and __import__("tapdeck.sound", fromlist=["play"]).play(v)),
+                  font=self.f_bold).pack(fill="x")
         self._section(f, "Behaviour")
         for key, title, sub in (("animations", "Animations", "slides, switches, press feedback"),
                                 ("show_status", "Status bar", "network, temperature, clock at the top"),
@@ -812,6 +818,28 @@ class MainPages:
         for icon, title, sub, cmd in rows:
             Row(f, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,
                 height=66, width=500, chevron=False).pack(fill="x")
+
+        def adv(body):
+            Row(body, p, "Really power off (Pi 5)", "if 'Power off' only sleeps and wakes up again", icon="power",
+                font=self.f_bold, small=self.f_small, height=62, width=500, chevron=False,
+                command=lambda: self.confirm(
+                    "Really power off on shutdown?",
+                    "Sets the Pi 5 firmware to cut power when it shuts down (POWER_OFF_ON_HALT=1) and not to wake "
+                    "from GPIO (WAKE_ON_GPIO=0). Takes effect after the next reboot. Start it again with the power button.",
+                    "Set it", self._eeprom_poweroff)).pack(fill="x")
+        tk.Frame(f, bg=p["bg"], height=6).pack()
+        Expander(f, p, "Advanced", adv, font=self.f_bold, small=self.f_small, sub="Pi 5 power-off setting").pack(fill="x")
+
+    def _eeprom_poweroff(self):
+        if self.preview:
+            self.toast("Preview: the firmware setting would be applied")
+            return
+        script = ("command -v rpi-eeprom-config >/dev/null || { echo 'rpi-eeprom-config is missing "
+                  "(package rpi-eeprom)'; exit 1; }; t=$(mktemp); rpi-eeprom-config > \"$t\" && "
+                  "sed -i '/^POWER_OFF_ON_HALT=/d;/^WAKE_ON_GPIO=/d' \"$t\" && "
+                  "printf 'POWER_OFF_ON_HALT=1\\nWAKE_ON_GPIO=0\\n' >> \"$t\" && rpi-eeprom-config --apply \"$t\"")
+        self.as_root("change the Pi 5 power-off setting", script,
+                     lambda rc, out: self.toast("Set. It applies after the next reboot." if rc == 0 else out.strip()[-110:]))
 
     def _lock(self):
         self.bg(self.session.lock, lambda r: None if r[0] else self.toast("Lock failed: " + r[1][:80]))

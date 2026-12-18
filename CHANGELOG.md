@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.0
+- **Terminal look**: concept #1 "Graphite Gold" (grey background, yellow text; recognized commands blue, unknown red, underlined), smoother drawing (only changed rows).
+- **`exit` closes the tab** (and the terminal page when it was the last one). **Root sessions** show `root` in green and a `#` on the tab.
+- **Tap sounds**: a soft synthesized click on every tap (Look & feel → Tap sound: off / soft / medium / loud).
+- **Performance modes** in quick settings: Power saver / Balanced / Performance (power-profiles-daemon, or the CPU governor).
+- **System on-screen keyboard**: on first start Tapdeck asks once whether to turn off GNOME's / KDE's / onboard / squeekboard (Tapdeck has its own).
+- **Brightness** also via DDC/CI (`ddcutil`) and KDE Wayland (`kscreen-doctor`).
+- **Power → Advanced → Really power off (Pi 5)**: sets the firmware so shutdown cuts power instead of halting and waking up again.
+
 ## 1.6.0
 - **Tapdeck terminal**: a built-in terminal page (pty + pyte: colours, full-screen apps like htop/nano, scrollback by dragging). Session tabs, touch key row (Esc, Tab, Ctrl, Alt, arrows), on-screen keyboard, Restart/Close when a program ends. Terminal apps from the menu open here; graphical apps start directly. ⋯ → open the session in the desktop's normal terminal. The nav-bar Terminal button opens it.
 - **Tapdeck updates run in the Tapdeck terminal**, showing every `[ OK ]` / `[FAIL]` check; sudo can ask for the password there.

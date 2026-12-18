@@ -33,6 +33,8 @@ DEFAULTS = {
     "updates_available": -1,   # from the last check; -1 = unknown
     "tile_order": [],          # home tile labels in the user's order (others follow in default order)
     "hide_cursor": True,
+    "tap_sound": "medium",      # off | low | medium | high
+    "osk_asked": False,
     "apps_in": "tapdeck",      # tapdeck | desktop : where terminal apps open
     "term_font": 15,        # hidden while full screen
     "on_top": False,           # full screen above every other window (steps aside for launched apps)

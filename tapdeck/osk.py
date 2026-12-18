@@ -1,0 +1,63 @@
+"""The desktop's own on-screen keyboard (GNOME, KDE/Maliit, onboard, squeekboard) can pop up over
+Tapdeck. Tapdeck has its own keyboard, so it offers (once) to turn the system one off."""
+import os
+import shutil
+import subprocess
+
+from .privileged import run_user
+
+
+def _kde_cfg():
+    for tool in ("kreadconfig6", "kreadconfig5"):
+        if shutil.which(tool):
+            return tool
+    return None
+
+
+def detect():
+    """List of what is on: 'gnome', 'kde', 'onboard', 'squeekboard'."""
+    on = []
+    if shutil.which("gsettings"):
+        rc, out = run_user(["gsettings", "get", "org.gnome.desktop.a11y.applications", "screen-keyboard-enabled"])
+        if rc == 0 and out.strip() == "true":
+            on.append("gnome")
+    tool = _kde_cfg()
+    if tool:
+        rc, out = run_user([tool, "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod"])
+        if rc == 0 and out.strip():
+            on.append("kde")
+    for name in ("onboard", "squeekboard"):
+        if shutil.which("pgrep"):
+            rc, _ = run_user(["pgrep", "-x", name])
+            if rc == 0:
+                on.append(name)
+    return on
+
+
+def disable(which):
+    """Turn off what detect() found. Returns (ok, message)."""
+    errors = []
+    if "gnome" in which:
+        rc, out = run_user(["gsettings", "set", "org.gnome.desktop.a11y.applications", "screen-keyboard-enabled", "false"])
+        if rc != 0:
+            errors.append(out)
+    if "kde" in which:
+        w = "kwriteconfig6" if shutil.which("kwriteconfig6") else "kwriteconfig5"
+        rc, out = run_user([w, "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod", ""])
+        if rc != 0:
+            errors.append(out)
+        for q in ("qdbus6", "qdbus"):
+            if shutil.which(q):
+                run_user([q, "org.kde.KWin", "/KWin", "reconfigure"])
+                break
+    for name in ("onboard", "squeekboard"):
+        if name in which:
+            auto = os.path.expanduser(f"~/.config/autostart/{name}-autostart.desktop")
+            try:
+                os.makedirs(os.path.dirname(auto), exist_ok=True)
+                with open(auto, "w", encoding="utf-8") as fh:
+                    fh.write(f"[Desktop Entry]\nType=Application\nName={name}\nHidden=true\n")
+            except OSError as exc:
+                errors.append(str(exc))
+            subprocess.run(["pkill", "-x", name], capture_output=True)
+    return (not errors), "; ".join(e for e in errors if e)

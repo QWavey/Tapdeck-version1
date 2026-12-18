@@ -51,6 +51,18 @@ def status():
     xo = _xrandr_output()
     if xo:
         return {"mode": "xrandr", "value": max(0.0, min(1.0, xo[1])), "detail": xo[0]}
+    if os.environ.get("XDG_SESSION_TYPE") == "wayland" and shutil.which("kscreen-doctor"):
+        rc, out = run_user(["kscreen-doctor", "-o"], timeout=6)
+        out = re.sub(r"\x1b\[[0-9;]*m", "", out)
+        name = re.search(r"Output:\s*\d+\s+(\S+)\s+enabled", out)
+        bri = re.search(r"Brightness:\s*(\d+)", out)
+        if name:
+            return {"mode": "kscreen", "value": int(bri.group(1)) / 100 if bri else 1.0, "detail": name.group(1)}
+    if shutil.which("ddcutil"):
+        rc, out = run_user(["ddcutil", "getvcp", "10", "--brief"], timeout=8)
+        m = re.search(r"VCP 10 C (\d+) (\d+)", out) if rc == 0 else None
+        if m:
+            return {"mode": "ddc", "value": int(m.group(1)) / max(1, int(m.group(2))), "detail": "DDC/CI"}
     return {"mode": None, "value": 1.0, "detail": "no adjustable backlight on this screen"}
 
 
@@ -78,6 +90,13 @@ def set_level(mode, value):
             return True, "", None
         except OSError:
             return False, "needs root", f"echo {int(level)} > {path}"
+    if mode == "kscreen":
+        st = status()
+        rc, out = run_user(["kscreen-doctor", f"output.{st['detail']}.brightness.{round(v * 100)}"], timeout=8)
+        return rc == 0, out, None
+    if mode == "ddc":
+        rc, out = run_user(["ddcutil", "setvcp", "10", str(round(v * 100))], timeout=10)
+        return rc == 0, out, None
     if mode == "xrandr":
         xo = _xrandr_output()
         if not xo:

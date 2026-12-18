@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.6)
+# Tapdeck version 1 (1.7)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.

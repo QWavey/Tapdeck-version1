@@ -88,6 +88,8 @@ class TerminalPage:
             title = (s.title[:12] + "…") if len(s.title) > 13 else s.title
             if not s.alive:
                 title += " ✓" if s.exit_code == 0 else " ✗"
+            elif getattr(s, "is_root", False):
+                title = "# " + title            # running as root
             Button(self.top, p, title, kind="primary" if i == a.term_cur else "normal", font=a.f_small,
                    height=36, width=110, bg=CHROME, command=lambda i=i: self._switch(i)).pack(side="left", padx=(4, 0), pady=3)
         Button(self.top, p, "+", font=a.f_bold, height=36, width=40, bg=CHROME,
@@ -259,6 +261,16 @@ class TerminalPage:
             cur = s.screen.cursor
             lines = [[(ch.data, ch.fg, ch.bg, ch.bold, ch.reverse, ch.underscore) for ch in (buf[y][x] for x in range(cols))]
                      for y in range(rows)]
+            # a root shell (after sudo -i / sudo su): paint 'root' in the prompt green and mark the tab
+            for line in lines:
+                if "".join(c[0] for c in line[:5]) == "root@":
+                    for i in range(4):
+                        line[i] = (line[i][0], "brightgreen", line[i][2], True, False, False)
+            cur_text = "".join(c[0] for c in lines[cur.y]) if 0 <= cur.y < rows else ""
+            was_root = getattr(s, "is_root", False)
+            s.is_root = cur_text.startswith("root@") or cur_text.lstrip().startswith("#") and "@" not in cur_text
+            if s.is_root != was_root:
+                self.app.root.after(0, self._tabs)
             cx, cy, hidden = cur.x, cur.y, cur.hidden
             at_bottom = not getattr(s.screen, "history", None) or s.screen.history.position >= s.screen.history.size
         cache = getattr(self, "_rows", None)

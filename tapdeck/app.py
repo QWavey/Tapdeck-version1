@@ -44,6 +44,8 @@ class Tapdeck(MainPages):
         self.build()
         from .keynav import KeyNav
         self.keynav = KeyNav(self)
+        from . import sound
+        Pressable.tap_hook = lambda: self.s["tap_sound"] != "off" and sound.play(self.s["tap_sound"])
         from . import terminal as _term
         _term.LAUNCH_HOOKS.append(lambda: self.call_soon(self.step_aside))
         root.bind("<FocusIn>", self._regain_top, add="+")
@@ -52,6 +54,8 @@ class Tapdeck(MainPages):
         self._tick_status()
         if not self.s["welcomed"]:
             root.after(600, self.welcome)
+        elif not self.s["osk_asked"] and not self.preview:
+            root.after(1500, self.ask_osk)
 
     def _setup_backends(self):
         if self.preview:
@@ -567,6 +571,23 @@ class Tapdeck(MainPages):
                  validate=None, keep_open=False):
         """Full-screen text input with the on-screen keyboard. on_submit(text, dialog)."""
         return TextDialog(self, title, prompt, on_submit, secret, ok_label, initial, on_cancel, validate)
+
+    def ask_osk(self):
+        """Once: the desktop's own on-screen keyboard pops up over Tapdeck; offer to turn it off."""
+        from . import osk
+
+        def found(which):
+            if not isinstance(which, list) or not which or self.overlay is not None:
+                if isinstance(which, list):
+                    self.s.set("osk_asked", True)
+                return
+            self.s.set("osk_asked", True)
+            self.confirm("Turn off the system keyboard?",
+                         "The desktop's on-screen keyboard can pop up over Tapdeck. Tapdeck has its own keyboard. "
+                         "Turn the system one off? (y/n)", "Yes, turn it off",
+                         lambda: self.bg(lambda: osk.disable(which),
+                                         lambda r: self.toast("System keyboard off" if r[0] else "Could not: " + r[1][:80])))
+        self.bg(osk.detect, found)
 
     def reboot_required(self):
         if self.preview:
