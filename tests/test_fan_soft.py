@@ -83,5 +83,15 @@ class SoftBrightnessTests(unittest.TestCase):
             self.assertIsNone(screen._soft_args())
 
 
+class BrightnessMethodTests(unittest.TestCase):
+    def test_preferred_method_first_then_fallback(self):
+        dets = {n: (lambda n=n: {"mode": n, "value": 0.5, "detail": n}) for n, _ in screen.METHODS}
+        dets["kscreen"] = lambda: None                      # not available here
+        with mock.patch.object(screen, "METHODS", [(n, dets[n]) for n, _ in screen.METHODS]):
+            self.assertEqual(screen.status()["mode"], "soft")
+            self.assertEqual(screen.status("xrandr")["mode"], "xrandr")
+            self.assertEqual(screen.status("kscreen")["mode"], "soft")   # falls back to the automatic order
+
+
 if __name__ == "__main__":
     unittest.main()

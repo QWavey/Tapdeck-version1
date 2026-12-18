@@ -253,7 +253,7 @@ class DisplayPage:
         from .pages_conn import _loading
         _loading(app, self.area.inner, "Reading display settings…")
         scr = app.screen
-        app.bg(lambda: (scr.status(), scr.rotation(), scr.blanking()), self._loaded)
+        app.bg(lambda: (scr.status(app.s["bright_method"]), scr.rotation(), scr.blanking()), self._loaded)
 
     def alive(self):
         return self.app._page_token is self.token and self.area.winfo_exists()
@@ -290,6 +290,15 @@ class DisplayPage:
                       font=app.f_bold, small=app.f_small).pack(fill="x")
 
         def adv(body):
+            from .screen import METHOD_LABELS
+            app._section(body, "Brightness control")
+            Segmented(body, p, METHOD_LABELS[:4], app.s["bright_method"] if app.s["bright_method"] in
+                      dict(METHOD_LABELS[:4]) else "auto", self._method, font=app.f_small, height=48).pack(fill="x")
+            Segmented(body, p, METHOD_LABELS[4:], app.s["bright_method"] if app.s["bright_method"] in
+                      dict(METHOD_LABELS[4:]) else None, self._method, font=app.f_small, height=48).pack(fill="x", pady=(4, 0))
+            tk.Label(body, text="If the slider does nothing, pick the method your screen uses. "
+                                "Unavailable ones fall back to Automatic.", bg=p["bg"], fg=p["mut"], font=app.f_small,
+                     anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4, pady=(4, 0))
             app._section(body, "Rotation" + ("" if self.rot["how"] else " (not supported in this session)"))
             if self.rot["how"]:
                 Segmented(body, p, ROT_LABELS, self.rot["value"], self._rotate, font=app.f_small, height=50).pack(fill="x")
@@ -303,7 +312,22 @@ class DisplayPage:
                           font=app.f_small, height=50).pack(fill="x")
             tk.Frame(body, bg=p["bg"], height=10).pack()
         tk.Frame(f, bg=p["bg"], height=8).pack()
-        Expander(f, p, "Advanced", adv, font=app.f_bold, small=app.f_small, sub="rotation, screen-off timer").pack(fill="x")
+        Expander(f, p, "Advanced", adv, font=app.f_bold, small=app.f_small, sub="brightness control, rotation, screen-off timer").pack(fill="x")
+
+    def _method(self, m):
+        app = self.app
+        app.s.set("bright_method", m)
+        scr = app.screen
+
+        def done(st):
+            if not self.alive() or not isinstance(st, dict):
+                return
+            self.bri = st
+            if m != "auto" and st["mode"] != m:
+                from .screen import METHOD_LABELS
+                app.toast(f"{dict(METHOD_LABELS)[m]} is not available here; using {st['mode'] or 'none'}")
+            self.render()
+        app.bg(lambda: scr.status(m), done)
 
     def _bright(self, v, final):
         import time

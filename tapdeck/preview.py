@@ -289,8 +289,9 @@ class PreviewRoot:
 class PreviewScreen:
     value = 0.8
 
-    def status(self):
-        return {"mode": "backlight", "value": PreviewScreen.value, "detail": "sample backlight"}
+    def status(self, prefer="auto"):
+        mode = prefer if prefer in ("soft", "xrandr") else "backlight"
+        return {"mode": mode, "value": PreviewScreen.value, "detail": "sample " + mode}
 
     def set_level(self, mode, value):
         PreviewScreen.value = value

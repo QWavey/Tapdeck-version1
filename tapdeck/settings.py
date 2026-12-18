@@ -36,6 +36,7 @@ DEFAULTS = {
     "tap_sound": "medium",      # off | low | medium | high
     "osk_asked": False,
     "auto_update": True,
+    "bright_method": "auto",    # Display → Advanced: which brightness control to use
     "seen_version": "",         # last version whose "What's new" was shown        # check for Tapdeck and system updates every 3 hours
     "osk_disabled": [],         # which system keyboards Tapdeck turned off (to turn exactly those back on)
     "apps_in": "tapdeck",      # tapdeck | desktop : where terminal apps open

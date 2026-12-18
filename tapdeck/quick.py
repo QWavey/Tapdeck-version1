@@ -242,7 +242,7 @@ def open_quick(app, drag=False):
         except Exception:
             res["audio"] = {"tool": None, "volume": 0, "muted": False}
         try:
-            res["screen"] = app.screen.status()
+            res["screen"] = app.screen.status(app.s["bright_method"])
         except Exception:
             res["screen"] = {"mode": None, "value": 1.0, "detail": "unavailable"}
         return res

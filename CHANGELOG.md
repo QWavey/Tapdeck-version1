@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.10.4
+- Added a brightness control chooser in Display → Advanced (Automatic, Soft Brightness Plus, backlight, xrandr, KDE, DDC/CI) for screens where the automatic pick has no effect.
+
 ## 1.10.3
 - Added "What's new" and "Setup wizard" buttons on System → About.
 - Added Fan, Setup wizard, Tap sounds and What's new to Search.

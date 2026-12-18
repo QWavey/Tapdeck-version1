@@ -68,36 +68,70 @@ def _soft_args():
     return None
 
 
-def status():
-    """{"mode": "soft"|"backlight"|"xrandr"|"kscreen"|"ddc"|None, "value": 0..1, "detail": str}"""
+def _det_soft():
     soft = _soft_args()
     _SOFT_CACHE["args"] = soft
-    if soft:                                # the user's own GNOME brightness slider uses this
-        rc, out = run_user(soft + ["get", SOFT_SCHEMA, SOFT_KEY], timeout=5)
-        try:
-            v = float(out.strip())
-        except ValueError:
-            v = 1.0
-        return {"mode": "soft", "value": max(0.0, min(1.0, v)), "detail": "Soft Brightness Plus", "args": soft}
+    if not soft:
+        return None
+    rc, out = run_user(soft + ["get", SOFT_SCHEMA, SOFT_KEY], timeout=5)
+    try:
+        v = float(out.strip())
+    except ValueError:
+        v = 1.0
+    return {"mode": "soft", "value": max(0.0, min(1.0, v)), "detail": "Soft Brightness Plus"}
+
+
+def _det_backlight():
     bl = _backlight()
-    if bl:
-        d, cur, mx = bl
-        return {"mode": "backlight", "value": cur / mx, "detail": os.path.basename(d)}
+    if not bl:
+        return None
+    d, cur, mx = bl
+    return {"mode": "backlight", "value": cur / mx, "detail": os.path.basename(d)}
+
+
+def _det_xrandr():
     xo = _xrandr_output()
-    if xo:
-        return {"mode": "xrandr", "value": max(0.0, min(1.0, xo[1])), "detail": xo[0]}
-    if os.environ.get("XDG_SESSION_TYPE") == "wayland" and shutil.which("kscreen-doctor"):
-        rc, out = run_user(["kscreen-doctor", "-o"], timeout=6)
-        out = re.sub(r"\x1b\[[0-9;]*m", "", out)
-        name = re.search(r"Output:\s*\d+\s+(\S+)\s+enabled", out)
-        bri = re.search(r"Brightness:\s*(\d+)", out)
-        if name:
-            return {"mode": "kscreen", "value": int(bri.group(1)) / 100 if bri else 1.0, "detail": name.group(1)}
-    if shutil.which("ddcutil"):
-        rc, out = run_user(["ddcutil", "getvcp", "10", "--brief"], timeout=8)
-        m = re.search(r"VCP 10 C (\d+) (\d+)", out) if rc == 0 else None
-        if m:
-            return {"mode": "ddc", "value": int(m.group(1)) / max(1, int(m.group(2))), "detail": "DDC/CI"}
+    return {"mode": "xrandr", "value": max(0.0, min(1.0, xo[1])), "detail": xo[0]} if xo else None
+
+
+def _det_kscreen():
+    if os.environ.get("XDG_SESSION_TYPE") != "wayland" or not shutil.which("kscreen-doctor"):
+        return None
+    rc, out = run_user(["kscreen-doctor", "-o"], timeout=6)
+    out = re.sub(r"\x1b\[[0-9;]*m", "", out)
+    name = re.search(r"Output:\s*\d+\s+(\S+)\s+enabled", out)
+    bri = re.search(r"Brightness:\s*(\d+)", out)
+    if not name:
+        return None
+    return {"mode": "kscreen", "value": int(bri.group(1)) / 100 if bri else 1.0, "detail": name.group(1)}
+
+
+def _det_ddc():
+    if not shutil.which("ddcutil"):
+        return None
+    rc, out = run_user(["ddcutil", "getvcp", "10", "--brief"], timeout=8)
+    m = re.search(r"VCP 10 C (\d+) (\d+)", out) if rc == 0 else None
+    return {"mode": "ddc", "value": int(m.group(1)) / max(1, int(m.group(2))), "detail": "DDC/CI"} if m else None
+
+
+# automatic order: the user's own GNOME slider first, then hardware, then software dimming
+METHODS = [("soft", _det_soft), ("backlight", _det_backlight), ("xrandr", _det_xrandr),
+           ("kscreen", _det_kscreen), ("ddc", _det_ddc)]
+METHOD_LABELS = [("auto", "Automatic"), ("soft", "Soft Brightness"), ("backlight", "Backlight"),
+                 ("xrandr", "xrandr"), ("kscreen", "KDE"), ("ddc", "DDC/CI")]
+
+
+def status(prefer="auto"):
+    """{"mode": "soft"|"backlight"|"xrandr"|"kscreen"|"ddc"|None, "value": 0..1, "detail": str}.
+    prefer: a method to try first (Display → Advanced); "auto" = the order above."""
+    order = sorted(METHODS, key=lambda m: m[0] != prefer)
+    for _name, det in order:
+        try:
+            st = det()
+        except (OSError, ValueError):
+            st = None
+        if st:
+            return st
     return {"mode": None, "value": 1.0, "detail": "no adjustable backlight on this screen"}
 
 
@@ -132,7 +166,7 @@ def set_level(mode, value):
         except OSError:
             return False, "needs root", f"echo {int(level)} > {path}"
     if mode == "kscreen":
-        st = status()
+        st = _det_kscreen() or {"detail": ""}
         rc, out = run_user(["kscreen-doctor", f"output.{st['detail']}.brightness.{round(v * 100)}"], timeout=8)
         return rc == 0, out, None
     if mode == "ddc":
