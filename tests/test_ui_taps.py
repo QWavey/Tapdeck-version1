@@ -162,6 +162,26 @@ class TapTests(unittest.TestCase):
         self.assertFalse(bool(self.root.attributes("-topmost")))
         self.assertEqual(self.errors, [])
 
+    def test_terminal_exit_closes_tab_and_root_marker(self):
+        from tapdeck import term
+        if term.pyte is None:
+            self.skipTest("pyte not installed")
+        app = self.app
+        app.open_terminal()
+        self.pump(0.6)
+        self.assertEqual(len(app.sessions), 1)
+        shell = app.sessions[0]
+        with shell.lock:                       # the shell becomes root (as after `sudo -i`)
+            shell.stream.feed(b"\r\nroot@pocketterm:~# ")
+            shell.dirty = True
+        self.pump(0.4)
+        self.assertTrue(getattr(shell, "is_root", False), "root prompt is detected")
+        shell.close()                          # like typing `exit`
+        self.pump(0.6)
+        self.assertEqual(app.sessions, [], "exit closes the shell's tab")
+        self.assertNotEqual(app.stack[-1][0], "terminal", "and leaves the terminal page when it was the last tab")
+        self.assertEqual(self.errors, [])
+
     def _all(self, w):
         out = []
         for c in w.winfo_children():
