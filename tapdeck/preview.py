@@ -366,3 +366,47 @@ class PreviewSession:
         time.sleep(1.5)
         return [("Router 192.168.1.1", True, "3 ms"), ("DNS lookup", True, "debian.org → 151.101.2.132 in 24 ms"),
                 ("Internet", True, "reached deb.debian.org in 41 ms")]
+
+
+class PreviewFiles:
+    """The real file code, pointed at a sample folder tree in a temp directory."""
+
+    def __init__(self):
+        import tempfile
+        from . import files as real
+        self.real = real
+        self.root = tempfile.mkdtemp(prefix="tapdeck-preview-")
+        tree = {"Downloads/kali-2025.4-rpi.img.xz": 2_400_000, "Downloads/notes.txt": 420,
+                "Documents/setup-log.txt": 5_120, "Documents/wifi-survey.csv": 18_000,
+                "Pictures/Screenshots/tapdeck-20261218-1830.png": 48_000, "captures/home-net.pcapng": 1_900_000,
+                "scripts/backup.sh": 900, "README.md": 1_300, ".bashrc": 3_500}
+        for rel, size in tree.items():
+            full = os.path.join(self.root, rel)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "wb") as fh:
+                fh.write(b"x" * size)
+
+    def home(self):
+        return self.root
+
+    def places(self):
+        return [("Home", self.root)] + [(d, os.path.join(self.root, d)) for d in ("Downloads", "Documents", "Pictures")]
+
+    def list_dir(self, path, show_hidden=False, sort="name"):
+        return self.real.list_dir(path, show_hidden, sort)
+
+    def open_default(self, path):
+        return True, ""
+
+    def rename(self, path, new):
+        return self.real.rename(path, new)
+
+    def mkdir(self, parent, name):
+        return self.real.mkdir(parent, name)
+
+    def trash(self, path):
+        import shutil
+        dest = os.path.join(self.root, ".Trash")
+        os.makedirs(dest, exist_ok=True)
+        shutil.move(path, os.path.join(dest, os.path.basename(path)))
+        return True, ""

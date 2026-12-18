@@ -1,0 +1,158 @@
+"""Files page: big touch rows, places shortcuts, file actions, Advanced drawer."""
+import os
+import shlex
+import time
+import tkinter as tk
+
+from . import files
+from .monitor import human_bytes
+from .ui import Button, Expander, Row, Segmented, SwitchRow
+
+KIND_ICON = {"folder": "folder", "text": "doc", "image": "image", "media": "media", "capture": "sniff", "file": "doc"}
+MAX_ROWS = 300
+
+
+def _short(path, home):
+    return "~" + path[len(home):] if path.startswith(home) else path
+
+
+class FilesPage:
+    def __init__(self, app, path=None):
+        self.app = app
+        fs = app.files_backend
+        self.home = fs.home()
+        self.path = path or self.home
+        p = app.pal
+        top = tk.Frame(app.body, bg=p["bg"])
+        top.pack(fill="x", padx=10, pady=(8, 2))
+        parent = os.path.dirname(self.path.rstrip("/\\")) or "/"
+        Button(top, p, "Up", icon="back", command=lambda: app.go("files", path=parent), font=app.f_small,
+               height=44, width=86).pack(side="left")
+        tk.Label(top, text=_short(self.path, self.home), bg=p["bg"], fg=p["fg"], font=app.f_bold, anchor="w").pack(
+            side="left", fill="x", expand=True, padx=10)
+        pl = tk.Frame(app.body, bg=p["bg"])
+        pl.pack(fill="x", padx=10, pady=(4, 2))
+        for i, (label, ppath) in enumerate(fs.places()[:5]):
+            Button(pl, p, label, command=lambda pp=ppath: app.go("files", path=pp),
+                   kind="primary" if os.path.normpath(ppath) == os.path.normpath(self.path) else "normal",
+                   font=app.f_small, height=40, width=90).pack(side="left", expand=True, fill="x", padx=(0 if i == 0 else 4, 0))
+        self.area = app.scroll()
+        self.render()
+
+    def render(self):
+        app, p, s = self.app, self.app.pal, self.app.s
+        f = self.area.inner
+        for w in f.winfo_children():
+            w.destroy()
+        try:
+            entries = self.app.files_backend.list_dir(self.path, s["files_hidden"], s["files_sort"])
+        except OSError as exc:
+            tk.Label(f, text=f"Can't open this folder: {exc.strerror or exc}", bg=p["bg"], fg="#f0524f",
+                     font=app.f_body, wraplength=580, justify="left", anchor="w").pack(fill="x", pady=10, padx=4)
+            entries = None
+        if entries is not None and not entries:
+            tk.Label(f, text="This folder is empty.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=12)
+        for e in (entries or [])[:MAX_ROWS]:
+            k = files.kind(e)
+            sub = "folder" if e["dir"] else f"{human_bytes(e['size'])} · {time.strftime('%d %b %H:%M', time.localtime(e['mtime']))}"
+            Row(f, p, e["name"], sub, icon=KIND_ICON[k], font=app.f_bold, small=app.f_small,
+                chevron=e["dir"], height=58, width=500,
+                command=(lambda e=e: app.go("files", path=e["path"])) if e["dir"] else (lambda e=e: self.menu(e)),
+                on_long=lambda e=e: self.menu(e)).pack(fill="x")
+        if entries and len(entries) > MAX_ROWS:
+            tk.Label(f, text=f"Showing the first {MAX_ROWS} of {len(entries)} items.", bg=p["bg"], fg=p["mut"],
+                     font=app.f_small).pack(pady=4)
+        tk.Frame(f, bg=p["bg"], height=8).pack()
+        Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
+                 sub="hidden files, sorting, new folder").pack(fill="x", pady=(4, 10))
+
+    def _advanced(self, body):
+        app, p = self.app, self.app.pal
+        SwitchRow(body, p, "Show hidden files", "names starting with a dot", app.s["files_hidden"],
+                  lambda v: (app.s.set("files_hidden", v), app.root.after(220, app.refresh)),
+                  font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 4))
+        app._section(body, "Sort by")
+        Segmented(body, p, [("name", "Name"), ("date", "Newest"), ("size", "Largest")], app.s["files_sort"],
+                  lambda v: (app.s.set("files_sort", v), app.refresh()), font=app.f_small, height=46).pack(fill="x")
+        row = tk.Frame(body, bg=p["bg"])
+        row.pack(fill="x", pady=(8, 4))
+        Button(row, p, "New folder", icon="folder", command=self._new_folder, font=app.f_small, height=50,
+               width=200).pack(side="left", expand=True, fill="x", padx=(0, 6))
+        Button(row, p, "Terminal here", icon="term", command=lambda: self._terminal_here(self.path), font=app.f_small,
+               height=50, width=200).pack(side="left", expand=True, fill="x")
+
+    # ---------------- actions
+    def menu(self, e):
+        app = self.app
+        k = files.kind(e)
+        acts = []
+        if e["dir"]:
+            acts.append(("Open folder", "primary", lambda: app.go("files", path=e["path"])))
+            acts.append(("Terminal here", "normal", lambda: self._terminal_here(e["path"])))
+        else:
+            acts.append(("Open", "primary", lambda: self._open(e)))
+            if k == "text":
+                acts.append(("Edit in terminal (nano)", "normal", lambda: self._edit(e)))
+        acts.append(("Rename…", "normal", lambda: self._rename(e)))
+        acts.append(("Details", "normal", lambda: app.sheet(e["name"], "\n".join([
+            f"Where: {_short(os.path.dirname(e['path']), self.home)}",
+            "Type: folder" if e["dir"] else f"Size: {human_bytes(e['size'])} ({e['size']} bytes)",
+            "Modified: " + time.strftime("%d %b %Y, %H:%M", time.localtime(e["mtime"]))]), [], close_label="Close")))
+        acts.append(("Move to trash", "danger", lambda: app.confirm(
+            f"Move {e['name']} to the trash?", "You can restore it from the desktop's Trash.", "Move to trash",
+            lambda: self._trash(e), danger=True)))
+        app.sheet(e["name"], "folder" if e["dir"] else human_bytes(e["size"]), acts)
+
+    def _open(self, e):
+        ok, msg = self.app.files_backend.open_default(e["path"])
+        self.app.toast(f"Opening {e['name']}…" if ok else msg)
+
+    def _edit(self, e):
+        if self.app.preview:
+            self.app.toast(f"Preview: {e['name']} would open in nano")
+            return
+        from . import terminal
+        ok, msg = terminal.open_in_terminal(e["name"], "${EDITOR:-nano} " + shlex.quote(e["path"]),
+                                            self.app.s["terminal"], "close")
+        self.app.toast(msg)
+
+    def _terminal_here(self, path):
+        if self.app.preview:
+            self.app.toast("Preview: a terminal would open here")
+            return
+        from . import terminal
+        ok, msg = terminal.open_in_terminal("Terminal", f"cd {shlex.quote(path)} && exec \"${{SHELL:-bash}}\" -l",
+                                            self.app.s["terminal"], "close")
+        self.app.toast(msg)
+
+    def _rename(self, e):
+        app = self.app
+
+        def done(new, dlg):
+            ok, msg = app.files_backend.rename(e["path"], new)
+            if ok:
+                dlg.close()
+                app.toast("Renamed")
+                app.refresh()
+            else:
+                dlg.error(msg)
+        app.ask_text("Rename", e["name"], initial=e["name"], ok_label="Rename", on_submit=done,
+                     validate=files.valid_name)
+
+    def _trash(self, e):
+        ok, msg = self.app.files_backend.trash(e["path"])
+        self.app.toast(f"{e['name']} moved to the trash" if ok else msg)
+        self.app.refresh()
+
+    def _new_folder(self):
+        app = self.app
+
+        def done(name, dlg):
+            ok, msg = app.files_backend.mkdir(self.path, name)
+            if ok:
+                dlg.close()
+                app.refresh()
+            else:
+                dlg.error(msg)
+        app.ask_text("New folder", f"Inside {_short(self.path, self.home)}", ok_label="Create", on_submit=done,
+                     validate=files.valid_name)

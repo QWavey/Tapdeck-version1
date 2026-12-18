@@ -50,6 +50,7 @@ class Tapdeck(MainPages):
             self.screen = preview.PreviewScreen()
             self.monitor = preview.PreviewMonitor()
             self.session = preview.PreviewSession()
+            self.files_backend = preview.PreviewFiles()
             self.net = preview.PreviewNet()
             self.bt = preview.PreviewBt()
             self.root_runner = preview.PreviewRoot(self.root, self.net)
@@ -59,6 +60,8 @@ class Tapdeck(MainPages):
             self.net, self.bt, self.screen = net, bt, screen
             self.monitor = monitor.Backend()
             self.session = session
+            from . import files
+            self.files_backend = files
             self.root_runner = privileged.Root(self.root)
             self.snapshot = sysinfo.snapshot
             self.app_dirs = None

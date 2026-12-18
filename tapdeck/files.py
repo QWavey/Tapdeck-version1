@@ -1,0 +1,159 @@
+"""File browsing for the Files page: listing, places, open, rename, new folder, trash.
+
+Trash follows the freedesktop.org Trash spec (files + .trashinfo in ~/.local/share/Trash),
+so KDE, GNOME and XFCE can restore anything Tapdeck trashed. `gio trash` is used when present.
+"""
+import datetime
+import os
+import shutil
+import subprocess
+import urllib.parse
+
+from .privileged import run_user
+
+BAD_NAME = ("/", "\0")
+
+
+def home():
+    return os.path.expanduser("~")
+
+
+def places():
+    """[(label, path)] that exist: home, XDG folders, removable drives."""
+    res = [("Home", home())]
+    for key, label in (("DOWNLOAD", "Downloads"), ("DOCUMENTS", "Documents"), ("PICTURES", "Pictures")):
+        path = None
+        if shutil.which("xdg-user-dir"):
+            try:
+                path = subprocess.run(["xdg-user-dir", key], capture_output=True, text=True, timeout=3).stdout.strip()
+            except (OSError, subprocess.TimeoutExpired):
+                path = None
+        path = path or os.path.join(home(), label)
+        if os.path.isdir(path) and path != home():
+            res.append((label, path))
+    user = os.environ.get("USER") or os.path.basename(home())
+    for base in (f"/media/{user}", f"/run/media/{user}", "/media"):
+        if os.path.isdir(base):
+            for d in sorted(os.listdir(base)):
+                full = os.path.join(base, d)
+                if os.path.ismount(full) or (base != "/media" and os.path.isdir(full)):
+                    res.append((d, full))
+            break
+    return res
+
+
+def list_dir(path, show_hidden=False, sort="name"):
+    """[{"name", "path", "dir", "size", "mtime"}], folders first. Raises OSError."""
+    out = []
+    with os.scandir(path) as it:
+        for e in it:
+            if not show_hidden and e.name.startswith("."):
+                continue
+            try:
+                is_dir = e.is_dir()
+                st = e.stat(follow_symlinks=True)
+                size, mtime = (0 if is_dir else st.st_size), st.st_mtime
+            except OSError:
+                is_dir, size, mtime = False, 0, 0
+            out.append({"name": e.name, "path": e.path, "dir": is_dir, "size": size, "mtime": mtime})
+    if sort == "date":
+        key = lambda x: -x["mtime"]
+    elif sort == "size":
+        key = lambda x: -x["size"]
+    else:
+        key = lambda x: x["name"].lower()
+    return sorted([x for x in out if x["dir"]], key=key if sort != "size" else (lambda x: x["name"].lower())) + \
+        sorted([x for x in out if not x["dir"]], key=key)
+
+
+def open_default(path):
+    """Open with the desktop's default app (xdg-open), detached."""
+    if not shutil.which("xdg-open"):
+        return False, "xdg-open not installed"
+    try:
+        subprocess.Popen(["xdg-open", path], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True, ""
+    except OSError as exc:
+        return False, str(exc)
+
+
+def valid_name(name):
+    name = name.strip()
+    if not name or name in (".", "..") or any(c in name for c in BAD_NAME):
+        return "Not a valid name"
+    return None
+
+
+def rename(path, new_name):
+    err = valid_name(new_name)
+    if err:
+        return False, err
+    target = os.path.join(os.path.dirname(path), new_name.strip())
+    if os.path.exists(target):
+        return False, "A file with that name already exists"
+    try:
+        os.rename(path, target)
+        return True, target
+    except OSError as exc:
+        return False, exc.strerror or str(exc)
+
+
+def mkdir(parent, name):
+    err = valid_name(name)
+    if err:
+        return False, err
+    try:
+        os.mkdir(os.path.join(parent, name.strip()))
+        return True, ""
+    except OSError as exc:
+        return False, exc.strerror or str(exc)
+
+
+def _trash_dir():
+    base = os.environ.get("XDG_DATA_HOME") or os.path.join(home(), ".local", "share")
+    return os.path.join(base, "Trash")
+
+
+def trash(path):
+    """Move to the desktop Trash. Returns (ok, message)."""
+    if shutil.which("gio"):
+        rc, out = run_user(["gio", "trash", path])
+        if rc == 0:
+            return True, ""
+    tdir = _trash_dir()
+    files, info = os.path.join(tdir, "files"), os.path.join(tdir, "info")
+    try:
+        os.makedirs(files, exist_ok=True)
+        os.makedirs(info, exist_ok=True)
+        base = os.path.basename(path.rstrip("/"))
+        name, n = base, 1
+        while os.path.exists(os.path.join(files, name)) or os.path.exists(os.path.join(info, name + ".trashinfo")):
+            n += 1
+            name = f"{base}.{n}"
+        with open(os.path.join(info, name + ".trashinfo"), "w", encoding="utf-8") as fh:
+            fh.write("[Trash Info]\nPath=%s\nDeletionDate=%s\n" % (
+                urllib.parse.quote(os.path.abspath(path)), datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")))
+        shutil.move(path, os.path.join(files, name))
+        return True, ""
+    except OSError as exc:
+        return False, exc.strerror or str(exc)
+
+
+TEXT_EXT = {".txt", ".md", ".py", ".sh", ".conf", ".cfg", ".ini", ".json", ".yaml", ".yml", ".log", ".csv",
+            ".xml", ".html", ".css", ".js", ".c", ".h", ".rules", ".service", ".desktop", ".toml"}
+
+
+def kind(entry):
+    if entry["dir"]:
+        return "folder"
+    ext = os.path.splitext(entry["name"])[1].lower()
+    if ext in TEXT_EXT:
+        return "text"
+    if ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp"):
+        return "image"
+    if ext in (".mp3", ".wav", ".ogg", ".flac", ".mp4", ".mkv", ".webm", ".avi"):
+        return "media"
+    if ext in (".pcap", ".pcapng", ".cap"):
+        return "capture"
+    return "file"

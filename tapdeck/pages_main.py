@@ -6,6 +6,7 @@ import tkinter as tk
 from . import anim, catalog, setupwrap, terminal
 from .pages_conn import BluetoothPage, UpdatePage, WifiPage
 from .pages_extra import DisplayPage, MonitorPage
+from .pages_files import FilesPage
 from .settings import ACCENTS, THEMES
 from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
 
@@ -105,7 +106,8 @@ class MainPages:
                  ("wifi", "Wi-Fi", ssid or "status & networks", lambda: self.go("wifi")),
                  ("bt", "Bluetooth", "power & devices", lambda: self.go("bluetooth")),
                  ("update", "Update", upd, lambda: self.go("update")),
-                 ("chart", "Monitor", "CPU, heat, memory", lambda: self.go("monitor"))]
+                 ("chart", "Monitor", "CPU, heat, memory", lambda: self.go("monitor")),
+                 ("folder", "Files", "home, downloads, USB", lambda: self.go("files"))]
         for c in self.cats:
             tiles.append((c.icon, c.label, self._n(len(c.apps)), lambda c=c: self.go("category", key=c.key)))
         tiles.append(("sys", "System", "look, setup, power", lambda: self.go("system")))
@@ -124,7 +126,7 @@ class MainPages:
 
     # ------------------------------------------------------------ lists
     def home_tile_names(self):
-        return (["Favourites", "Wi-Fi", "Bluetooth", "Update", "Monitor"] + [c.label for c in self.cats])
+        return (["Favourites", "Wi-Fi", "Bluetooth", "Update", "Monitor", "Files"] + [c.label for c in self.cats])
 
     def page_favourites(self):
         favs = [a for a in self.apps if a.id in self.s["favourites"]]
@@ -253,6 +255,9 @@ class MainPages:
 
     def page_bluetooth(self):
         self.current_page = BluetoothPage(self)
+
+    def page_files(self, path=None):
+        self.current_page = FilesPage(self, path)
 
     def page_display(self):
         self.current_page = DisplayPage(self)

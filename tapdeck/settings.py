@@ -25,6 +25,8 @@ DEFAULTS = {
     "upd_autoremove": True,
     "upd_clean": True,
     "blank_secs": 600,
+    "files_hidden": False,
+    "files_sort": "name",     # name | date | size
 }
 
 ACCENTS = {

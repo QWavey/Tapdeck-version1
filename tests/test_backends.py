@@ -238,3 +238,47 @@ class BluetoothAdvancedTests(unittest.TestCase):
 
     def test_alias_validation(self):
         self.assertFalse(bt.set_alias("bad;name")[0])
+
+
+class FilesTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        for name, size in (("b.txt", 10), ("a.log", 500), (".hidden", 1)):
+            with open(os.path.join(self.d, name), "wb") as fh:
+                fh.write(b"x" * size)
+        os.mkdir(os.path.join(self.d, "zdir"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_list_sort_and_hidden(self):
+        from tapdeck import files
+        names = [e["name"] for e in files.list_dir(self.d)]
+        self.assertEqual(names, ["zdir", "a.log", "b.txt"])  # folders first, hidden skipped
+        self.assertIn(".hidden", [e["name"] for e in files.list_dir(self.d, show_hidden=True)])
+        self.assertEqual([e["name"] for e in files.list_dir(self.d, sort="size")], ["zdir", "a.log", "b.txt"])
+
+    def test_rename_and_mkdir_validation(self):
+        from tapdeck import files
+        self.assertFalse(files.rename(os.path.join(self.d, "b.txt"), "a/b")[0])
+        self.assertFalse(files.rename(os.path.join(self.d, "b.txt"), "a.log")[0])  # exists
+        ok, target = files.rename(os.path.join(self.d, "b.txt"), "c.txt")
+        self.assertTrue(ok and os.path.exists(target))
+        self.assertFalse(files.mkdir(self.d, "..")[0])
+        self.assertTrue(files.mkdir(self.d, "new")[0])
+
+    def test_trash_fallback_writes_trashinfo(self):
+        from tapdeck import files
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": os.path.join(self.d, "share")}), \
+                mock.patch.object(files.shutil, "which", lambda n: None):
+            ok, _ = files.trash(os.path.join(self.d, "a.log"))
+            ok2, _ = files.trash(os.path.join(self.d, "zdir"))
+        trash = os.path.join(self.d, "share", "Trash")
+        self.assertTrue(ok and ok2)
+        self.assertTrue(os.path.exists(os.path.join(trash, "files", "a.log")))
+        info = open(os.path.join(trash, "info", "a.log.trashinfo"), encoding="utf-8").read()
+        self.assertIn("[Trash Info]", info)
+        self.assertIn("DeletionDate=", info)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "a.log")))
