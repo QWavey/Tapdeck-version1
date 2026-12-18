@@ -105,7 +105,7 @@ def open_quick(app):
     sc = tk.Frame(panel, bg=p["tile"])
     sc.pack(fill="x", pady=(12, 0))
     shortcuts = [("update", "Update", lambda: app.go("update")), ("term", "Terminal", app.open_terminal),
-                 ("palette", "Look", lambda: app.go("sys_look")), ("power", "Power", lambda: app.go("sys_power"))]
+                 ("image", "Display", lambda: app.go("display")), ("power", "Power", lambda: app.go("sys_power"))]
     for i, (icon, label, fn) in enumerate(shortcuts):
         Button(sc, p, label, icon=icon, command=lambda fn=fn: (app.close_overlay(), fn()), font=app.f_small,
                height=56, width=120, bg=p["tile"]).pack(side="left", expand=True, fill="x", padx=(0 if i == 0 else 6, 0))

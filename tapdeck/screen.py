@@ -85,3 +85,93 @@ def set_level(mode, value):
         rc, out = run_user(["xrandr", "--output", xo[0], "--brightness", f"{v:.2f}"])
         return rc == 0, out, None
     return False, "not adjustable", None
+
+
+# ------------------------------------------------------------ rotation and blanking
+ROTATIONS = ["normal", "left", "right", "inverted"]
+KDE_ROT = {"normal": "none", "left": "left", "right": "right", "inverted": "inverted"}
+
+
+def _session():
+    return os.environ.get("XDG_SESSION_TYPE", "x11" if os.environ.get("DISPLAY") else "")
+
+
+def _x11():
+    return bool(os.environ.get("DISPLAY")) and _session() != "wayland" and shutil.which("xrandr")
+
+
+def _kde_output():
+    if not shutil.which("kscreen-doctor"):
+        return None
+    rc, out = run_user(["kscreen-doctor", "-o"], timeout=6)
+    out = re.sub(r"\x1b\[[0-9;]*m", "", out)
+    m = re.search(r"Output:\s*\d+\s+(\S+)\s+enabled", out)
+    if not m:
+        return None
+    name = m.group(1)
+    rot = re.search(r"Rotation:\s*(\d)", out)
+    rmap = {"1": "normal", "2": "left", "4": "inverted", "8": "right"}
+    return name, rmap.get(rot.group(1), "normal") if rot else "normal"
+
+
+def rotation():
+    """{"how": "xrandr"|"kscreen"|None, "output": str, "value": rotation}"""
+    if _x11():
+        rc, out = run_user(["xrandr", "--query"], timeout=5)
+        for line in out.splitlines() if rc == 0 else []:
+            m = re.match(r"^(\S+) connected(?: primary)?(?: \d+x\d+\+\d+\+\d+)?\s*(normal|left|right|inverted)?\s*\(", line)
+            if m:
+                return {"how": "xrandr", "output": m.group(1), "value": m.group(2) or "normal"}
+    if _session() == "wayland":
+        k = _kde_output()
+        if k:
+            return {"how": "kscreen", "output": k[0], "value": k[1]}
+    return {"how": None, "output": None, "value": "normal"}
+
+
+def _touch_devices():
+    if not shutil.which("xinput"):
+        return []
+    rc, out = run_user(["xinput", "list", "--name-only"])
+    return [l.strip() for l in out.splitlines() if rc == 0 and re.search(r"touch", l, re.I)]
+
+
+def set_rotation(info, value):
+    if value not in ROTATIONS:
+        return False, "unknown rotation"
+    if info["how"] == "xrandr":
+        rc, out = run_user(["xrandr", "--output", info["output"], "--rotate", value])
+        if rc != 0:
+            return False, out
+        for dev in _touch_devices():  # keep touch lined up with the picture
+            run_user(["xinput", "map-to-output", dev, info["output"]])
+        return True, ""
+    if info["how"] == "kscreen":
+        rc, out = run_user(["kscreen-doctor", f"output.{info['output']}.rotation.{KDE_ROT[value]}"], timeout=10)
+        return rc == 0, out
+    return False, "rotation isn't supported in this session"
+
+
+def blanking():
+    """{"supported": bool, "seconds": int (0 = never)}  (X11 DPMS via xset)"""
+    if not (os.environ.get("DISPLAY") and _session() != "wayland" and shutil.which("xset")):
+        return {"supported": False, "seconds": 0}
+    rc, out = run_user(["xset", "q"])
+    if rc != 0:
+        return {"supported": False, "seconds": 0}
+    enabled = "DPMS is Enabled" in out
+    m = re.search(r"Standby:\s*(\d+)\s+Suspend:\s*(\d+)\s+Off:\s*(\d+)", out)
+    secs = int(m.group(3)) if (m and enabled) else 0
+    return {"supported": True, "seconds": secs}
+
+
+def set_blanking(seconds):
+    if seconds <= 0:
+        cmds = [["xset", "s", "off"], ["xset", "-dpms"], ["xset", "s", "noblank"]]
+    else:
+        cmds = [["xset", "s", str(seconds), str(seconds)], ["xset", "+dpms"], ["xset", "dpms", str(seconds), str(seconds), str(seconds)]]
+    for c in cmds:
+        rc, out = run_user(c)
+        if rc != 0:
+            return False, out
+    return True, ""

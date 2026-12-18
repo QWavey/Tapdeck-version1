@@ -171,3 +171,139 @@ class MonitorPage:
             app.bg(lambda: app.monitor.end_process(pr["pid"]), done)
         app.confirm(f"End {pr['name']}?", f"Process {pr['pid']} ({pr['user']}) gets asked to quit. Unsaved work "
                     "in it is lost.", "End process", do, danger=True)
+
+
+# ====================================================================== Display
+ROT_LABELS = [("normal", "Normal"), ("left", "Left"), ("right", "Right"), ("inverted", "Upside down")]
+BLANK_OPTS = [(60, "1 min"), (300, "5 min"), (600, "10 min"), (1800, "30 min")]
+
+
+class DisplayPage:
+    REVERT_S = 12
+
+    def __init__(self, app):
+        from .ui import Segmented, Slider, SwitchRow  # noqa: F401 (used in render)
+        self.app = app
+        app.header("Display")
+        self.area = app.scroll()
+        self.token = object()
+        app._page_token = self.token
+        from .pages_conn import _loading
+        _loading(app, self.area.inner, "Reading display settings…")
+        scr = app.screen
+        app.bg(lambda: (scr.status(), scr.rotation(), scr.blanking()), self._loaded)
+
+    def alive(self):
+        return self.app._page_token is self.token and self.area.winfo_exists()
+
+    def _loaded(self, res):
+        if not self.alive() or not isinstance(res, tuple) or len(res) != 3:
+            return
+        self.bri, self.rot, self.blank = res
+        self.render()
+
+    def render(self):
+        from .ui import Segmented, Slider, SwitchRow
+        app, p = self.app, self.app.pal
+        f = self.area.inner
+        for w in f.winfo_children():
+            w.destroy()
+        app._section(f, "Brightness")
+        if self.bri["mode"]:
+            box = tk.Frame(f, bg=p["tile"], padx=10, pady=4)
+            box.pack(fill="x")
+            Slider(box, p, self.bri["value"], self._bright, height=52, bg=p["tile"]).pack(fill="x")
+            tk.Label(f, text="Backlight" if self.bri["mode"] == "backlight" else "Software dimming (xrandr)",
+                     bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", padx=4)
+        else:
+            tk.Label(f, text="Not adjustable: " + self.bri["detail"], bg=p["bg"], fg=p["mut"], font=app.f_body,
+                     anchor="w").pack(fill="x", padx=4)
+        if self.blank["supported"]:
+            tk.Frame(f, bg=p["bg"], height=8).pack()
+            SwitchRow(f, p, "Keep screen on", "never blank or turn the display off", self.blank["seconds"] == 0,
+                      lambda v: self._blank(0 if v else (app.s["blank_secs"] or 600)),
+                      font=app.f_bold, small=app.f_small).pack(fill="x")
+
+        def adv(body):
+            app._section(body, "Rotation" + ("" if self.rot["how"] else " (not supported in this session)"))
+            if self.rot["how"]:
+                Segmented(body, p, ROT_LABELS, self.rot["value"], self._rotate, font=app.f_small, height=50).pack(fill="x")
+                tk.Label(body, text=f"Output {self.rot['output']} · the touchscreen is turned with it. A wrong choice "
+                                    f"turns back by itself after {self.REVERT_S} s.", bg=p["bg"], fg=p["mut"],
+                         font=app.f_small, anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4, pady=(4, 0))
+            if self.blank["supported"]:
+                app._section(body, "Turn the screen off after")
+                cur = self.blank["seconds"] if self.blank["seconds"] in dict(BLANK_OPTS) else None
+                Segmented(body, p, BLANK_OPTS, cur, lambda v: (app.s.set("blank_secs", v), self._blank(v)),
+                          font=app.f_small, height=50).pack(fill="x")
+            tk.Frame(body, bg=p["bg"], height=10).pack()
+        tk.Frame(f, bg=p["bg"], height=8).pack()
+        Expander(f, p, "Advanced", adv, font=app.f_bold, small=app.f_small, sub="rotation, screen-off timer").pack(fill="x")
+
+    def _bright(self, v, final):
+        import time
+        now = time.monotonic()
+        if not final and now - getattr(self, "_last", 0) < 0.12:
+            return
+        self._last = now
+        app = self.app
+
+        def done(res):
+            ok, msg, script = res
+            if not ok and script and final:
+                app.as_root("change the screen brightness", script, lambda rc, out: None)
+        app.bg(lambda: app.screen.set_level(self.bri["mode"], v), done)
+
+    def _blank(self, secs):
+        app = self.app
+        app.bg(lambda: app.screen.set_blanking(secs),
+               lambda res: app.toast(("Screen stays on" if secs == 0 else f"Screen turns off after {secs // 60} min")
+                                     if res[0] else res[1][:100]))
+        self.blank["seconds"] = secs
+
+    def _rotate(self, value):
+        app = self.app
+        old = self.rot["value"]
+        if value == old:
+            return
+
+        def applied(res):
+            ok, msg = res
+            if not ok:
+                app.toast(msg[:100] or "Rotation failed")
+                return
+            self.rot["value"] = value
+            self._ask_keep(old)
+        app.bg(lambda: app.screen.set_rotation(self.rot, value), applied)
+
+    def _ask_keep(self, old):
+        app = self.app
+        left = {"n": self.REVERT_S}
+        app.confirm("Keep this rotation?", f"Turning back in {left['n']} s…", "Keep", lambda: self._kept())
+        msg = [w for w in app.overlay.winfo_children()[0].winfo_children() if isinstance(w, tk.Label)][1]
+        self._revert_old = old
+
+        def tick():
+            if app.overlay is None or getattr(self, "_keep", False):
+                if app.overlay is None and not getattr(self, "_keep", False):
+                    self._revert()  # Cancel or Back = turn back now
+                return
+            left["n"] -= 1
+            if left["n"] <= 0:
+                app.close_overlay()
+                self._revert()
+                return
+            msg.configure(text=f"Turning back in {left['n']} s…")
+            app.root.after(1000, tick)
+        self._keep = False
+        app.root.after(1000, tick)
+
+    def _kept(self):
+        self._keep = True
+        self.app.toast("Rotation kept")
+
+    def _revert(self):
+        app, old = self.app, self._revert_old
+        app.bg(lambda: app.screen.set_rotation(self.rot, old),
+               lambda res: (self.rot.__setitem__("value", old), app.toast("Rotation turned back"),
+                            self.alive() and self.render()))

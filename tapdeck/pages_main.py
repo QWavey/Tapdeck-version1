@@ -5,7 +5,7 @@ import tkinter as tk
 
 from . import anim, catalog, setupwrap, terminal
 from .pages_conn import BluetoothPage, UpdatePage, WifiPage
-from .pages_extra import MonitorPage
+from .pages_extra import DisplayPage, MonitorPage
 from .settings import ACCENTS, THEMES
 from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
 
@@ -254,6 +254,9 @@ class MainPages:
     def page_bluetooth(self):
         self.current_page = BluetoothPage(self)
 
+    def page_display(self):
+        self.current_page = DisplayPage(self)
+
     def page_monitor(self):
         self.current_page = MonitorPage(self)
 
@@ -268,6 +271,7 @@ class MainPages:
         items = [
             ("chev", "Quick settings", "Wi-Fi, Bluetooth, brightness (or tap the status bar)", self.open_quick),
             ("palette", "Look & feel", "theme, colour, text size, tiles, animations", lambda: self.go("sys_look")),
+            ("image", "Display", "brightness, keep screen on, rotation", lambda: self.go("display")),
             ("wifi", "Wi-Fi", "status, networks, monitor mode", lambda: self.go("wifi")),
             ("bt", "Bluetooth", "power and devices", lambda: self.go("bluetooth")),
             ("update", "Update system", "apt update, full-upgrade, autoremove, clean", lambda: self.go("update")),

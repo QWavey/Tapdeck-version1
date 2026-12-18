@@ -24,6 +24,7 @@ DEFAULTS = {
     "upd_full": True,          # full-upgrade (else safe upgrade)
     "upd_autoremove": True,
     "upd_clean": True,
+    "blank_secs": 600,
 }
 
 ACCENTS = {

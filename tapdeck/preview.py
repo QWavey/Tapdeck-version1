@@ -257,6 +257,23 @@ class PreviewScreen:
         PreviewScreen.value = value
         return True, "", None
 
+    rot = "normal"
+    blank = 600
+
+    def rotation(self):
+        return {"how": "xrandr", "output": "DPI-1", "value": PreviewScreen.rot}
+
+    def set_rotation(self, info, value):
+        PreviewScreen.rot = value
+        return True, ""
+
+    def blanking(self):
+        return {"supported": True, "seconds": PreviewScreen.blank}
+
+    def set_blanking(self, seconds):
+        PreviewScreen.blank = seconds
+        return True, ""
+
 
 class PreviewMonitor:
     """Sample readings that wander a little each second."""

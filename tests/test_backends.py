@@ -205,3 +205,24 @@ class UpdateOptionTests(unittest.TestCase):
             j.feed(l)
         j.finish(0)
         self.assertEqual(j.summary(), "Up to date · 4 packages upgraded")
+
+
+class ScreenTests(unittest.TestCase):
+    def test_xrandr_rotation_parse(self):
+        from tapdeck import screen
+        out = ("Screen 0: minimum 320 x 200, current 480 x 640, maximum 8192 x 8192\n"
+               "DPI-1 connected primary 480x640+0+0 left (normal left inverted right x axis y axis) 0mm x 0mm\n"
+               "   640x480       60.00*+\n")
+        env = {"DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(screen, "run_user", lambda a, timeout=20: (0, out)), \
+                mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n):
+            r = screen.rotation()
+        self.assertEqual((r["how"], r["output"], r["value"]), ("xrandr", "DPI-1", "left"))
+
+    def test_blanking_parse(self):
+        from tapdeck import screen
+        out = "DPMS (Energy Star):\n  Standby: 600    Suspend: 600    Off: 600\n  DPMS is Enabled\n"
+        with mock.patch.dict(os.environ, {"DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"}), \
+                mock.patch.object(screen, "run_user", lambda a, timeout=20: (0, out)), \
+                mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n):
+            self.assertEqual(screen.blanking(), {"supported": True, "seconds": 600})
