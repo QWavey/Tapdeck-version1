@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.7)
+# Tapdeck version 1 (1.9)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -28,8 +28,14 @@ Every page shows the one or two things you usually want, as big buttons and swit
 - **Power → Advanced → Really power off (Pi 5)**: if Power off only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown.
 - The mouse pointer is hidden in full screen, and full screen comes back by itself if a swipe drops it.
 
+### Plug-in notices
+Plug in a USB drive, a Wi-Fi or Bluetooth adapter, an SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), a Flipper Zero or a serial/GPS adapter and a banner says what it is (Wi-Fi adapters: monitor mode yes/no), with a button to the matching page. Removing it shows a short notice too.
+
+### Login screen
+Optional Tapdeck-styled login screen (SDDM, KDE's login screen): System → Startup → Advanced → **Tapdeck login screen**, or `./install.sh --login-theme`. It still asks for user and password. Off again with the same switch, or `sudo rm /etc/sddm.conf.d/zz-tapdeck-theme.conf`.
+
 ### Quick settings
-**Tap the status bar** (the ▾ on the right) and a panel slides down: big **Wi-Fi** and **Bluetooth** toggles (hold one to open its full page), **brightness** and **volume** sliders (tap the speaker to mute), **Power saver / Balanced / Performance**, and shortcuts to Update, Terminal, Display and Power. Tap outside it, the grip, or Back to close it.
+**Drag down from the status bar** (the panel follows your finger) or **tap the status bar** (the ▾ on the right) and a panel slides down: big **Wi-Fi** and **Bluetooth** toggles (hold one to open its full page), **brightness** and **volume** sliders (tap the speaker to mute), **Power saver / Balanced / Performance**, and shortcuts to Update, Terminal, Display and Power. Tap outside it, the grip, or Back to close it.
 
 ### Wi-Fi tile
 Status first: **connected network, mode (Normal / Monitor), signal, channel, IP**, per interface (switch between `wlan0`, `wlan1`, … when you have a USB adapter).
@@ -47,6 +53,8 @@ Power **on/off** switch (unblocks rfkill if needed), the connected device, paire
 
 ### Update tile
 One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt autoremove -y && apt clean` in the background with a progress bar (step 1–4 and percent from apt itself), the current package, a **Show details** log, and a summary at the end ("12 packages upgraded, 2 removed"). You can leave the page; the status bar shows "updating 45%". Configuration-file questions keep your current file, so nothing can hang waiting for input.
+- Offline? The page says **No internet connection** and offers Open Wi-Fi.
+- **Check automatically** (Advanced, on by default): every 3 hours a notice when a new Tapdeck version or system updates are available.
 - **Check for updates** only refreshes the package lists and shows what would be upgraded (old → new version).
 - When an update needs a restart, a banner with **Reboot** appears.
 - **Advanced**: full upgrade or safe upgrade (never removes packages), autoremove on/off, cache cleaning on/off, and **Repair interrupted installs** (`dpkg --configure -a`, then `apt -f install`).

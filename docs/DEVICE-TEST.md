@@ -68,7 +68,14 @@ tapdeck --windowed
 - [ ] First start after the update asks once about the system on-screen keyboard (y/n).
 - [ ] Power → Advanced → **Really power off (Pi 5)**, reboot once, then Power off: the device stays off until the power button.
 
-## 8. Each desktop
+## 8. New in 1.8 / 1.9
+- [ ] Plug in a USB stick, a USB Wi-Fi adapter, an SDR or a Flipper: a banner names it within ~2 s (Wi-Fi also says monitor mode yes/no); unplug: a "removed" banner.
+- [ ] Drag down from the status bar: the panel follows the finger; let go halfway → opens; small slow drag → slides back.
+- [ ] Wi-Fi off → Update page says "No internet connection" with Open Wi-Fi.
+- [ ] Update → Advanced → Check automatically is on; a notice appears when a new Tapdeck release exists (within 3 h, first check ~90 s after start).
+- [ ] System → Startup → Advanced → Tapdeck login screen on, log out: the login screen is Tapdeck-styled and still asks for user and password. If it looks wrong: switch it off again (or `sudo rm /etc/sddm.conf.d/zz-tapdeck-theme.conf`).
+
+## 9. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal.
 
 | Desktop | Terminal it should pick | Rotation | Screen-off timer |
