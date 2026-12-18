@@ -21,6 +21,19 @@ ICONS = {
     "folder": [("l", 4, 10, 4, 33, 36, 33, 36, 13, 19, 13, 16, 8, 4, 8, 4, 10)],
     "lock": [("r", 8, 18, 24, 17), ("a", 20, 18, 7, 0, 180), ("l", 13, 18, 13, 14), ("l", 27, 18, 27, 14), ("d", 20, 26, 2)],
     "star": [("l", 20, 4, 24.7, 14.6, 36, 15.6, 27.5, 23.3, 30, 34.6, 20, 28.7, 10, 34.6, 12.5, 23.3, 4, 15.6, 15.3, 14.6, 20, 4)],
+    "wifi_off": [("a", 20, 34, 26, 45, 90), ("a", 20, 34, 17, 45, 90), ("a", 20, 34, 8, 45, 90), ("d", 20, 34, 2),
+                 ("X", 6, 6, 34, 36)],
+    "gear": [("c", 20, 20, 9), ("c", 20, 20, 3)] + [("l", 20 + 9 * math.cos(a), 20 + 9 * math.sin(a), 20 + 14 * math.cos(a),
+                                                       20 + 14 * math.sin(a)) for a in [i * math.pi / 4 for i in range(8)]],
+    "sliders": [("l", 6, 11, 34, 11), ("d", 14, 11, 4), ("l", 6, 20, 34, 20), ("d", 27, 20, 4),
+                ("l", 6, 29, 34, 29), ("d", 19, 29, 4)],
+    "chip": [("r", 11, 11, 18, 18), ("r", 16, 16, 8, 8)] + [("l", c, 5, c, 10) for c in (15, 20, 25)] +
+            [("l", c, 30, c, 35) for c in (15, 20, 25)] + [("l", 5, c, 10, c) for c in (15, 20, 25)] +
+            [("l", 30, c, 35, c) for c in (15, 20, 25)],
+    "toolbox": [("r", 6, 15, 28, 18), ("l", 15, 15, 15, 10, 25, 10, 25, 15), ("l", 6, 22, 34, 22), ("l", 20, 20, 20, 25)],
+    "dots": [("d", 9, 20, 3.5), ("d", 20, 20, 3.5), ("d", 31, 20, 3.5)],
+    "fan": [("c", 20, 20, 4), ("l", 20, 16, 17, 9, 20, 4, 25, 7, 23, 16), ("l", 24, 21, 31, 19, 36, 23, 33, 28, 24, 24),
+            ("l", 17, 23, 13, 30, 7, 31, 6, 25, 16, 19)],
     "chart": [("l", 5, 5, 5, 35, 35, 35), ("l", 10, 27, 17, 18, 23, 23, 33, 10)],
     "web": [("c", 20, 20, 15), ("l", 5, 20, 35, 20), ("a", 20, 20, 15, 60, 60), ("l", 20, 5, 20, 35)],
     "key": [("c", 13, 20, 7), ("l", 20, 20, 36, 20, 36, 26), ("l", 30, 20, 30, 25)],
@@ -72,6 +85,9 @@ def draw_icon(cv, key, x, y, size, color, width=None):
             cx, cy, r, st, ext = v
             cv.create_arc(x + (cx - r) * s, y + (cy - r) * s, x + (cx + r) * s, y + (cy + r) * s,
                           start=st, extent=ext, style="arc", outline=color, width=w)
+        elif kind == "X":                     # red strike-through line ("not working")
+            pts = [x + v[i] * s if i % 2 == 0 else y + v[i] * s for i in range(len(v))]
+            cv.create_line(*pts, fill="#f0524f", width=w + 1, capstyle="round")
         elif kind == "r":
             rx, ry, rw, rh = v
             cv.create_rectangle(x + rx * s, y + ry * s, x + (rx + rw) * s, y + (ry + rh) * s, outline=color, width=w)
@@ -195,6 +211,17 @@ class Pressable(tk.Canvas):
                 p._animate_press(0.0, 120)
 
     tap_hook = None    # set by the app: plays the tap sound
+    last_tap = None    # the control tapped last (for "you came from here" on Back)
+
+    def hold_pressed(self):
+        """Stay lit (pressed look) instead of fading: used while its page slides away."""
+        if getattr(self, "_pa", None):
+            self._pa.cancel()
+        self.press_t = 1.0
+        try:
+            self.redraw()
+        except tk.TclError:
+            pass
 
     def _down(self, e):
         self.pressed = True
@@ -233,6 +260,7 @@ class Pressable(tk.Canvas):
             # Schedule on the root window, not on this widget: the command often rebuilds the
             # screen and destroys this very widget, and Tk can't free a callback owned by a
             # widget that is destroyed while the callback runs ("can't delete Tcl command").
+            Pressable.last_tap = self          # the app keeps it lit while the next page slides in
             self._root().after(40, self.command)
 
     def _animate_press(self, target, ms):
@@ -343,9 +371,15 @@ class Button(Pressable):
 
 
 class NavButton(Pressable):
-    def __init__(self, master, pal, icon, label, command=None, font=None, active=False, **kw):
+    def __init__(self, master, pal, icon, label, command=None, font=None, active=False, draw_as=None, **kw):
         self.pal, self.icon, self.label, self.font, self.active = pal, icon, label, font, active
+        self.draw_as = draw_as or icon
         super().__init__(master, command=command, bg=kw.pop("bg", pal["bar"]), **kw)
+
+    def set_active(self, on):
+        if on != self.active:
+            self.active = on
+            self.redraw()
 
     def draw(self, pressed):
         p = self.pal
@@ -354,7 +388,7 @@ class NavButton(Pressable):
             round_rect(self, 6, 6, w - 6, h - 6, 14, fill=p["tile2"], outline="")
         col = p["acc"] if (self.active or pressed) else p["mut"]
         isz = min(34, h * 0.44)
-        draw_icon(self, self.icon, (w - isz) / 2, h * 0.14, isz, col)
+        draw_icon(self, self.draw_as, (w - isz) / 2, h * 0.14, isz, col)
         self.create_text(w / 2, h * 0.80, text=self.label, fill=col, font=self.font)
 
 

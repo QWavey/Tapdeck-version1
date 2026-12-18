@@ -83,6 +83,7 @@ else
 fi
 install -m 644 "$SRC/data/tapdeck.svg" "$ICONS/tapdeck.svg" && ok "icon"
 mkdir -p "$DEST/data" && cp -r "$SRC/data/sddm-tapdeck" "$DEST/data/" 2>/dev/null || true
+cp "$SRC/CHANGELOG.md" "$DEST/" 2>/dev/null || true      # for "What's new" after an update
 
 cat > "$BIN/tapdeck" <<EOF
 #!/bin/sh

@@ -56,5 +56,27 @@ class HotplugTests(unittest.TestCase):
         self.assertEqual(hotplug.describe(found["disk:sdb"], True), "USB drive connected: Ultra Fit · 64 GB")
 
 
+    def test_debounce_and_renames(self):
+        d = hotplug.diff
+        wlan0 = {"kind": "wifi", "name": "wlan0", "path": "/d/usb1/1-1/1-1:1.0"}
+        mon = dict(wlan0, name="wlan0mon")
+        a, r, last = d({}, {}, {"net:wlan0": wlan0})            # seen once: not yet
+        self.assertEqual((a, r), ({}, {}))
+        a, r, last = d(last, {"net:wlan0": wlan0}, {"net:wlan0": wlan0})
+        self.assertEqual(list(a), ["net:wlan0"])
+        # airmon-ng renames it: no "removed" and no "connected"
+        a, r, last = d(last, {"net:wlan0": wlan0}, {"net:wlan0mon": mon})
+        a2, r2, last = d(last, {"net:wlan0mon": mon}, {"net:wlan0mon": mon})
+        self.assertEqual((a, r, a2, r2), ({}, {}, {}, {}))
+        # USB stick: bare USB device first, then the drive under it -> only the drive is reported
+        usb = {"kind": "usb", "name": "SanDisk", "path": "/d/usb1/1-2"}
+        disk = {"kind": "drive", "name": "Ultra", "path": "/d/usb1/1-2/1-2:1.0/host0/target0/0:0:0:0"}
+        a, r, last = d({}, {"usb:x": usb}, {"usb:x": usb})
+        self.assertEqual(list(a), ["usb:x"])
+        a, r, last = d(last, {"usb:x": usb}, {"disk:sda": disk})
+        a, r, last = d(last, {"disk:sda": disk}, {"disk:sda": disk})
+        self.assertEqual((list(a), r), (["disk:sda"], {}))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -58,6 +58,11 @@ class MonitorPage:
         self.info.pack(fill="x", padx=6, pady=(6, 0))
         self.warn = tk.Label(f, text="", bg=p["bg"], fg=RED, font=app.f_bold, anchor="w", justify="left", wraplength=600)
         self.warn.pack(fill="x", padx=6)
+        # cooling fan: shown only when one is found
+        self.fan_box = tk.Frame(f, bg=p["bg"])
+        self.fan_box.pack(fill="x", pady=(6, 0))
+        self.fan_lbl = None
+        app.bg(self._fan_status, self._fan_show)
         self.adv = None
         Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
                  sub="cores, clock, network, processes").pack(fill="x", pady=(8, 10))
@@ -66,6 +71,54 @@ class MonitorPage:
 
     def alive(self):
         return self.app._page_token is self.token and self.area.winfo_exists()
+
+    # ---------------- fan
+    def _fan_status(self):
+        from . import fan
+        if self.app.preview:
+            return {"present": True, "rpm": 2950, "level": 1, "max": 4, "percent": 29,
+                    "profile": getattr(self.app, "_preview_fan", "auto")}
+        return fan.status()
+
+    def _fan_show(self, st):
+        from . import fan
+        from .ui import Segmented
+        if not self.alive() or not isinstance(st, dict) or not st.get("present"):
+            return
+        app, p = self.app, self.app.pal
+        if self.fan_lbl is None:
+            card = tk.Frame(self.fan_box, bg=p["tile"], padx=12, pady=8)
+            card.pack(fill="x", padx=3)
+            top = tk.Frame(card, bg=p["tile"])
+            top.pack(fill="x")
+            cv = tk.Canvas(top, width=30, height=30, bg=p["tile"], highlightthickness=0)
+            from .ui import draw_icon
+            draw_icon(cv, "fan", 1, 1, 28, p["mut"])
+            cv.pack(side="left", padx=(0, 8))
+            self.fan_lbl = tk.Label(top, text="", bg=p["tile"], fg=p["fg"], font=app.f_bold, anchor="w")
+            self.fan_lbl.pack(side="left", fill="x", expand=True)
+            Segmented(card, p, fan.LABELS, st["profile"] if st["profile"] in dict(fan.LABELS) else "auto",
+                      self._fan_set, font=app.f_small, height=46).pack(fill="x", pady=(6, 0))
+            tk.Label(card, text="Automatic = Pi default. Quiet starts later, Cool earlier. Lasting after a restart.",
+                     bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
+                     wraplength=560).pack(fill="x", pady=(4, 0))
+        self.fan_lbl.configure(text=fan.describe(st))
+        self.app.root.after(2000, lambda: self.alive() and self.app.bg(self._fan_status, self._fan_show))
+
+    def _fan_set(self, profile):
+        from . import fan
+        app = self.app
+        name = dict(fan.LABELS)[profile]
+        if app.preview:
+            app._preview_fan = profile
+            app.toast(f"Preview: fan profile {name}")
+            return
+        script = fan.profile_script(profile)
+        if not script:
+            app.toast("No config.txt found: fan profiles need a Raspberry Pi")
+            return
+        app.as_root("change the fan profile", script,
+                    lambda rc, out: app.toast(f"Fan: {name} (fully after a restart)" if rc == 0 else out.strip()[-100:]))
 
     def _started(self, res):
         if not self.alive():

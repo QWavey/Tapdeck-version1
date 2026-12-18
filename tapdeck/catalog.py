@@ -19,8 +19,8 @@ APP_DIRS = [
 # freedesktop main categories -> tile label and icon key
 MAIN_CATEGORIES = {
     "Network": ("Network", "net"),
-    "System": ("System tools", "sys"),
-    "Utility": ("Utilities", "tool"),
+    "System": ("System tools", "chip"),
+    "Utility": ("Utilities", "toolbox"),
     "Development": ("Development", "code"),
     "Office": ("Office", "doc"),
     "Graphics": ("Graphics", "image"),
@@ -30,7 +30,7 @@ MAIN_CATEGORIES = {
     "Game": ("Games", "game"),
     "Education": ("Education", "book"),
     "Science": ("Science", "book"),
-    "Settings": ("Settings", "sys"),
+    "Settings": ("Settings", "gear"),
 }
 
 # Some distributions (Kali among them) number their own menu sections,
@@ -39,7 +39,7 @@ NUMBERED = re.compile(r"^(\d\d)-([a-z0-9-]+)$")
 NUMBERED_ICONS = {
     "01": "net", "02": "shield", "03": "web", "04": "db", "05": "key",
     "06": "wifi", "07": "code", "08": "bolt", "09": "sniff", "10": "door",
-    "11": "search", "12": "doc", "13": "person", "14": "sys",
+    "11": "search", "12": "doc", "13": "person", "14": "chip",
 }
 
 FIELD_CODES = re.compile(r"%[fFuUdDnNickvm]")
@@ -204,7 +204,7 @@ def build_categories(apps, dir_dirs=None):
                     keys.append((label, label, icon))
                     break
         if not keys:
-            keys.append(("Other", "Other", "tool"))
+            keys.append(("Other", "Other", "dots"))
         for key, label, icon in keys:
             cat = cats.setdefault(key, Category(key, label, icon))
             if app not in cat.apps:

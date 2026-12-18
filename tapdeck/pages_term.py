@@ -85,7 +85,9 @@ class TerminalPage:
         a, p = self.app, self.app.pal
         for w in self.top.winfo_children():
             w.destroy()
-        for i, s in enumerate(a.sessions[:4]):
+        # up to 4 tabs fit: show the window of 4 that contains the current session
+        first = max(0, min(a.term_cur - 3, len(a.sessions) - 4))
+        for i, s in list(enumerate(a.sessions))[first:first + 4]:
             title = (s.title[:12] + "…") if len(s.title) > 13 else s.title
             if not s.alive:
                 title += " ✓" if s.exit_code == 0 else " ✗"
@@ -180,7 +182,12 @@ class TerminalPage:
         s = self.session()
         if s is not None and s.alive:
             # bracketed paste keeps shells from running a pasted line before you press Enter
-            s.write(b"\x1b[200~" + text.replace("\r\n", "\n").encode("utf-8") + b"\x1b[201~")
+            # (only when the program asked for it: a password prompt would get the markers as text)
+            data = text.replace("\r\n", "\n")
+            if s.bracketed_paste():
+                s.write(b"\x1b[200~" + data.encode("utf-8") + b"\x1b[201~")
+            else:
+                s.write(data.replace("\n", "\r").encode("utf-8"))
         self.canvas.focus_set()
 
     def _copy(self):

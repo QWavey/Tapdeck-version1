@@ -3,7 +3,7 @@ Big Wi-Fi and Bluetooth toggles, brightness, and shortcuts. Tap outside to close
 import time
 import tkinter as tk
 
-from . import anim
+from . import anim, sound
 from .ui import Button, Pressable, Segmented, Slider, draw_icon, round_rect
 
 
@@ -52,13 +52,31 @@ def open_quick(app, drag=False):
     ov.configure(bg=p["bg"])
     panel = tk.Frame(ov, bg=p["tile"], padx=12, pady=12)
     closing = {"v": False}
+    # While the panel slides, results that would add widgets (sliders, mode buttons) wait:
+    # re-laying out a moving frame is what made the slide stutter on the Pi.
+    moving = {"v": True, "queue": []}
+
+    def when_still(fn):
+        def run(*a):
+            if moving["v"]:
+                moving["queue"].append(lambda: fn(*a))
+            else:
+                fn(*a)
+        return run
+
+    def still():
+        moving["v"] = False
+        q, moving["queue"] = moving["queue"], []
+        for fn in q:
+            fn()
 
     def close():
         if closing["v"] or app.overlay is not ov:
             return
         closing["v"] = True
         h = panel.winfo_height()
-        anim.Animation(panel, 180, lambda t: panel.winfo_exists() and panel.place_configure(y=-h * t),
+        moving["v"] = True
+        anim.Animation(panel, 200, lambda t: panel.winfo_exists() and panel.place_configure(y=-h * t),
                        done=app.close_overlay, ease=anim.ease_in_out)
 
     ov.bind("<ButtonRelease-1>", lambda e: close() if e.widget is ov else None)
@@ -121,7 +139,9 @@ def open_quick(app, drag=False):
         if not final and now - vstate["last"] < 0.12:
             return
         vstate["last"] = now
-        app.bg(lambda: app.audio.set_volume(vstate["tool"], v))
+        # once the new volume is set, a short chime lets you hear how loud it is
+        app.bg(lambda: app.audio.set_volume(vstate["tool"], v),
+               lambda r: not vstate["muted"] and sound.play("medium", "level"))
 
     def toggle_mute():
         if not vstate["tool"]:
@@ -157,7 +177,7 @@ def open_quick(app, drag=False):
     if app.preview:
         show_perf({"how": "ppd", "mode": "balanced"})
     else:
-        app.bg(perf.status, show_perf)
+        app.bg(perf.status, when_still(show_perf))
 
     # -- shortcuts
     sc = tk.Frame(panel, bg=p["tile"])
@@ -180,7 +200,8 @@ def open_quick(app, drag=False):
     h = panel.winfo_reqheight()
     panel.place_configure(y=-h)
     if not drag:
-        anim.Animation(panel, 230, lambda t: panel.winfo_exists() and panel.place_configure(y=-h * (1 - t)))
+        anim.Animation(panel, 260, lambda t: panel.winfo_exists() and panel.place_configure(y=round(-h * (1 - t))),
+                       done=still)
 
     def follow(dy):
         """While the finger drags down from the status bar, the panel moves with it."""
@@ -193,12 +214,14 @@ def open_quick(app, drag=False):
             return
         y0 = min(0, -h + max(0, dy))
         if dy > h * 0.33 or velocity > 0.6:
-            anim.Animation(panel, 160, lambda t: panel.winfo_exists() and panel.place_configure(y=y0 * (1 - t)))
+            anim.Animation(panel, 180, lambda t: panel.winfo_exists() and panel.place_configure(y=round(y0 * (1 - t))),
+                           done=still)
         else:
             closing["v"] = True
             anim.Animation(panel, 160, lambda t: panel.winfo_exists() and panel.place_configure(y=y0 + (-h - y0) * t),
                            done=app.close_overlay)
-    ctl = {"follow": follow, "settle": settle}
+    ctl = {"follow": follow, "settle": settle, "close": close, "ov": ov}
+    app.quick_ctl = ctl
 
     # -- live state
     def load():
@@ -289,5 +312,5 @@ def open_quick(app, drag=False):
             app.bg(load, show)
         app.bg(lambda: app.bt.set_power(target), done)
 
-    app.bg(load, show)
+    app.bg(load, when_still(show))
     return ctl

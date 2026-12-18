@@ -75,7 +75,16 @@ tapdeck --windowed
 - [ ] Update → Advanced → Check automatically is on; a notice appears when a new Tapdeck release exists (within 3 h, first check ~90 s after start).
 - [ ] System → Startup → Advanced → Tapdeck login screen on, log out: the login screen is Tapdeck-styled and still asks for user and password. If it looks wrong: switch it off again (or `sudo rm /etc/sddm.conf.d/zz-tapdeck-theme.conf`).
 
-## 9. Each desktop
+## 9. New in 1.10
+- [ ] Update from 1.9: after the restart a "Updated to Tapdeck 1.10.0" list appears; tap closes it. No setup wizard.
+- [ ] Quick settings brightness slider moves the Soft Brightness Plus dimming.
+- [ ] Monitor page shows the fan (rpm) and its profile buttons; Cool makes it spin up earlier (fully after a restart).
+- [ ] Wi-Fi off → Update → Check for new Tapdeck updates: "No internet connection" with the crossed-out Wi-Fi icon.
+- [ ] Arrow keys tick, Enter clicks; the volume slider plays a chime at the new volume.
+- [ ] ↑ on the top row of Home opens quick settings, ↓ closes them.
+- [ ] vim / nano in the Tapdeck terminal: the cursor moves straight down with j / ↓.
+
+## 10. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal.
 
 | Desktop | Terminal it should pick | Rotation | Screen-off timer |

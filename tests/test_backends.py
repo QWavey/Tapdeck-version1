@@ -151,8 +151,6 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual(order, sorted(order))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class MonitorTests(unittest.TestCase):
@@ -499,3 +497,23 @@ class StartupTests(unittest.TestCase):
         with mock.patch.object(startup, "_read", lambda p: files.get(p)):
             st = startup.autologin_status()
         self.assertEqual(st, {"dm": "sddm", "enabled": True, "user": "kali"})
+
+
+class NetworkErrorTextTests(unittest.TestCase):
+    def test_kinds(self):
+        import errno
+        import socket
+        import urllib.error
+        from tapdeck import selfupdate as su
+        U = urllib.error.URLError
+        self.assertEqual(su.explain_network_error(U(socket.gaierror(-3, "Temporary failure in name resolution")))[0], "offline")
+        self.assertEqual(su.explain_network_error(U(socket.gaierror(-2, "Name or service not known")))[0], "dns")
+        self.assertEqual(su.explain_network_error(U(TimeoutError("timed out")))[0], "timeout")
+        self.assertEqual(su.explain_network_error(U(OSError(errno.ECONNREFUSED, "Connection refused")))[0], "refused")
+        self.assertEqual(su.explain_network_error("error connecting to api.github.com\ncheck your internet connection")[0], "offline")
+        self.assertEqual(su.explain_network_error(U("certificate has expired"))[0], "ssl")
+        self.assertIn("clock", su.explain_network_error(U("certificate has expired"))[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

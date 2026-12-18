@@ -23,7 +23,11 @@ USER_AGENT = "tapdeck-updater"
 
 
 class UpdateError(Exception):
-    pass
+    """kind: "offline", "dns", "timeout", ... (see NET_KINDS), "auth", "notfound" or "other"."""
+
+    def __init__(self, msg, kind="other"):
+        super().__init__(msg)
+        self.kind = kind
 
 
 def parse_version(tag):
@@ -33,6 +37,48 @@ def parse_version(tag):
 
 def is_newer(tag, current=__version__):
     return parse_version(tag) > parse_version(current)
+
+
+NET_KINDS = ("offline", "dns", "timeout", "refused", "unreachable", "ssl", "proxy")
+
+
+def explain_network_error(exc):
+    """(kind, plain-language text) for a failed connection. kind is one of NET_KINDS or "other".
+    Accepts an exception or the stderr text of `gh`/`curl`."""
+    import errno as _e
+    import socket
+    import ssl
+    reason = getattr(exc, "reason", exc)
+    text = str(reason).lower()
+    num = getattr(reason, "errno", None)
+    if isinstance(reason, socket.gaierror) or "name resolution" in text or "name or service not known" in text \
+            or "could not resolve" in text or "nodename nor servname" in text or "getaddrinfo" in text:
+        if num == socket.EAI_AGAIN or "temporary failure" in text:
+            return "offline", ("No internet connection. Tapdeck could not look up github.com, which almost always "
+                               "means Wi-Fi is off or not connected. Connect to a network and try again.")
+        return "dns", ("The name github.com could not be found. The network is up but its DNS isn't answering: "
+                       "reconnect Wi-Fi, or log in to the network first if it has a login page (hotel, café).")
+    if isinstance(reason, (socket.timeout, TimeoutError)) or num == _e.ETIMEDOUT or "timed out" in text or "timeout" in text:
+        return "timeout", ("GitHub didn't answer in time. The connection is very slow or a firewall is blocking it. "
+                           "Try again, or move closer to the Wi-Fi router.")
+    if num == _e.ENETUNREACH or "network is unreachable" in text or "check your internet connection" in text \
+            or "error connecting to" in text:
+        return "offline", "No network. Wi-Fi isn't connected (or has no internet route). Connect and try again."
+    if num == _e.EHOSTUNREACH or "no route to host" in text:
+        return "unreachable", "The network has no route to GitHub. Check the Wi-Fi network or router."
+    if num == _e.ECONNREFUSED or "connection refused" in text:
+        return "refused", "The connection to GitHub was refused. A firewall or proxy on this network may block it."
+    if num == _e.ECONNRESET or "connection reset" in text:
+        return "refused", "The connection to GitHub was cut off. The network may block it; try again or use another network."
+    if isinstance(reason, ssl.SSLError) or "certificate" in text or "ssl" in text:
+        if "certificate" in text and ("expired" in text or "not yet valid" in text):
+            return "ssl", ("The secure connection failed because the clock is wrong. Connect to the internet so "
+                           "the time can sync (or set the date), then try again.")
+        return "ssl", ("The secure connection to GitHub failed. The network may intercept HTTPS (login page or proxy), "
+                       "or the system clock is wrong.")
+    if "proxy" in text or "tunnel" in text:
+        return "proxy", "A proxy on this network blocked the connection to GitHub."
+    return "other", f"No connection to GitHub ({reason})"
 
 
 def _gh_ready():
@@ -54,13 +100,21 @@ def _get(url, token, binary=False):
             data = r.read()
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
-            raise UpdateError("not found: the repository is private or has no releases yet. "
-                              "Log in with `gh auth login` or add a GitHub token in Advanced.") from None
-        if exc.code in (401, 403):
-            raise UpdateError("GitHub refused access (token wrong or expired, or rate limit).") from None
+            raise UpdateError("Not found: the repository is private or has no releases yet. "
+                              "Log in with `gh auth login` or add a GitHub token in Advanced.", "notfound") from None
+        if exc.code == 401:
+            raise UpdateError("GitHub refused the token (wrong or expired). Remove or replace it in Advanced.",
+                              "auth") from None
+        if exc.code in (403, 429):
+            raise UpdateError("GitHub's limit for checks without login was reached (60 per hour). Wait an hour, "
+                              "or log in with gh / add a token in Advanced.", "rate") from None
+        if exc.code >= 500:
+            raise UpdateError(f"GitHub has a problem right now (error {exc.code}). Try again in a few minutes.",
+                              "server") from None
         raise UpdateError(f"GitHub answered {exc.code}") from None
     except (urllib.error.URLError, OSError) as exc:
-        raise UpdateError(f"no connection to GitHub ({getattr(exc, 'reason', exc)})") from None
+        kind, text = explain_network_error(exc)
+        raise UpdateError(text, kind) from None
     return data if binary else json.loads(data.decode("utf-8"))
 
 
@@ -73,8 +127,11 @@ def latest_release(token=None):
         else:
             msg = r.stderr.decode("utf-8", "replace").strip()
             if "404" in msg or "Not Found" in msg:
-                raise UpdateError("no releases found on GitHub yet")
-            raise UpdateError(msg.splitlines()[-1] if msg else "gh api failed")
+                raise UpdateError("no releases found on GitHub yet", "notfound")
+            kind, text = explain_network_error(msg)
+            if kind == "other":
+                raise UpdateError(msg.splitlines()[-1] if msg else "gh api failed")
+            raise UpdateError(text, kind)
     else:
         data, via = _get(f"{API}/releases/latest", token), "api"
     return {"tag": data.get("tag_name", ""), "name": data.get("name") or data.get("tag_name", ""),
@@ -85,7 +142,9 @@ def _download_tarball(tag, token, dest):
     if _gh_ready():
         r = subprocess.run(["gh", "api", f"repos/{REPO}/tarball/{tag}"], capture_output=True, timeout=180)
         if r.returncode != 0:
-            raise UpdateError(r.stderr.decode("utf-8", "replace").strip()[-200:] or "download failed")
+            err = r.stderr.decode("utf-8", "replace").strip()
+            kind, text = explain_network_error(err)
+            raise UpdateError(text if kind != "other" else (err[-200:] or "download failed"), kind)
         data = r.stdout
     else:
         data = _get(f"{API}/tarball/{tag}", token, binary=True)
@@ -102,7 +161,9 @@ def _safe_extract(tar_path, into):
             if not (target == base or target.startswith(base + os.sep)):
                 raise UpdateError(f"unsafe path in the release archive: {m.name}")
             if m.issym() or m.islnk():
-                link = os.path.realpath(os.path.join(os.path.dirname(target), m.linkname))
+                # symlinks resolve from their own folder, hard links from the archive root
+                start = os.path.dirname(target) if m.issym() else base
+                link = os.path.realpath(os.path.join(start, m.linkname))
                 if not link.startswith(base + os.sep):
                     raise UpdateError(f"unsafe link in the release archive: {m.name}")
             if m.isdev():
@@ -115,17 +176,21 @@ def prepare_release(tag, token=None, log=print):
     if os.name != "posix":
         raise UpdateError("updating works on the PocketTerm (Linux) only")
     work = tempfile.mkdtemp(prefix="tapdeck-update-")
-    tar = os.path.join(work, "release.tar.gz")
-    log(f"Downloading {tag}…")
-    _download_tarball(tag, token, tar)
-    out = os.path.join(work, "src")
-    os.makedirs(out)
-    _safe_extract(tar, out)
-    for d in os.listdir(out):
-        t = os.path.join(out, d)
-        if os.path.isfile(os.path.join(t, "install.sh")) and os.path.isdir(os.path.join(t, "tapdeck")):
-            return t
-    raise UpdateError("the release has no install.sh / tapdeck folder")
+    try:
+        tar = os.path.join(work, "release.tar.gz")
+        log(f"Downloading {tag}…")
+        _download_tarball(tag, token, tar)
+        out = os.path.join(work, "src")
+        os.makedirs(out)
+        _safe_extract(tar, out)
+        for d in os.listdir(out):
+            t = os.path.join(out, d)
+            if os.path.isfile(os.path.join(t, "install.sh")) and os.path.isdir(os.path.join(t, "tapdeck")):
+                return t
+        raise UpdateError("the release has no install.sh / tapdeck folder")
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)     # nothing usable: don't leave the download behind
+        raise
 
 
 def install_release(tag, token=None, log=print):

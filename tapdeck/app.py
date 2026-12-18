@@ -27,6 +27,7 @@ class Tapdeck(MainPages):
         self.s = Settings()
         anim.ENABLED = self.s["animations"]
         self.stack = []          # navigation history: list of (page_name, kwargs)
+        self._back_hint = {}     # stack index -> where the tile you tapped there was
         self.status = {}
         self.toast_job = None
         self.overlay = None
@@ -46,7 +47,7 @@ class Tapdeck(MainPages):
         from .keynav import KeyNav
         self.keynav = KeyNav(self)
         from . import sound
-        Pressable.tap_hook = lambda: self.s["tap_sound"] != "off" and sound.play(self.s["tap_sound"])
+        Pressable.tap_hook = self.click_sound
         from . import terminal as _term
         _term.LAUNCH_HOOKS.append(lambda: self.call_soon(self.step_aside))
         root.bind("<FocusIn>", self._regain_top, add="+")
@@ -55,8 +56,14 @@ class Tapdeck(MainPages):
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
         self.go("home", reset=True)
         self._tick_status()
+        from . import __version__
+        last = self.s["seen_version"]
+        if last != __version__:
+            self.s.set("seen_version", __version__)
         if not self.s["welcomed"]:
             root.after(600, self.welcome)
+        elif last and last != __version__:
+            root.after(900, lambda: self.whats_new(last))
         elif not self.s["osk_asked"] and not self.preview:
             root.after(1500, self.ask_osk)
 
@@ -226,17 +233,40 @@ class Tapdeck(MainPages):
         self.stage.pack(side="top", fill="both", expand=True)
         self.body = None
 
+    NAV_ORDER = ("back", "home", "search", "term", "sys")
+
+    def _nav_to(self, key, cmd):
+        """Nav bar tap: the new page slides in from the side of the button (right of the current one:
+        from the right; left of it: from the left)."""
+        cur = getattr(self, "_nav_active", None)
+        if cur in self.NAV_ORDER and key in self.NAV_ORDER and cur != key:
+            self._pending_dir = 1 if self.NAV_ORDER.index(key) > self.NAV_ORDER.index(cur) else -1
+        try:
+            cmd()
+        finally:
+            self._pending_dir = None          # e.g. the terminal opened outside Tapdeck: no page change
+
     def _build_nav(self, active):
+        """Built once; later calls only move the highlight (rebuilding it flickered on every tap)."""
+        self._nav_active = active
+        btns = getattr(self, "_nav_btns", None)
+        if btns and all(b.winfo_exists() for b in btns.values()) and getattr(self, "_nav_pal", None) is self.pal:
+            for key, b in btns.items():
+                b.set_active(key == active)
+            return
         for w in self.nav.winfo_children():
             w.destroy()
         items = [("back", "Back", self.back), ("home", "Home", self.home),
                  ("search", "Search", lambda: self.go("search")), ("term", "Terminal", self.open_terminal),
                  ("sys", "System", lambda: self.go("system"))]
+        self._nav_btns, self._nav_pal = {}, self.pal
         for i, (icon, label, cmd) in enumerate(items):
-            b = NavButton(self.nav, self.pal, icon, label, command=cmd, font=self.f_nav,
-                          active=(icon == active), width=100, height=74)
+            fn = cmd if icon == "back" else (lambda k=icon, c=cmd: self._nav_to(k, c))
+            b = NavButton(self.nav, self.pal, icon, label, command=fn, font=self.f_nav,
+                          active=(icon == active), width=100, height=74, draw_as="sliders" if icon == "sys" else None)
             b.grid(row=0, column=i, sticky="nsew")
             self.nav.columnconfigure(i, weight=1, uniform="nav")
+            self._nav_btns[icon] = b
         self.nav.rowconfigure(0, weight=1)
 
     # ------------------------------------------------------------ status bar
@@ -324,8 +354,26 @@ class Tapdeck(MainPages):
 
     # ------------------------------------------------------------ navigation with slide transitions
     def go(self, page, reset=False, push=True, direction=1, **kw):
+        pend = getattr(self, "_pending_dir", None)
+        if pend is not None:
+            self._pending_dir = None
+            if direction:
+                direction = pend
+        # the control that was tapped stays lit while its page slides away, and Back finds it again
+        tap, Pressable.last_tap = Pressable.last_tap, None
+        old_body = self.body
+        if tap is not None and old_body is not None and push and not reset:
+            try:
+                if str(tap).startswith(str(old_body)) and tap.winfo_exists():
+                    tap.hold_pressed()
+                    rx, ry = self.root.winfo_rootx(), self.root.winfo_rooty()
+                    self._back_hint[len(self.stack) - 1] = (tap.winfo_rootx() - rx + tap.winfo_width() / 2,
+                                                            tap.winfo_rooty() - ry + tap.winfo_height() / 2)
+            except tk.TclError:
+                pass
         if reset:
             self.stack = []
+            self._back_hint = {}
         if push:
             self.stack.append((page, kw))
         self.close_overlay(animate=False)
@@ -345,7 +393,7 @@ class Tapdeck(MainPages):
         self._page_token = None
         self.current_page = None        # pages with async work set this again
         getattr(self, "page_" + page)(**kw)
-        nav_active = {"home": "home", "search": "search", "system": "sys"}.get(
+        nav_active = {"home": "home", "search": "search", "system": "sys", "terminal": "term"}.get(
             page, "sys" if page.startswith("sys_") or page == "setup" else None)
         self._build_nav(nav_active)
         if old is None or not direction or not anim.ENABLED:
@@ -380,6 +428,12 @@ class Tapdeck(MainPages):
             self.stack.pop()
             page, kw = self.stack[-1]
             self.go(page, push=False, direction=-1, **kw)
+            hint = self._back_hint.pop(len(self.stack) - 1, None)
+            for k in [k for k in self._back_hint if k >= len(self.stack)]:
+                self._back_hint.pop(k, None)
+            if hint and getattr(self, "keynav", None):
+                # mark the tile you came from, once the page has slid in
+                self.root.after(SLIDE_MS + 40, lambda: self.overlay is None and self.keynav.focus_near(*hint))
         elif self.stack and self.stack[-1][0] != "home":
             self.go("home", reset=True, direction=-1)
 
@@ -531,13 +585,21 @@ class Tapdeck(MainPages):
                font=self.f_bold, height=64, width=200, bg=p["tile"]).pack(side="left", expand=True, fill="x")
         self._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.86)
 
-    def sheet(self, title, sub, actions, close_label="Cancel"):
-        """Action sheet from the bottom: actions = [(label, kind, fn)]. A close button is added."""
+    def sheet(self, title, sub, actions, close_label="Cancel", icon=None):
+        """Action sheet from the bottom: actions = [(label, kind, fn)]. A close button is added.
+        icon: optional icon key drawn left of the title (e.g. "wifi_off" for connection problems)."""
         p = self.pal
         ov = self._open_overlay()
         ov.bind("<ButtonRelease-1>", lambda e: self.close_overlay() if e.widget is ov else None)
         box = tk.Frame(ov, bg=p["tile"], padx=16, pady=14)
-        tk.Label(box, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(fill="x")
+        head = tk.Frame(box, bg=p["tile"])
+        head.pack(fill="x")
+        if icon:
+            from .ui import draw_icon
+            cv = tk.Canvas(head, width=40, height=40, bg=p["tile"], highlightthickness=0)
+            draw_icon(cv, icon, 2, 2, 36, p["fg"])
+            cv.pack(side="left", padx=(0, 10))
+        tk.Label(head, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(side="left", fill="x")
         if sub:
             tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small if (actions and "\n" not in sub) else self.f_body, anchor="w",
                      justify="left", wraplength=600).pack(fill="x", pady=(0, 8))
@@ -603,13 +665,24 @@ class Tapdeck(MainPages):
                          lambda: self.set_system_osk(False, which))
         self.bg(osk.detect, found)
 
-    def set_system_osk(self, on, which=None):
+    def set_system_osk(self, on, which=None, switch=None):
         """Turn the desktop's own on-screen keyboard off or back on (Look & feel switch, first-start question)."""
         from . import osk
         if self.preview:
             self.toast("Preview: system keyboard " + ("on" if on else "off"))
             self.s.set("osk_disabled", [] if on else ["gnome"])
             return
+        if on and not self.s["osk_disabled"]:
+            # Tapdeck turned nothing off: turning "on" must not start a keyboard that was never on
+            self.toast("The system keyboard was not turned off by Tapdeck")
+            return
+
+        def revert():
+            try:
+                if switch is not None and switch.winfo_exists():
+                    switch.set(not on)
+            except tk.TclError:
+                pass
 
         def off():
             found = which if which is not None else osk.detect()
@@ -623,11 +696,15 @@ class Tapdeck(MainPages):
                 ok, msg = r[0], r[1]
                 if ok:
                     self.s.set("osk_disabled", [])
+                else:
+                    revert()
                 self.toast("System keyboard on" if ok else "Could not: " + msg[:80])
             else:
                 ok, msg = r[0], r[1]
                 if ok and len(r) > 2:
                     self.s.set("osk_disabled", list(r[2]))
+                if not ok:
+                    revert()
                 self.toast("System keyboard off" if ok else msg[:80])
         self.bg((lambda: osk.enable(self.s["osk_disabled"])) if on else off, done)
 
@@ -646,26 +723,36 @@ class Tapdeck(MainPages):
         self._hp.start()
 
     def _hotplug(self, added, removed):
+        """Several devices at once (a hub, a dock) become one banner instead of each replacing the last."""
         from . import hotplug
-        for info in added.values():
-            action = {"wifi": ("Open", lambda: self.go("wifi")), "bluetooth": ("Open", lambda: self.go("bluetooth")),
-                      "drive": ("Open", lambda: self.root.after(1500, lambda: self.go("files")))}.get(info["kind"])
-            text = hotplug.describe(info, True)
-            if info["kind"] == "wifi":
-                text += self._monitor_hint(info["name"])
-            self.notify(text, *(action or (None, None)))
-        for info in removed.values():
-            self.notify(hotplug.describe(info, False))
+        wifi = [i["name"] for i in added.values() if i["kind"] == "wifi"]
+        if wifi and not self.preview:
+            # monitor-mode support needs `iw`: ask in the background, never on the UI thread
+            self.bg(lambda: {n: self._monitor_hint(n) for n in wifi},
+                    lambda hints: self._hotplug_show(added, removed, hints if isinstance(hints, dict) else {}))
+        else:
+            self._hotplug_show(added, removed, {})
 
-    def _monitor_hint(self, iface):
-        try:
-            st = self.net.status()
-            w = next((x for x in st["wifi"] if x["name"] == iface), None)
-            if w and w.get("monitor_ok") is not None:
-                return " · monitor mode: " + ("yes" if w["monitor_ok"] else "no")
-        except Exception:
-            pass
-        return ""
+    def _hotplug_show(self, added, removed, hints):
+        from . import hotplug
+        lines, action = [], None
+        for info in added.values():
+            lines.append(hotplug.describe(info, True) + hints.get(info["name"], ""))
+            if action is None:
+                action = {"wifi": ("Open", lambda: self.go("wifi")), "bluetooth": ("Open", lambda: self.go("bluetooth")),
+                          "drive": ("Open", lambda: self.root.after(1500, lambda: self.go("files")))}.get(info["kind"])
+        lines += [hotplug.describe(info, False) for info in removed.values()]
+        # the page on screen shows that kind of device: refresh it so the new adapter/drive appears
+        kinds = {i["kind"] for i in list(added.values()) + list(removed.values())}
+        page = self.stack[-1][0] if self.stack else None
+        if self.overlay is None and ((page == "wifi" and "wifi" in kinds) or (page == "bluetooth" and "bluetooth" in kinds)
+                                     or (page == "files" and "drive" in kinds)):
+            self.root.after(1500 if page == "files" else 300, self.refresh)
+        if not lines:
+            return
+        if len(lines) > 3:
+            lines = lines[:2] + [f"and {len(lines) - 2} more"]
+        self.notify("\n".join(lines), *(action or (None, None)))
 
     def notify(self, text, action_label=None, action=None):
         """Banner under the status bar for a few seconds, with an optional button."""
@@ -674,8 +761,11 @@ class Tapdeck(MainPages):
         if old is not None and old.winfo_exists():
             old.destroy()
         b = tk.Frame(self.root, bg=p["tile2"], padx=12, pady=8, highlightthickness=2, highlightbackground=p["acc"])
-        tk.Label(b, text=text, bg=p["tile2"], fg=p["fg"], font=self.f_bold, anchor="w", justify="left",
-                 wraplength=440).pack(side="left", fill="x", expand=True)
+        lab = tk.Label(b, text=text, bg=p["tile2"], fg=p["fg"], font=self.f_bold, anchor="w", justify="left",
+                       wraplength=440)
+        lab.pack(side="left", fill="x", expand=True)
+        for w in (b, lab):                       # tap the text to dismiss it early
+            w.bind("<ButtonRelease-1>", lambda e: b.winfo_exists() and b.destroy())
         if action_label and action:
             Button(b, p, action_label, kind="primary", font=self.f_small, height=40, width=90, bg=p["tile2"],
                    command=lambda: (b.destroy(), action())).pack(side="right", padx=(8, 0))
@@ -685,6 +775,26 @@ class Tapdeck(MainPages):
         anim.Animation(b, 220, lambda t: b.winfo_exists() and b.place_configure(y=-80 + (80 + top) * t))
         self.root.after(5500, lambda: b.winfo_exists() and anim.Animation(
             b, 200, lambda t: b.winfo_exists() and b.place_configure(y=top - (80 + top) * t), done=b.destroy))
+
+    def whats_new(self, since):
+        """After an update: a short list of what changed. Tap anywhere or Got it to close."""
+        from . import __version__, whatsnew
+        items = whatsnew.notes_since(since, __version__)
+        if not items or self.overlay is not None:
+            return
+        self.sheet(f"Updated to Tapdeck {__version__}", "\n".join("• " + i for i in items), [], close_label="Got it")
+        ov = self.overlay
+        if ov is not None:
+            for w in ov.winfo_children():                 # a tap on the text closes it too
+                for c in [w] + list(w.winfo_children()):
+                    if isinstance(c, (tk.Label, tk.Frame)):
+                        c.bind("<ButtonRelease-1>", lambda e: self.close_overlay(), add="+")
+
+    def click_sound(self, kind="tap"):
+        """Tap / key sound at the chosen level (Look & feel → Tap sound)."""
+        if self.s["tap_sound"] != "off":
+            from . import sound
+            sound.play(self.s["tap_sound"], kind)
 
     def online(self):
         """True when the internet is reachable (TCP to a Debian mirror), False otherwise."""
@@ -724,10 +834,11 @@ class Tapdeck(MainPages):
         def done(res):
             if not isinstance(res, dict):
                 return
+            if "apt" in res:                      # 0 too: clears an old count on the home tile
+                self.s.set("updates_available", res["apt"])
             if res.get("tapdeck"):
                 self.notify(f"Tapdeck {res['tapdeck']} is available", "Update", lambda: self.go("update"))
             elif res.get("apt"):
-                self.s.set("updates_available", res["apt"])
                 self.notify(f"{res['apt']} system updates available", "Update", lambda: self.go("update"))
         self.bg(work, done)
 

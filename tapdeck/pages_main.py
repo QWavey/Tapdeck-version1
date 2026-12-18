@@ -152,7 +152,8 @@ class MainPages:
         def exited(sess):
             if on_done:
                 self.call_soon(on_done, sess)
-            if sess.command is None:                # 'exit' in a shell closes its tab, like a terminal window
+            if sess.command is None and not getattr(sess, "killed", False):
+                # 'exit' in a shell closes its tab, like a terminal window (Kill keeps it to read)
                 self.call_soon(self.term_close, sess)
         cls = termmod.DemoSession if self.preview else termmod.Session
         cols, rows = self.term_size()
@@ -261,7 +262,7 @@ class MainPages:
                  ("folder", "Files", "home, downloads, USB", lambda: self.go("files"))]
         for c in self.cats:
             tiles.append((c.icon, c.label, self._n(len(c.apps)), lambda c=c: self.go("category", key=c.key)))
-        tiles.append(("sys", "System", "look, setup, power", lambda: self.go("system")))
+        tiles.append(("sliders", "System", "look, setup, power", lambda: self.go("system")))
         hidden = set(self.s["hidden_tiles"])
         tiles = [t for t in tiles if t[1] not in hidden or t[1] in ("All A–Z", "System")]
         tiles = self._ordered(tiles)
@@ -599,9 +600,11 @@ class MainPages:
                             "on gets your desktop without a password.", bg=p["bg"], fg="#f2a200", font=self.f_small,
                  wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=(4, 6))
         from . import startup as _st
-        SwitchRow(body, p, "Tapdeck login screen", "SDDM theme in Tapdeck's look; still asks for user and password",
-                  (not self.preview) and _st.login_theme_on(), self._login_theme,
-                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
+        self._theme_row = SwitchRow(body, p, "Tapdeck login screen",
+                                    "SDDM theme in Tapdeck's look; still asks for user and password",
+                                    (not self.preview) and _st.login_theme_on(), self._login_theme,
+                                    font=self.f_bold, small=self.f_small)
+        self._theme_row.pack(fill="x", pady=(0, 6))
         self._auto_row = SwitchRow(body, p, "Log in automatically at boot", "checking the login manager…", False,
                                    self._autologin, font=self.f_bold, small=self.f_small)
         self._auto_row.pack(fill="x", pady=(0, 6))
@@ -633,9 +636,18 @@ class MainPages:
         src = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "data", "sddm-tapdeck")
         if on and not _os.path.isdir(src):
             src = _os.path.expanduser("~/.local/share/tapdeck/data/sddm-tapdeck")
-        self.as_root("change the login screen", _st.login_theme_script(on, src),
-                     lambda rc, out: self.toast(("Login screen: " + ("Tapdeck" if on else "default") + " (after logout)")
-                                                if rc == 0 else out.strip()[-100:]))
+        sw = self._theme_row.switch
+
+        def back():
+            if sw.winfo_exists():
+                sw.set(not on)
+
+        def done(rc, out):
+            if rc != 0:
+                back()
+            self.toast(("Login screen: " + ("Tapdeck" if on else "default") + " (after logout)")
+                       if rc == 0 else out.strip()[-100:])
+        self.as_root("change the login screen", _st.login_theme_script(on, src), done, on_cancel=back)
 
     def _autologin(self, on, then=None):
         st = getattr(self, "_autologin_state", None)
@@ -730,9 +742,10 @@ class MainPages:
         tk.Frame(f, bg=p["bg"], height=8).pack()
         Expander(f, p, "Home screen tiles", build_tiles, font=self.f_bold, small=self.f_small,
                  sub="show or hide each tile").pack(fill="x")
-        SwitchRow(f, p, "System on-screen keyboard", "the desktop's own keyboard (Tapdeck has its own)",
-                  not self.s["osk_disabled"], lambda v: self.set_system_osk(v),
-                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(10, 0))
+        osk_row = SwitchRow(f, p, "System on-screen keyboard", "the desktop's own keyboard (Tapdeck has its own)",
+                            not self.s["osk_disabled"], lambda v: self.set_system_osk(v, switch=osk_row.switch),
+                            font=self.f_bold, small=self.f_small)
+        osk_row.pack(fill="x", pady=(10, 0))
         self._section(f, "Tap sound")
         Segmented(f, p, [("off", "Off"), ("low", "Soft"), ("medium", "Medium"), ("high", "Loud")], self.s["tap_sound"],
                   lambda v: (self.s.set("tap_sound", v), v != "off" and __import__("tapdeck.sound", fromlist=["play"]).play(v)),
@@ -762,41 +775,10 @@ class MainPages:
         self.toast("Settings reset")
 
     # ------------------------------------------------------------ welcome tour
-    WELCOME = [
-        ("az", "Tap a tile", "Big tiles open things. Every app opens in a terminal; close the terminal and the app "
-                             "closes with it."),
-        ("star", "Hold for more", "Hold an app to favourite it. Tap the status bar at the top for quick Wi-Fi, "
-                                  "Bluetooth and brightness."),
-        ("chev", "Simple first", "Pages show the basics. Deeper options are in the Advanced drawer at the bottom "
-                                 "of each page. Back is always bottom left."),
-    ]
-
     def welcome(self, i=0):
-        p = self.pal
-        ov = self._open_overlay()
-        icon, title, text = self.WELCOME[i]
-        box = tk.Frame(ov, bg=p["tile"], padx=22, pady=18)
-        cv = tk.Canvas(box, width=72, height=72, bg=p["tile"], highlightthickness=0)
-        cv.pack(anchor="w")
-        draw_icon(cv, icon, 4, 4, 64, p["acc"])
-        tk.Label(box, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(fill="x", pady=(6, 0))
-        tk.Label(box, text=text, bg=p["tile"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
-                 wraplength=500).pack(fill="x", pady=(6, 14))
-        dots = tk.Canvas(box, height=14, bg=p["tile"], highlightthickness=0)
-        dots.pack(fill="x")
-        for j in range(len(self.WELCOME)):
-            dots.create_oval(4 + j * 20, 2, 14 + j * 20, 12, fill=p["acc"] if j == i else p["tile2"], outline="")
-        row = tk.Frame(box, bg=p["tile"])
-        row.pack(fill="x", pady=(10, 0))
-        last = i == len(self.WELCOME) - 1
-
-        def finish():
-            self.s.set("welcomed", True)
-            self.close_overlay()
-        Button(row, p, "Skip", command=finish, font=self.f_bold, height=60, width=160, bg=p["tile"]).pack(side="left")
-        Button(row, p, "Start" if last else "Next", kind="primary", font=self.f_bold, height=60, width=200, bg=p["tile"],
-               command=finish if last else (lambda: self.welcome(i + 1))).pack(side="right")
-        self._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.88)
+        """First start: the setup wizard (look, sounds, keyboard, startup)."""
+        from . import wizard
+        wizard.run(self, i)
 
     def page_sys_term(self):
         self.header("Terminal")

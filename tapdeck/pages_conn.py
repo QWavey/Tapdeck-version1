@@ -854,10 +854,6 @@ class UpdatePage:
             app._section(self.box, f"Tapdeck app · version {__version__}")
             Button(self.box, p, "Check for new Tapdeck updates", icon="refresh", font=app.f_bold, height=56,
                    width=400, command=self._tapdeck_check).pack(fill="x")
-            if not app.term_usable() and not app.preview:
-                Button(self.box, p, "Install missing Tapdeck parts (terminal, font, helpers)", icon="update",
-                       kind="primary", font=app.f_bold, height=56, width=400,
-                       command=self._install_parts).pack(fill="x", pady=(6, 0))
             tk.Frame(self.box, bg=p["bg"], height=6).pack()
             Expander(self.box, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
                      sub="upgrade mode, cleanup, repair, GitHub").pack(fill="x", pady=(4, 10))
@@ -907,25 +903,17 @@ class UpdatePage:
                      on_submit=lambda t, d: (d.close(), app.s.set("github_token", t.strip()),
                                              app.toast("Token saved" if t.strip() else "Token removed")))
 
-    PARTS = ("python3-pyte fonts-dejavu-core network-manager iw rfkill bluez brightnessctl wireless-tools "
-             "udisks2 xdg-utils x11-xserver-utils alsa-utils power-profiles-daemon zsh-syntax-highlighting")
-
-    def _install_parts(self):
-        """Older installs skipped system packages on update: add whatever is missing."""
-        app = self.app
-        script = ("export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; for p in " + self.PARTS + "; do "
-                  "dpkg-query -W -f='${Status}' $p 2>/dev/null | grep 'install ok installed' >/dev/null || "
-                  "apt-get install -y -qq $p || echo \"could not install $p\"; done")
-        app.toast("Installing missing parts…")
-        app.as_root("install Tapdeck's parts", script,
-                    lambda rc, out: (app.toast("Done. Restart Tapdeck to use the terminal." if rc == 0 else out.strip()[-100:]),
-                                     self.box.winfo_exists() and self.render()))
-
     def _tapdeck_check(self):
         app = self.app
         su = app.selfupdate
         from . import __version__
         app.toast("Checking GitHub for Tapdeck updates…")
+
+        def work():
+            try:
+                return su.latest_release(app.s["github_token"] or os.environ.get("GITHUB_TOKEN"))
+            except Exception as exc:          # keep the error kind for the right message and buttons
+                return exc
 
         def done(res):
             if isinstance(res, dict):
@@ -937,14 +925,29 @@ class UpdatePage:
                 else:
                     app.toast(f"Tapdeck {__version__} is the newest version")
                 return
-            msg = res[1] if isinstance(res, tuple) and len(res) > 1 else str(res)
-            acts = [("Add GitHub token…", "normal", self._token)]
+            self.show_update_error("Can't check for Tapdeck updates", res)
+        app.bg(work, done)
+
+    def show_update_error(self, title, err):
+        """One place that turns an update error into a clear sheet with the buttons that can fix it."""
+        app = self.app
+        kind = getattr(err, "kind", "other")
+        msg = err[1] if isinstance(err, tuple) and len(err) > 1 else str(err)
+        acts = []
+        from .selfupdate import NET_KINDS
+        net = kind in NET_KINDS
+        if net:
+            acts.append(("Open Wi-Fi", "primary", lambda: app.go("wifi")))
+            acts.append(("Try again", "normal", self._tapdeck_check))
+        elif kind in ("auth", "rate", "notfound", "other"):
+            acts.append(("Add GitHub token…", "normal", self._token))
             if shutil.which("gh") and not app.preview:
                 from . import terminal
                 acts.insert(0, ("Log in with gh (terminal)", "primary",
                                 lambda: terminal.open_in_terminal("GitHub login", "gh auth login", app.s["terminal"], "wait")))
-            app.sheet("Can't check for Tapdeck updates", msg, acts, close_label="Close")
-        app.bg(lambda: su.latest_release(app.s["github_token"] or os.environ.get("GITHUB_TOKEN")), done)
+        else:
+            acts.append(("Try again", "primary", self._tapdeck_check))
+        app.sheet(title, msg, acts, close_label="Close", icon="wifi_off" if net else None)
 
     def _tapdeck_install(self, tag):
         app = self.app
@@ -954,8 +957,7 @@ class UpdatePage:
             # sudo can ask for the password there when new system packages are needed
             def ready(src):
                 if not isinstance(src, str):
-                    msg = src[1] if isinstance(src, tuple) and len(src) > 1 else str(src)
-                    app.sheet("Tapdeck update failed", msg, [], close_label="Close")
+                    self.show_update_error("Tapdeck update failed", src)
                     return
 
                 def finished(sess):
@@ -964,7 +966,12 @@ class UpdatePage:
                                     lambda: self._restart_new(su))
                 app.term_new(f"Update {tag}", f"bash {shlex.quote(src)}/install.sh", on_done=finished, force=True)
             app.toast(f"Downloading {tag}…")
-            app.bg(lambda: su.prepare_release(tag, app.s["github_token"] or os.environ.get("GITHUB_TOKEN")), ready)
+            def fetch():
+                try:
+                    return su.prepare_release(tag, app.s["github_token"] or os.environ.get("GITHUB_TOKEN"))
+                except Exception as exc:
+                    return exc
+            app.bg(fetch, ready)
             return
         log = lambda text: app.call_soon(app.toast, text)
 

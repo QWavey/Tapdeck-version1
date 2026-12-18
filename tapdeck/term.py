@@ -20,15 +20,21 @@ def available():
 
 
 def _screen(cols, rows):
-    s = pyte.HistoryScreen(cols, rows, history=HISTORY, ratio=0.5)
-    s.set_mode(pyte.modes.LNM)          # newline = CR+LF, like a real terminal's default for output
-    return s
+    # no LNM: like xterm, a bare LF keeps the column. The pty's ONLCR already turns program
+    # output into CR+LF; vim/nano switch ONLCR off and rely on LF moving straight down.
+    return pyte.HistoryScreen(cols, rows, history=HISTORY, ratio=0.5)
 
 
 def resize_screen(screen, rows, cols):
     """Resize like a real terminal: when it gets shorter, keep the top and drop empty lines at the
     bottom; only if the cursor would fall off, scroll that many lines into the history.
     (pyte's own resize always deletes from the top and leaves the cursor misplaced.)"""
+    hist = getattr(screen, "history", None)
+    while hist is not None and hist.position < hist.size and hist.bottom:
+        before = hist.position
+        screen.next_page()                      # back to the live screen before changing its size
+        if hist.position == before:
+            break
     if rows < screen.lines:
         extra = max(0, screen.cursor.y - (rows - 1))
         if extra:
@@ -122,6 +128,10 @@ class Session:
             except OSError:
                 pass
 
+    def bracketed_paste(self):
+        """True when the program turned on bracketed paste (mode 2004)."""
+        return (2004 << 5) in self.screen.mode
+
     def app_cursor(self):
         """True when the app asked for 'application cursor keys' (DECCKM), e.g. vim, less."""
         return pyte.modes.DECCKM in self.screen.mode
@@ -137,6 +147,15 @@ class Session:
     def kill(self):
         """Force-stop everything in this session (SIGKILL to its process group)."""
         if self.alive:
+            self.killed = True
+            # the job in front (a program started from the shell has its own process group) ...
+            try:
+                fg = os.tcgetpgrp(self.fd)
+                if fg > 0 and fg != self.pid:
+                    os.killpg(fg, signal.SIGKILL)
+            except OSError:
+                pass
+            # ... then the shell / program itself
             for target in (lambda: os.killpg(self.pid, signal.SIGKILL), lambda: os.kill(self.pid, signal.SIGKILL)):
                 try:
                     target()
@@ -214,6 +233,9 @@ class DemoSession:
                 resize_screen(self.screen, rows, cols)
                 self.dirty = True
 
+    def bracketed_paste(self):
+        return False
+
     def app_cursor(self):
         return False
 
@@ -237,16 +259,21 @@ class DemoSession:
 SPECIAL = {
     "Return": b"\r", "KP_Enter": b"\r", "BackSpace": b"\x7f", "Tab": b"\t", "Escape": b"\x1b",
     "Delete": b"\x1b[3~", "Insert": b"\x1b[2~", "Prior": b"\x1b[5~", "Next": b"\x1b[6~",
-    "Home": b"\x1b[H", "End": b"\x1b[F",
+    "ISO_Left_Tab": b"\x1b[Z", "KP_Prior": b"\x1b[5~", "KP_Next": b"\x1b[6~",
+    "KP_Delete": b"\x1b[3~", "KP_Insert": b"\x1b[2~",
     "F1": b"\x1bOP", "F2": b"\x1bOQ", "F3": b"\x1bOR", "F4": b"\x1bOS", "F5": b"\x1b[15~", "F6": b"\x1b[17~",
     "F7": b"\x1b[18~", "F8": b"\x1b[19~", "F9": b"\x1b[20~", "F10": b"\x1b[21~", "F11": b"\x1b[23~", "F12": b"\x1b[24~",
 }
-ARROWS = {"Up": "A", "Down": "B", "Right": "C", "Left": "D"}
+ARROWS = {"Up": "A", "Down": "B", "Right": "C", "Left": "D", "Home": "H", "End": "F",
+          "KP_Up": "A", "KP_Down": "B", "KP_Right": "C", "KP_Left": "D", "KP_Home": "H", "KP_End": "F"}
 
 
 def key_bytes(keysym, char, ctrl=False, alt=False, app_cursor=False):
     """Bytes a terminal sends for a key press."""
     if keysym in ARROWS:
+        mod = 1 + (2 if alt else 0) + (4 if ctrl else 0)
+        if mod > 1:                                   # xterm: Ctrl+Left = ESC[1;5D, Alt+Up = ESC[1;3A
+            return b"\x1b[1;%d%s" % (mod, ARROWS[keysym].encode())
         return (b"\x1bO" if app_cursor else b"\x1b[") + ARROWS[keysym].encode()
     if keysym in SPECIAL:
         out = SPECIAL[keysym]

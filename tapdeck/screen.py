@@ -42,8 +42,43 @@ def _xrandr_output():
     return (name, bright if bright is not None else 1.0) if name else None
 
 
+SOFT_SCHEMA = "org.gnome.shell.extensions.soft-brightness-plus"
+SOFT_KEY = "current-brightness"
+_SOFT_CACHE = {}
+
+
+def _soft_args():
+    """gsettings arguments for the GNOME extension "Soft Brightness Plus" (joelkitching.com), or None.
+    It dims the screen with an overlay and follows its `current-brightness` key live (0..1).
+    Its schema often lives only inside the extension folder, so --schemadir may be needed."""
+    if not shutil.which("gsettings"):
+        return None
+    rc, out = run_user(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], timeout=5)
+    if rc != 0 or "soft-brightness-plus" not in out:
+        return None
+    rc, _ = run_user(["gsettings", "get", SOFT_SCHEMA, SOFT_KEY], timeout=5)
+    if rc == 0:
+        return ["gsettings"]
+    dirs = glob.glob(os.path.expanduser("~/.local/share/gnome-shell/extensions/soft-brightness-plus*/schemas")) + \
+        glob.glob("/usr/share/gnome-shell/extensions/soft-brightness-plus*/schemas")
+    for d in dirs:
+        rc, _ = run_user(["gsettings", "--schemadir", d, "get", SOFT_SCHEMA, SOFT_KEY], timeout=5)
+        if rc == 0:
+            return ["gsettings", "--schemadir", d]
+    return None
+
+
 def status():
-    """{"mode": "backlight"|"xrandr"|None, "value": 0..1, "detail": str}"""
+    """{"mode": "soft"|"backlight"|"xrandr"|"kscreen"|"ddc"|None, "value": 0..1, "detail": str}"""
+    soft = _soft_args()
+    _SOFT_CACHE["args"] = soft
+    if soft:                                # the user's own GNOME brightness slider uses this
+        rc, out = run_user(soft + ["get", SOFT_SCHEMA, SOFT_KEY], timeout=5)
+        try:
+            v = float(out.strip())
+        except ValueError:
+            v = 1.0
+        return {"mode": "soft", "value": max(0.0, min(1.0, v)), "detail": "Soft Brightness Plus", "args": soft}
     bl = _backlight()
     if bl:
         d, cur, mx = bl
@@ -73,6 +108,12 @@ def set_level(mode, value):
     """Returns (ok, message, root_script_or_None). A root script is returned when the
     backlight file needs root and brightnessctl isn't available."""
     v = max(MIN_LEVEL, min(1.0, value))
+    if mode == "soft":
+        args = _SOFT_CACHE.get("args") or _soft_args()   # status() found it: no re-detection per slider step
+        if not args:
+            return False, "Soft Brightness Plus is not enabled", None
+        rc, out = run_user(args + ["set", SOFT_SCHEMA, SOFT_KEY, f"{v:.3f}"], timeout=5)
+        return rc == 0, out, None
     if mode == "backlight":
         if shutil.which("brightnessctl"):
             rc, out = run_user(["brightnessctl", "-q", "set", f"{round(v * 100)}%"])

@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.10.0
+- Added a setup wizard for new users (look, sounds, keyboard, startup) with Skip wizard; updates never show it.
+- Added "What's new" after an update: a short list like this one, tap to close.
+- Added fan controls on the Monitor page: speed, plus Automatic / Quiet / Cool / Full speed.
+- Added brightness support for the GNOME extension Soft Brightness Plus: the slider now moves it.
+- Added sounds for Enter and the arrow keys, and a chime while you change the volume.
+- Added ↑ on the top row to open quick settings, ↓ to close them.
+- Changed: clear messages when the update check fails (no internet, DNS, timeout, blocked, clock wrong), with a crossed-out Wi-Fi icon and an Open Wi-Fi button.
+- Changed: each category has its own icon (Settings, System tools, System, Utilities, Other).
+- Changed: removed "Install missing Tapdeck parts": the update installs them itself.
+- Improved: quick settings slide smoothly (they fill in after the slide).
+- Improved: the nav bar no longer redraws on every tap; Terminal is highlighted when open.
+- Improved: pages slide in from the side of the nav button you tap; after Back the tile you came from stays marked.
+- Improved: plug-in notices wait for the device to settle, combine several devices, and ignore renames (wlan0 → wlan0mon).
+- Fixed: vim and nano drew in the wrong place in the Tapdeck terminal.
+- Fixed: pasting into a password prompt added stray characters.
+- Fixed: Kill now also stops the program running in a shell tab, and the tab stays.
+- Fixed: tabs 5 and 6 in the terminal could not be reached.
+- Fixed: the keyboard and login-screen switches now flip back when the change fails or is cancelled.
+- Fixed: the update count on the home tile could stay after everything was updated.
+
 ## 1.9.0
 - **Quick settings follow your finger**: drag down from the status bar and the panel moves with it; let go past a third (or flick) to open, otherwise it slides back. A tap still opens it.
 - **Update page: "No internet connection"** card with an Open Wi-Fi button instead of "Ready to update" when offline.

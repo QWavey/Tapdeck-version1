@@ -70,6 +70,8 @@ class KeyNav:
     # ---------------- moving
     def _set(self, w):
         old = self.focus
+        if w is not None and w is not old and getattr(self.app, "click_sound", None):
+            self.app.click_sound("nav")
         self.focus = w
         if old is not None and old is not w:
             try:
@@ -89,8 +91,24 @@ class KeyNav:
         except tk.TclError:
             return False
 
+    def _quick(self):
+        """The quick-settings panel, when it is the open overlay."""
+        q = getattr(self.app, "quick_ctl", None)
+        return q if q and self.app.overlay is not None and q.get("ov") is self.app.overlay else None
+
     def move(self, dx, dy):
         cands = self.candidates()
+        quick = self._quick()
+        # Down in the quick panel with nothing below (or nothing chosen yet) slides it back up
+        if quick and dy > 0 and (not self._valid() or
+                                 self._best(cands, *self._center(self.focus), dx, dy) is None):
+            quick["close"]()
+            return
+        # Up on the top row of a page slides the quick panel down, like swiping down
+        if dy < 0 and self.app.overlay is None and self._valid() and \
+                self._best(cands, *self._center(self.focus), dx, dy) is None:
+            self.app.open_quick()
+            return
         if not cands:
             return
         if not self._valid():
@@ -135,6 +153,8 @@ class KeyNav:
     def press(self):
         if self._valid() and self.focus.command:
             w = self.focus
+            if getattr(self.app, "click_sound", None):
+                self.app.click_sound("tap")
             w.press_t = 1.0
             w.redraw()
             w._animate_press(0.0, 200)
@@ -156,6 +176,17 @@ class KeyNav:
             area.canvas.yview_moveto(max(0, y - 8) / total)
         elif y + h > top + view_h:
             area.canvas.yview_moveto((y + h - view_h + 8) / total)
+
+    def focus_near(self, x, y):
+        """Highlight the control closest to (x, y) (window coordinates): after Back, the tile you came from."""
+        cands = self.candidates()
+        if not cands:
+            return
+        rx, ry = self.app.root.winfo_rootx(), self.app.root.winfo_rooty()
+        best = min(cands, key=lambda c: (self._center(c)[0] - rx - x) ** 2 + (self._center(c)[1] - ry - y) ** 2)
+        cx, cy = self._center(best)
+        if abs(cx - rx - x) < 60 and abs(cy - ry - y) < 60:
+            self._set(best)
 
     def reset(self):
         self.focus = None

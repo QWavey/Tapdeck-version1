@@ -113,13 +113,38 @@ class Watcher:
             last = scan(self.sysfs)
         except OSError:
             return
+        prev = dict(last)
         while not self._stop.wait(self.interval):
             try:
                 now = scan(self.sysfs)
             except OSError:
                 continue
-            added = {k: v for k, v in now.items() if k not in last}
-            removed = {k: v for k, v in last.items() if k not in now}
-            last = now
+            added, removed, last = diff(last, prev, now)
+            prev = now
             if added or removed:
                 self.on_change(added, removed)
+
+
+def diff(last, prev, now):
+    """Debounced change between scans: something counts once seen in two scans in a row
+    (a USB stick first appears as a bare USB device, a moment later as a drive).
+    Returns (added, removed, new_reported_state)."""
+    stable = {k: v for k, v in now.items() if k in prev}
+    keep = {k: v for k, v in last.items() if k in now or k in prev}
+    reported = {**keep, **stable}
+    added = {k: v for k, v in stable.items() if k not in last}
+    removed = {k: v for k, v in last.items() if k not in now and k not in prev}
+    # the same hardware under a new name (wlan0 -> wlan0mon, "USB device" -> "USB drive"): no notice
+    paths = [v.get("path") or "" for v in reported.values()]
+    for k, v in list(removed.items()):
+        p = v.get("path") or ""
+        if p and any(q == p or q.startswith(p + "/") or p.startswith(q + "/") for q in paths):
+            del removed[k]
+            for ak, av in list(added.items()):
+                if av["kind"] == v["kind"] and (av.get("path") or "") == p:
+                    del added[ak]
+    for k, v in list(added.items()):        # a bare USB device that is part of a reported drive/adapter
+        p = v.get("path") or ""
+        if v["kind"] == "usb" and any((o.get("path") or "").startswith(p + "/") for kk, o in reported.items() if kk != k):
+            del added[k]
+    return added, removed, reported
