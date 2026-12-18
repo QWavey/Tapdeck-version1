@@ -914,6 +914,9 @@ class UpdatePage:
                 job.finish(rc)
                 if rc == 0 and kind == "update":
                     app.s.set("last_update", time.strftime("%d %b %Y, %H:%M"))
+                    app.s.set("updates_available", 0)
+                elif rc == 0 and kind == "check":
+                    app.s.set("updates_available", len(job.upgradable or []))
                 app.toast(job.summary())
             app.root_runner.run(script, on_line=job.feed, on_done=done)
             if self.box.winfo_exists():

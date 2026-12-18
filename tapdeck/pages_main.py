@@ -136,8 +136,11 @@ class MainPages:
         cols = self.s["columns"]
         ssid = self.status.get("ssid")
         job = self.update_job
+        n_upd = self.s["updates_available"]
         if job and job.state == "running":
             upd = f"updating {int(job.progress * 100)}%"
+        elif n_upd > 0:
+            upd = f"{n_upd} update{'s' if n_upd != 1 else ''} available"
         elif self.s["last_update"]:
             upd = "last: " + self.s["last_update"].split(",")[0]
         else:
