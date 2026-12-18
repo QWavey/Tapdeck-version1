@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.11.3
+- Added copying in the Tapdeck terminal: hold on the text, drag to mark, tap Copy (a normal drag still scrolls).
+
 ## 1.11.2
 - Added copying in the text viewer: hold on the text to mark a word, drag to mark more, then tap Copy.
 

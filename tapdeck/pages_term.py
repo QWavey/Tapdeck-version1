@@ -275,12 +275,86 @@ class TerminalPage:
                 self.mods[k].kind = "normal"
                 self.mods[k].redraw()
 
-    # touch: drag scrolls history, a short tap focuses (and opens the keyboard if no physical one is used)
+    # touch: drag scrolls history, a short tap focuses; hold (~0.45 s) then drag marks text to copy
+    def _cell(self, e):
+        s = self.session()
+        cols, rows = (s.screen.columns, s.screen.lines) if s else (80, 24)
+        return (max(0, min(rows - 1, int((e.y - 3) // self.ch))), max(0, min(cols - 1, int((e.x - 4) // self.cw))))
+
     def _press(self, e):
-        self._y0, self._moved, self._acc = e.y, False, 0
+        self._y0, self._ystart, self._moved, self._acc = e.y, e.y, False, 0
         self.canvas.focus_set()
+        self._selecting = False
+        if getattr(self, "_hold_job", None):
+            self.app.root.after_cancel(self._hold_job)
+        start = self._cell(e)
+        self._hold_job = self.app.root.after(450, lambda: self._start_mark(start))
+
+    def _start_mark(self, cell):
+        self._hold_job = None
+        self._selecting, self._sel = True, (cell, cell)
+        if hasattr(self.app, "click_sound"):
+            self.app.click_sound("nav")
+        self._show_mark()
+
+    def _show_mark(self):
+        c = self.canvas
+        c.delete("selbox")
+        sel = getattr(self, "_sel", None)
+        if not sel:
+            self._copy_mark_btn(False)
+            return
+        (r1, c1), (r2, c2) = sorted(sel)
+        s = self.session()
+        cols = s.screen.columns if s else 80
+        for r in range(r1, r2 + 1):
+            a = c1 if r == r1 else 0
+            b = c2 if r == r2 else cols - 1
+            c.create_rectangle(4 + a * self.cw, 3 + r * self.ch, 4 + (b + 1) * self.cw, 3 + (r + 1) * self.ch,
+                               fill=self.app.pal["acc"], outline="", stipple="gray50", tags="selbox")
+        self._copy_mark_btn(True)
+
+    def _copy_mark_btn(self, show):
+        btn = getattr(self, "_mark_btn", None)
+        if show and (btn is None or not btn.winfo_exists()):
+            btn = Button(self.canvas.master, self.app.pal, "Copy", icon="doc", kind="primary", font=self.app.f_small,
+                         height=46, width=110, command=self._copy_mark)
+            self._mark_btn = btn
+        if btn is not None and btn.winfo_exists():
+            if show:
+                btn.place(in_=self.canvas, relx=1.0, x=-8, y=8, anchor="ne")
+                tk.Misc.tkraise(btn)               # (on a Canvas, .lift() raises canvas items)
+            else:
+                btn.place_forget()
+
+    def _copy_mark(self):
+        s, sel = self.session(), getattr(self, "_sel", None)
+        if s is None or not sel:
+            return
+        (r1, c1), (r2, c2) = sorted(sel)
+        with s.lock:
+            disp = list(s.screen.display)
+        lines = []
+        for r in range(r1, r2 + 1):
+            row = disp[r] if r < len(disp) else ""
+            part = row[c1 if r == r1 else 0:(c2 + 1) if r == r2 else len(row)]
+            lines.append(part.rstrip())
+        text = "\n".join(lines)
+        self.app.root.clipboard_clear()
+        self.app.root.clipboard_append(text)
+        self._sel = None
+        self._show_mark()
+        self.canvas.focus_set()
+        self.app.toast(f"Copied {len(text)} characters")
 
     def _drag(self, e):
+        if getattr(self, "_selecting", False):
+            self._sel = (self._sel[0], self._cell(e))
+            self._show_mark()
+            return
+        if abs(e.y - getattr(self, "_ystart", e.y)) > 8 and getattr(self, "_hold_job", None):
+            self.app.root.after_cancel(self._hold_job)       # moving: it's a scroll, not a hold
+            self._hold_job = None
         dy = e.y - self._y0
         self._y0 = e.y
         self._acc += dy
@@ -292,6 +366,15 @@ class TerminalPage:
             self._moved = True
 
     def _release(self, e):
+        if getattr(self, "_hold_job", None):
+            self.app.root.after_cancel(self._hold_job)
+            self._hold_job = None
+        if getattr(self, "_selecting", False):
+            self._selecting = False
+            return                                  # keep the marking; Copy is shown
+        if not self._moved and getattr(self, "_sel", None):
+            self._sel = None                        # a tap clears the marking
+            self._show_mark()
         s = self.session()
         if not self._moved and s is not None and not s.alive:
             self._ended_tap(e)
@@ -395,6 +478,7 @@ class TerminalPage:
                     if under:
                         c.create_line(px, py + self.ch - 2, px + len(t) * self.cw, py + self.ch - 2, fill=fg, tags=tag)
         c.delete("cursor", "overlay")
+        c.tag_raise("selbox")
         if not hidden and s.alive and at_bottom:
             px, py = ox + cx * self.cw, oy + cy * self.ch
             c.create_rectangle(px, py, px + self.cw, py + self.ch, fill=TFG, outline="", stipple="gray50", tags="cursor")
