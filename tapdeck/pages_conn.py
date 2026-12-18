@@ -890,7 +890,7 @@ class UpdatePage:
                                              app.toast("Token saved" if t.strip() else "Token removed")))
 
     PARTS = ("python3-pyte fonts-dejavu-core network-manager iw rfkill bluez brightnessctl wireless-tools "
-             "udisks2 xdg-utils x11-xserver-utils alsa-utils power-profiles-daemon")
+             "udisks2 xdg-utils x11-xserver-utils alsa-utils power-profiles-daemon zsh-syntax-highlighting")
 
     def _install_parts(self):
         """Older installs skipped system packages on update: add whatever is missing."""

@@ -42,6 +42,8 @@ if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
   need_pkg() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep "install ok installed" >/dev/null || WANT="$WANT $1"; }
   # app itself: Tk, the intended font, the built-in terminal
   for p in python3-tk fonts-dejavu-core python3-pyte; do need_pkg "$p"; done
+  # the terminal shows recognized commands blue / unknown red as you type: zsh's syntax highlighting
+  command -v zsh >/dev/null && need_pkg zsh-syntax-highlighting
   # helpers for Wi-Fi, Bluetooth, brightness, USB eject, tap sounds, performance modes, screenshots
   for pair in nmcli:network-manager iw:iw rfkill:rfkill bluetoothctl:bluez brightnessctl:brightnessctl \
               iwgetid:wireless-tools udisksctl:udisks2 xdg-open:xdg-utils xrandr:x11-xserver-utils \
