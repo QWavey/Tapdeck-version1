@@ -7,7 +7,7 @@ from .selfupdate import parse_version
 CHANGELOG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "CHANGELOG.md")
 
 
-def short(line, limit=72):
+def short(line, limit=80):
     """One changelog bullet as a short line: the bold title if there is one, else the first sentence."""
     t = re.sub(r"^[-*]\s+", "", line.strip())
     m = re.match(r"\*\*(.+?)\*\*", t)
@@ -20,7 +20,10 @@ def short(line, limit=72):
     cuts = [m.start() for m in re.finditer(r": | \(|, and |; |, with ", t) if m.start() >= 14]
     if cuts and len(t) > 40:
         t = t[:cuts[0]]
-    return t if len(t) <= limit else t[:limit - 1].rstrip() + "…"
+    if len(t) <= limit:
+        return t
+    cut = t[:limit - 1]
+    return (cut[:cut.rfind(" ")] if " " in cut[20:] else cut).rstrip(" ,;") + "…"   # end on a whole word
 
 
 def sections(text):
