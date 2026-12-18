@@ -54,6 +54,15 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(s.display[-2].rstrip(), "line29")
         self.assertEqual(s.cursor.y, 3)
 
+    def test_app_cursor_mode_of_a_real_session(self):
+        """Regression (1.10.x): app_cursor() raised AttributeError (pyte has no modes.DECCKM), so every
+        key in a real shell crashed and fell through to Tapdeck's type-to-search."""
+        fake = type("S", (), {})()
+        fake.screen = term._screen(20, 4)
+        self.assertFalse(term.Session.app_cursor(fake))
+        term.pyte.ByteStream(fake.screen).feed(b"\x1b[?1h")      # vim / less turn it on
+        self.assertTrue(term.Session.app_cursor(fake))
+
     def test_demo_session_echo(self):
         d = term.DemoSession("Shell", cols=40, rows=8)
         d.write(b"ls\r")

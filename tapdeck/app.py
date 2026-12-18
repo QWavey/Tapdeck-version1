@@ -54,6 +54,7 @@ class Tapdeck(MainPages):
         _term.LAUNCH_HOOKS.append(lambda: self.call_soon(self.step_aside))
         root.bind("<FocusIn>", self._regain_top, add="+")
         root.bind("<FocusOut>", self._lost_focus, add="+")
+        root.bind_all("<ButtonPress-1>", lambda e: self._regain_top(), add="+")   # a tap on Tapdeck = you're back
         self.apply_on_top()
         self._start_hotplug()
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
@@ -117,6 +118,8 @@ class Tapdeck(MainPages):
 
     def step_aside(self):
         """An app was opened: let its window be seen (Tapdeck goes below until you come back)."""
+        self._aside_until = time.monotonic() + 2.0
+        self._aside = True                          # keys now belong to that app, not to "type to search"
         if not self.s["on_top"]:
             return
         self._aside_until = time.monotonic() + 2.0   # ignore focus blips while the app window opens
@@ -128,8 +131,9 @@ class Tapdeck(MainPages):
             pass
 
     def _regain_top(self, e=None):
-        if self.s["on_top"] and time.monotonic() > getattr(self, "_aside_until", 0):
+        if time.monotonic() > getattr(self, "_aside_until", 0):
             self._aside = False                     # you came back to Tapdeck
+        if self.s["on_top"] and time.monotonic() > getattr(self, "_aside_until", 0):
             try:
                 self.root.attributes("-topmost", True)
             except tk.TclError:
@@ -528,6 +532,8 @@ class Tapdeck(MainPages):
             return "break"
         if isinstance(e.widget, (tk.Entry, tk.Text)) or self.overlay:
             return
+        if getattr(self, "_aside", False) or (self.stack and self.stack[-1][0] in ("terminal", "viewer")):
+            return        # keys meant for an app you opened (or the terminal page) never start a search
         if e.char and e.char.isprintable() and e.char.strip() and not (e.state & 0x4):
             if not self.stack or self.stack[-1][0] != "search":
                 self.go("search", initial=e.char)

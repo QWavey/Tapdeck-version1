@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.0
+- Fixed: typing in the Tapdeck terminal did nothing and opened Search instead. A wrong check inside the terminal crashed on every key in a real shell; keys now always stay in the terminal.
+- Added a file viewer: tap a text file, picture, song or video in Files to see or play it inside Tapdeck (hold for the menu).
+- Changed: while an app you opened is in front, typing never jumps to Search.
+
 ## 1.10.10
 - Fixed: the Tapdeck terminal works right after the update: Tapdeck now ships its terminal engine (pyte), so it no longer depends on a system package that updates could not install. Typing goes to the shell instead of Search.
 - Added "Block the desktop's edge swipes" (System → Startup → Advanced): pulling down from the top opens Tapdeck's panel, not the desktop bar (GNOME: a small extension, active after logging in again; KDE: the top screen edge).

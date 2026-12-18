@@ -551,6 +551,10 @@ class MainPages:
     def page_files(self, path=None):
         self.current_page = FilesPage(self, path)
 
+    def page_viewer(self, path):
+        from .pages_viewer import ViewerPage
+        self.current_page = ViewerPage(self, path)
+
     def page_display(self):
         self.current_page = DisplayPage(self)
 

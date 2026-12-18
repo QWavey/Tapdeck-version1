@@ -61,7 +61,7 @@ class FilesPage:
             sub = "folder" if e["dir"] else f"{human_bytes(e['size'])} · {time.strftime('%d %b %H:%M', time.localtime(e['mtime']))}"
             Row(f, p, e["name"], sub, icon=KIND_ICON[k], font=app.f_bold, small=app.f_small,
                 chevron=e["dir"], height=58, width=500,
-                command=(lambda e=e: app.go("files", path=e["path"])) if e["dir"] else (lambda e=e: self.menu(e)),
+                command=(lambda e=e: app.go("files", path=e["path"])) if e["dir"] else (lambda e=e: self.tap(e)),
                 on_long=lambda e=e: self.menu(e)).pack(fill="x")
         if entries and len(entries) > MAX_ROWS:
             tk.Label(f, text=f"Showing the first {MAX_ROWS} of {len(entries)} items.", bg=p["bg"], fg=p["mut"],
@@ -86,6 +86,14 @@ class FilesPage:
                height=50, width=200).pack(side="left", expand=True, fill="x")
 
     # ---------------- actions
+    def tap(self, e):
+        """Tap on a file: show it inside Tapdeck when it can be shown, else the action menu."""
+        from .pages_viewer import viewable
+        if viewable(e):
+            self.app.go("viewer", path=e["path"])
+        else:
+            self.menu(e)
+
     def menu(self, e):
         app = self.app
         k = files.kind(e)
@@ -94,7 +102,10 @@ class FilesPage:
             acts.append(("Open folder", "primary", lambda: app.go("files", path=e["path"])))
             acts.append(("Terminal here", "normal", lambda: self._terminal_here(e["path"])))
         else:
-            acts.append(("Open", "primary", lambda: self._open(e)))
+            from .pages_viewer import viewable
+            if viewable(e):
+                acts.append(("View in Tapdeck", "primary", lambda: app.go("viewer", path=e["path"])))
+            acts.append(("Open with app", "normal" if viewable(e) else "primary", lambda: self._open(e)))
             if k == "text":
                 acts.append(("Edit in terminal (nano)", "normal", lambda: self._edit(e)))
         acts.append(("Rename…", "normal", lambda: self._rename(e)))

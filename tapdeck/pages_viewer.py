@@ -1,0 +1,233 @@
+"""Look at a file inside Tapdeck, without another app: text (scrollable), pictures (fitted to the
+screen) and audio/video (played by mpv inside Tapdeck's window when mpv is installed)."""
+import os
+import shutil
+import subprocess
+import tkinter as tk
+
+from . import files
+from .monitor import human_bytes
+from .ui import Button
+
+TEXT_LIMIT = 256 * 1024          # show at most this much of a big log file
+NEVER_TEXT = {".xz", ".gz", ".zip", ".7z", ".bz2", ".zst", ".tar", ".img", ".iso", ".deb", ".bin", ".so", ".dtbo",
+              ".pdf", ".pcap", ".pcapng", ".cap"}
+PIL_EXT = {".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+
+
+def is_text(path, probe=4096):
+    """Text file? (no NUL bytes and decodes as UTF-8 or Latin-1 at the start)."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(probe)
+    except OSError:
+        return False
+    if b"\0" in head:
+        return False
+    try:
+        head.decode("utf-8")
+        return True
+    except UnicodeDecodeError as exc:
+        return exc.start > len(head) - 4          # only a character cut off at the end
+
+
+def read_text(path, limit=TEXT_LIMIT):
+    """(text, truncated) of a text file; decoding errors are replaced, never fatal."""
+    with open(path, "rb") as fh:
+        data = fh.read(limit + 1)
+    return data[:limit].decode("utf-8", "replace"), len(data) > limit
+
+
+def viewable(entry):
+    """"text" | "image" | "media" | None: what the viewer can show for a file entry."""
+    k = files.kind(entry)
+    if k in ("text", "image", "media"):
+        return k
+    ext = os.path.splitext(entry["name"])[1].lower()
+    if k == "file" and ext not in NEVER_TEXT and entry.get("size", 0) < 4 * 1024 * 1024 and is_text(entry["path"]):
+        return "text"                             # config files without an extension, logs, ...
+    return None
+
+
+class ViewerPage:
+    def __init__(self, app, path):
+        self.app, self.path = app, path
+        self.proc = None
+        p = app.pal
+        name = os.path.basename(path)
+        app.header(name if len(name) < 34 else name[:32] + "…")
+        bar = tk.Frame(app.body, bg=p["bg"])
+        bar.pack(fill="x", side="bottom", padx=10, pady=(0, 8))      # first, so the content can't push it off
+        self.box = tk.Frame(app.body, bg=p["bg"])
+        self.box.pack(fill="both", expand=True, padx=10, pady=(0, 6))
+        entry = {"name": name, "path": path, "dir": False, "size": _size(path)}
+        kind = viewable(entry)
+        if kind == "text":
+            self._text(bar)
+        elif kind == "image":
+            self._image()
+        elif kind == "media":
+            self._media(bar)
+        else:
+            self._message("Tapdeck can't show this kind of file.")
+        Button(bar, p, "Open with app", icon="chev", font=app.f_small, height=50, width=180,
+               command=self._open_app).pack(side="right")
+        app.body.bind("<Destroy>", lambda e: self.stop() if e.widget is app.body else None, add="+")
+
+    # ---------------- text
+    def _text(self, bar):
+        app, p = self.app, self.app.pal
+        try:
+            text, cut = read_text(self.path)
+        except OSError as exc:
+            self._message(f"Can't read it: {exc.strerror or exc}")
+            return
+        from tkinter import font as tkfont
+        fams = set(tkfont.families(app.root))
+        mono = next((f for f in ("DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "Consolas", "Courier New")
+                     if f in fams), "TkFixedFont")
+        t = tk.Text(self.box, bg=p["tile"], fg=p["fg"], font=(mono, -max(12, app.s["term_font"] - 1)), relief="flat",
+                    wrap="word", padx=10, pady=8, highlightthickness=0, insertwidth=0, cursor="")
+        t.insert("1.0", text + ("\n\n… (only the first 256 KB are shown)" if cut else ""))
+        t.configure(state="disabled")
+        t.pack(fill="both", expand=True)
+        self.text = t
+        # finger scrolling: drag the text up and down (no scrollbar to hit)
+        drag = {"y": None}
+
+        def down(e):
+            drag["y"] = e.y
+
+        def move(e):
+            if drag["y"] is not None:
+                t.yview_scroll(int((drag["y"] - e.y) / 3), "pixels")
+                drag["y"] = e.y
+        t.bind("<ButtonPress-1>", down)
+        t.bind("<B1-Motion>", move)
+        t.bind("<ButtonRelease-1>", lambda e: drag.update(y=None))
+        lines = text.count("\n") + 1
+        tk.Label(bar, text=f"{lines} lines · {human_bytes(_size(self.path))}", bg=p["bg"], fg=p["mut"],
+                 font=app.f_small).pack(side="left")
+
+    # ---------------- image
+    def _image(self):
+        app, p = self.app, self.app.pal
+        self.box.update_idletasks()
+        w = max(200, self.box.winfo_width() or app.root.winfo_width() - 20)
+        h = max(150, self.box.winfo_height() or app.root.winfo_height() - 200)
+        img, why = load_image(self.path, w, h)
+        if img is None:
+            self._message(why)
+            return
+        self.img = img                         # keep a reference, or Tk drops the picture
+        tk.Label(self.box, image=img, bg=p["bg"]).pack(expand=True)
+
+    # ---------------- audio / video
+    def _media(self, bar):
+        app, p = self.app, self.app.pal
+        player = shutil.which("mpv")
+        video = os.path.splitext(self.path)[1].lower() in (".mp4", ".mkv", ".webm", ".avi", ".mov")
+        if app.preview:
+            self._message("Preview: the video or song would play here (mpv).")
+            return
+        if not player:
+            self._message("To play this inside Tapdeck, install the mpv player.")
+            Button(self.box, p, "Install mpv", icon="update", kind="primary", font=app.f_bold, height=56, width=300,
+                   command=lambda: app.as_root("install mpv", "DEBIAN_FRONTEND=noninteractive apt-get install -y mpv",
+                                               lambda rc, out: (app.toast("mpv installed" if rc == 0 else out[-90:]),
+                                                                rc == 0 and app.refresh()))).pack(pady=8)
+            return
+        screen = tk.Frame(self.box, bg="#000000")
+        screen.pack(fill="both", expand=True)
+        if not video:
+            tk.Label(screen, text="♪  " + os.path.basename(self.path), bg="#000000", fg=p["fg"],
+                     font=app.f_bold).pack(expand=True)
+        app.root.update_idletasks()
+        argv = [player, "--really-quiet", "--keep-open=no", "--osc=yes", "--force-window=no"]
+        if video and os.environ.get("DISPLAY"):
+            # play inside Tapdeck's window (X11/XWayland); mpv's own touch controls work there
+            argv += [f"--wid={screen.winfo_id()}", "--gpu-context=x11egl,x11", "--input-vo-keyboard=no"]
+        elif not video:
+            argv += ["--no-video"]
+        argv.append(self.path)
+        try:
+            self.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as exc:
+            self._message(f"Can't start mpv: {exc}")
+            return
+        Button(bar, p, "Stop", icon="x", kind="danger", font=app.f_small, height=50, width=120,
+               command=self.stop).pack(side="left")
+        self._watch()
+
+    def _watch(self):
+        if self.proc is None:
+            return
+        if self.proc.poll() is not None:
+            self.proc = None
+            if self.box.winfo_exists():
+                self._message("Finished.")
+            return
+        self.app.root.after(500, self._watch)
+
+    def stop(self):
+        proc, self.proc = self.proc, None
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+
+    # ---------------- shared
+    def _message(self, text):
+        p = self.app.pal
+        for w in self.box.winfo_children():
+            if isinstance(w, tk.Label) and getattr(w, "_msg", False):
+                w.destroy()
+        lab = tk.Label(self.box, text=text, bg=p["bg"], fg=p["mut"], font=self.app.f_body, wraplength=560,
+                       justify="center")
+        lab._msg = True
+        lab.pack(expand=True, pady=20)
+
+    def _open_app(self):
+        self.stop()
+        ok, msg = self.app.files_backend.open_default(self.path)
+        self.app.toast(f"Opening {os.path.basename(self.path)}…" if ok else msg)
+
+
+def _size(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def load_image(path, max_w, max_h):
+    """(PhotoImage, "") fitted into max_w x max_h, or (None, reason). PNG/GIF work with plain Tk;
+    JPEG and others need Pillow (python3-pil, python3-pil.imagetk)."""
+    ext = os.path.splitext(path)[1].lower()
+    try:
+        from PIL import Image, ImageTk
+        with Image.open(path) as im:
+            im.thumbnail((max_w, max_h))
+            return ImageTk.PhotoImage(im.convert("RGBA") if im.mode not in ("RGB", "RGBA") else im.copy()), ""
+    except ImportError:
+        if ext in PIL_EXT:
+            return None, "Showing this picture needs Pillow: sudo apt install python3-pil python3-pil.imagetk"
+    except Exception as exc:                    # broken or unsupported file
+        if ext in PIL_EXT:
+            return None, f"Can't show this picture ({exc})"
+    if ext == ".svg":
+        return None, "SVG pictures can't be shown here; use Open with app."
+    try:
+        img = tk.PhotoImage(file=path)
+    except tk.TclError as exc:
+        return None, f"Can't show this picture ({exc})"
+    f = max(1, -(-img.width() // max_w), -(-img.height() // max_h))     # whole-number shrink factor
+    return (img.subsample(f) if f > 1 else img), ""
+
+
+def page(app, path):
+    app.current_page = ViewerPage(app, path)
+    return app.current_page
+

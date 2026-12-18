@@ -218,6 +218,17 @@ class TerminalPage:
         s.write(data)
 
     def _key(self, e):
+        # always "break": if anything in here failed, Tk would hand the key on to Tapdeck's
+        # "type to search" (that is how typing ended up in Search instead of the shell)
+        try:
+            self._key_inner(e)
+        except Exception as exc:                 # report, but keep the key in the terminal
+            import traceback
+            traceback.print_exc()
+            self.app.toast(f"Terminal key error: {exc}"[:90])
+        return "break"
+
+    def _key_inner(self, e):
         ctrl = bool(e.state & 0x4) or self.ctrl
         # Alt is Mod1 (0x8) on X11; on Windows Tk reports Alt as 0x20000 and 0x8 means NumLock
         alt_mask = 0x20000 if sys.platform == "win32" else 0x8

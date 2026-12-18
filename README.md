@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.10)
+# Tapdeck version 1 (1.11)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -33,6 +33,9 @@ Every page shows the one or two things you usually want, as big buttons and swit
 
 ### Plug-in notices
 Plug in a USB drive, a Wi-Fi or Bluetooth adapter, an SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), a Flipper Zero or a serial/GPS adapter and a banner says what it is (Wi-Fi adapters: monitor mode yes/no), with a button to the matching page. Removing it shows a short notice too.
+
+### Desktop edge swipes
+System → Startup → Advanced → **Block the desktop's edge swipes**: pulling down from the top then opens Tapdeck's panel instead of the desktop's bar. GNOME: installs a tiny bundled extension (*Tapdeck kiosk*, active after you log out and in); KDE: clears the top screen-edge action. Off again with the same switch.
 
 ### Login screen
 Optional Tapdeck-styled login screen (SDDM, KDE's login screen): System → Startup → Advanced → **Tapdeck login screen**, or `./install.sh --login-theme`. It still asks for user and password. Off again with the same switch, or `sudo rm /etc/sddm.conf.d/zz-tapdeck-theme.conf`.
@@ -76,7 +79,7 @@ Terminal apps open in Tapdeck's own terminal page (and the nav-bar **Terminal** 
 **Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use. **Hold a home tile** to move it (to the front, left, right) or hide it.
 
 ### Files tile
-Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures and USB drives. Tap a file: **Open** (default app), **Edit in terminal** (nano, for text files), **Rename**, **Details**, **Move to trash** (the desktop's Trash, so you can restore it). **Advanced**: hidden files, sort by name / newest / largest, new folder, terminal here. On a USB drive an **Eject** button unmounts it and powers it down so it can be pulled safely.
+Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures and USB drives. **Tap a file to look at it inside Tapdeck**: text files (also logs and configs without an extension) scroll with your finger, pictures fit the screen (JPEG needs `python3-pil`), songs and videos play with **mpv** inside Tapdeck's window (an Install mpv button appears if it's missing). **Hold** a file for the menu: **Open with app** (default app), **Edit in terminal** (nano, for text files), **Rename**, **Details**, **Move to trash** (the desktop's Trash, so you can restore it). **Advanced**: hidden files, sort by name / newest / largest, new folder, terminal here. On a USB drive an **Eject** button unmounts it and powers it down so it can be pulled safely.
 
 ### Quick extras
 Quick settings has a **Screenshot** button (saved to `~/Pictures/Screenshots`). Wi-Fi → Advanced has **Test connection** (router, DNS, internet). The first start shows a short welcome tour; Look & feel → Advanced brings it back and has **Reset all settings**.
@@ -196,3 +199,6 @@ concepts/       the six layout concepts (open variants.html in a browser)
 ## Requirements
 
 Python 3.9+, Tk 8.6 (`python3-tk`), any of the supported terminals. NetworkManager (`nmcli`) and `iw` for the Wi-Fi page, `bluez` (`bluetoothctl`) and `rfkill` for Bluetooth, `sudo` for updates and monitor mode. All of them are on a stock Kali image.
+
+## Credits
+Tapdeck ships [pyte](https://github.com/selectel/pyte) 0.8.2 (LGPL-3.0) for its built-in terminal, unmodified, in `tapdeck/_vendor/` with its license.

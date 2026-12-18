@@ -146,7 +146,8 @@ class Session:
 
     def app_cursor(self):
         """True when the app asked for 'application cursor keys' (DECCKM), e.g. vim, less."""
-        return pyte.modes.DECCKM in self.screen.mode
+        # private mode 1 (DECCKM); pyte stores private modes shifted left by 5 and has no constant for it
+        return (1 << 5) in self.screen.mode
 
     def scroll(self, lines):
         with self.lock:

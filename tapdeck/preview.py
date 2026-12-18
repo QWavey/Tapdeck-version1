@@ -396,6 +396,13 @@ class PreviewFiles:
             os.makedirs(os.path.dirname(full), exist_ok=True)
             with open(full, "wb") as fh:
                 fh.write(b"x" * size)
+        # a few real files so the viewer has something to show
+        with open(os.path.join(self.root, "Downloads", "notes.txt"), "w", encoding="utf-8") as fh:
+            fh.write("PocketTerm notes\n================\n\n" + "\n".join(
+                f"{i:02d}. checked channel {i} - {'busy' if i % 3 == 0 else 'quiet'}" for i in range(1, 41)))
+        with open(os.path.join(self.root, "scripts", "backup.sh"), "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n# copy captures to the USB stick\ncp -r ~/captures /media/USB-STICK/\necho done\n")
+        _write_png(os.path.join(self.root, "Pictures", "Screenshots", "tapdeck-20261218-1830.png"), 320, 200)
 
     def home(self):
         return self.root
@@ -489,3 +496,15 @@ class PreviewStartup:
         PreviewStartup.state.update(enabled=on, user=user)
         return "#preview-autologin"
 
+
+def _write_png(path, w, h):
+    """A small gradient PNG (pure Python), so the picture viewer can be tried in preview mode."""
+    import struct
+    import zlib
+    rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (x * 255 // w, y * 255 // h, 180)) for y in range(h))
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                 + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
