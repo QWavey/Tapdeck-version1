@@ -768,8 +768,15 @@ class UpdatePage:
         self.area = app.scroll()
         self.box = self.area.inner
         self.reboot = False
+        self.online = None
         app.bg(lambda: app.reboot_required(), self._reboot_known)
+        app.bg(app.online, self._online_known)
         self.render()
+
+    def _online_known(self, ok):
+        self.online = ok is True
+        if self.box.winfo_exists() and (self.app.update_job is None or self.app.update_job.state != "running"):
+            self.render()
 
     def _reboot_known(self, need):
         self.reboot = need is True
@@ -793,7 +800,13 @@ class UpdatePage:
                    command=lambda: app.confirm("Reboot now?", "Unsaved work in other apps is lost.", "Reboot",
                                                lambda: app._power("reboot"), danger=True)).pack(side="right")
         if job is None or job.state != "running":
-            if job is None:
+            if job is None and self.online is False:
+                _card(app, self.box, "wifi", "No internet connection",
+                      ["Updates need the internet. Connect to Wi-Fi or plug in a cable, then come back.",
+                       f"Last update: {last}" if last else "Not updated from Tapdeck yet"], "#f2a200")
+                Button(self.box, p, "Open Wi-Fi", icon="wifi", kind="primary", font=app.f_key, height=64, width=400,
+                       command=lambda: app.go("wifi")).pack(fill="x", pady=(8, 0))
+            elif job is None:
                 _card(app, self.box, "update", "Ready to update",
                       [f"Last update: {last}" if last else "Not updated from Tapdeck yet",
                        "Update now does everything: apt update, full-upgrade, autoremove, clean. "
@@ -848,6 +861,7 @@ class UpdatePage:
             Expander(self.box, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
                      sub="upgrade mode, cleanup, repair, GitHub").pack(fill="x", pady=(4, 10))
         self.update_view()
+        app.repaint()
         if job is not None and self._on_change not in job.listeners:
             job.listeners.append(self._on_change)
 
@@ -876,6 +890,9 @@ class UpdatePage:
         Row(body, p, "Repair interrupted installs", "dpkg --configure -a, then fix broken dependencies",
             icon="tool", font=app.f_bold, small=app.f_small, command=lambda: self.start("repair"),
             height=62, width=500).pack(fill="x", pady=(4, 0))
+        SwitchRow(body, p, "Check automatically", "every 3 hours: new Tapdeck version and system updates (shows a notice)",
+                  app.s["auto_update"], lambda v: app.s.set("auto_update", v), font=app.f_bold,
+                  small=app.f_small).pack(fill="x", pady=(4, 0))
         has = bool(app.s["github_token"])
         Row(body, p, "GitHub token for Tapdeck updates", ("token saved · tap to change or remove" if has else
             "only needed while the repository is private and gh isn't logged in"), icon="key",

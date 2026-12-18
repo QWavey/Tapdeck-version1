@@ -6,13 +6,14 @@
 #   ./install.sh --no-deps       don't install system packages (no sudo)
 set -uo pipefail
 
-AUTOSTART=1; DEPS=1; BOOT=0; FAILS=0
+AUTOSTART=1; DEPS=1; BOOT=0; FAILS=0; LOGIN_THEME=0
 for a in "$@"; do
   case "$a" in
     --autostart) AUTOSTART=1 ;;
     --no-autostart) AUTOSTART=0 ;;
     --boot) BOOT=1; AUTOSTART=1 ;;
     --no-deps) DEPS=0 ;;
+    --login-theme) LOGIN_THEME=1 ;;
     --extras) ;;   # kept for old instructions: helpers are always installed now
     -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
     *) echo "Unknown option: $a"; exit 2 ;;
@@ -81,6 +82,7 @@ else
   fail "could not copy the app to $DEST"
 fi
 install -m 644 "$SRC/data/tapdeck.svg" "$ICONS/tapdeck.svg" && ok "icon"
+mkdir -p "$DEST/data" && cp -r "$SRC/data/sddm-tapdeck" "$DEST/data/" 2>/dev/null || true
 
 cat > "$BIN/tapdeck" <<EOF
 #!/bin/sh
@@ -114,6 +116,21 @@ fi
 if [ "$BOOT" = 1 ]; then
   (cd "$DEST" && python3 -c 'from tapdeck.settings import Settings; s = Settings(); s.set("on_top", True)') \
     && ok "full screen on top after login (login still asks for your password)" || fail "could not turn on on-top mode"
+fi
+
+if [ "$LOGIN_THEME" = 1 ]; then
+  if [ -d /usr/share/sddm ] || command -v sddm >/dev/null; then
+    T=/usr/share/sddm/themes/tapdeck
+    if sudo mkdir -p "$T" && sudo cp "$SRC"/data/sddm-tapdeck/* "$T/"; then
+      command -v sddm-greeter-qt6 >/dev/null && echo "QtVersion=6" | sudo tee -a "$T/metadata.desktop" >/dev/null
+      sudo mkdir -p /etc/sddm.conf.d && printf '[Theme]\nCurrent=tapdeck\n' | sudo tee /etc/sddm.conf.d/zz-tapdeck-theme.conf >/dev/null \
+        && ok "Tapdeck login screen (undo: sudo rm /etc/sddm.conf.d/zz-tapdeck-theme.conf)" || fail "could not select the login theme"
+    else
+      fail "could not install the login theme"
+    fi
+  else
+    fail "the Tapdeck login screen needs SDDM (KDE's login screen)"
+  fi
 fi
 
 # ---------------------------------------------------------------- final check

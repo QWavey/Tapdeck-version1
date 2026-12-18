@@ -55,6 +55,24 @@ def current_session():
     return None
 
 
+THEME_CONF = "/etc/sddm.conf.d/zz-tapdeck-theme.conf"
+
+
+def login_theme_on():
+    return os.path.exists(THEME_CONF)
+
+
+def login_theme_script(on, src_dir):
+    """Root script: install/select the Tapdeck SDDM theme, or go back to the previous theme."""
+    q = shlex.quote
+    if not on:
+        return f"rm -f {q(THEME_CONF)}"
+    return (f"mkdir -p /usr/share/sddm/themes/tapdeck && cp {q(src_dir)}/* /usr/share/sddm/themes/tapdeck/ && "
+            "(command -v sddm-greeter-qt6 >/dev/null && ! grep -q '^QtVersion' /usr/share/sddm/themes/tapdeck/metadata.desktop "
+            "&& echo QtVersion=6 >> /usr/share/sddm/themes/tapdeck/metadata.desktop || true) && "
+            f"mkdir -p /etc/sddm.conf.d && printf '[Theme]\\nCurrent=tapdeck\\n' > {q(THEME_CONF)}")
+
+
 def autologin_status():
     """{"dm", "enabled", "user"}"""
     dm = display_manager()

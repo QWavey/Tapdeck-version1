@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.0
+- **Quick settings follow your finger**: drag down from the status bar and the panel moves with it; let go past a third (or flick) to open, otherwise it slides back. A tap still opens it.
+- **Update page: "No internet connection"** card with an Open Wi-Fi button instead of "Ready to update" when offline.
+- **Check automatically** (Update → Advanced, on by default): every 3 hours a notice when a new Tapdeck version or system updates are available (no password needed).
+- **Tapdeck login screen** (opt-in, untested on a device yet): an SDDM theme in Tapdeck's look, still asks for user and password. System → Startup → Advanced, or `./install.sh --login-theme`. Undo: switch it off, or `sudo rm /etc/sddm.conf.d/zz-tapdeck-theme.conf`.
+- Fixed: parts of the screen could stay blank after a dialog closed until touched; Tapdeck now repaints right away.
+
 ## 1.8.0
 - **Plug-in notices**: a banner tells you when a Wi-Fi adapter (with monitor-mode support yes/no), Bluetooth adapter, USB drive, SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), Flipper Zero, Ubertooth, GPS or serial adapter is connected or removed, with a button to the matching page. Reads /sys every 2 s, no extra packages.
 

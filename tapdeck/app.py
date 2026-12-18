@@ -52,6 +52,7 @@ class Tapdeck(MainPages):
         root.bind("<FocusIn>", self._regain_top, add="+")
         self.apply_on_top()
         self._start_hotplug()
+        root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
         self.go("home", reset=True)
         self._tick_status()
         if not self.s["welcomed"]:
@@ -215,7 +216,9 @@ class Tapdeck(MainPages):
         if self.s["show_status"] or self.preview:
             self.status_bar.pack(side="top", fill="x")
             self.status_bar.bind("<Configure>", lambda e: self._draw_status())
-            self.status_bar.bind("<ButtonRelease-1>", lambda e: self.open_quick())
+            self.status_bar.bind("<ButtonPress-1>", self._sb_press)
+            self.status_bar.bind("<B1-Motion>", self._sb_drag)
+            self.status_bar.bind("<ButtonRelease-1>", self._sb_release)
         self.nav = tk.Frame(self.root, bg=p["bar"], height=74)
         self.nav.pack(side="bottom", fill="x")
         self.nav.pack_propagate(False)
@@ -360,7 +363,8 @@ class Tapdeck(MainPages):
             self._slide = None
             if old.winfo_exists():
                 old.destroy()
-        self._slide = (anim.Animation(new, SLIDE_MS, step, done=done, ease=anim.ease_out), old)
+        self._slide = (anim.Animation(new, SLIDE_MS, step, done=lambda: (done(), self.repaint()),
+                                      ease=anim.ease_out), old)
 
     def home(self):
         self.go("home", reset=True, direction=-1 if len(self.stack) > 1 else 0)
@@ -477,6 +481,15 @@ class Tapdeck(MainPages):
         self.overlay = None
         self.overlay_cancel = None
         ov.destroy()
+        self.repaint()
+
+    def repaint(self):
+        """Some X11 setups leave the area under a closed dialog unpainted until it is touched;
+        process pending drawing right away."""
+        try:
+            self.root.after_idle(self.root.update_idletasks)
+        except tk.TclError:
+            pass
 
     def toast(self, text):
         if not text:
@@ -673,11 +686,81 @@ class Tapdeck(MainPages):
         self.root.after(5500, lambda: b.winfo_exists() and anim.Animation(
             b, 200, lambda t: b.winfo_exists() and b.place_configure(y=top - (80 + top) * t), done=b.destroy))
 
+    def online(self):
+        """True when the internet is reachable (TCP to a Debian mirror), False otherwise."""
+        if self.preview:
+            return True
+        import socket
+        try:
+            with socket.create_connection(("deb.debian.org", 443), timeout=4):
+                return True
+        except OSError:
+            return False
+
+    def _auto_update_tick(self):
+        """Every 3 hours: new Tapdeck release? system packages upgradable? -> a notice."""
+        self.root.after(3 * 3600 * 1000, self._auto_update_tick)
+        if not self.s["auto_update"] or self.preview:
+            return
+
+        def work():
+            res = {}
+            if not self.online():
+                return res
+            try:
+                from . import __version__, selfupdate
+                rel = selfupdate.latest_release(self.s["github_token"] or None)
+                if selfupdate.is_newer(rel["tag"], __version__):
+                    res["tapdeck"] = rel["tag"]
+            except Exception:
+                pass
+            from .privileged import run_user
+            rc, out = run_user(["apt", "list", "--upgradable"], timeout=60)
+            if rc == 0:
+                from .updater import parse_upgradable
+                res["apt"] = len(parse_upgradable(out.splitlines()))
+            return res
+
+        def done(res):
+            if not isinstance(res, dict):
+                return
+            if res.get("tapdeck"):
+                self.notify(f"Tapdeck {res['tapdeck']} is available", "Update", lambda: self.go("update"))
+            elif res.get("apt"):
+                self.s.set("updates_available", res["apt"])
+                self.notify(f"{res['apt']} system updates available", "Update", lambda: self.go("update"))
+        self.bg(work, done)
+
     def reboot_required(self):
         if self.preview:
             return bool(getattr(self.root_runner, "updated", False))
         from .updater import reboot_required
         return reboot_required()
+
+    # swipe down from the status bar: the quick panel follows the finger
+    def _sb_press(self, e):
+        self._sb = {"y0": e.y_root, "t0": e.time, "ctl": None, "dy": 0}
+
+    def _sb_drag(self, e):
+        sb = getattr(self, "_sb", None)
+        if not sb:
+            return
+        sb["dy"] = e.y_root - sb["y0"]
+        if sb["ctl"] is None and sb["dy"] > 8 and self.overlay is None:
+            from .quick import open_quick
+            sb["ctl"] = open_quick(self, drag=True)
+        if sb["ctl"]:
+            sb["ctl"]["follow"](sb["dy"])
+
+    def _sb_release(self, e):
+        sb, self._sb = getattr(self, "_sb", None), None
+        if not sb:
+            return
+        if sb["ctl"]:
+            dt = max(1, e.time - sb["t0"])
+            sb["ctl"]["settle"](sb["dy"], velocity=sb["dy"] / dt)
+        elif abs(sb["dy"]) < 8:
+            self.open_quick()                 # a plain tap opens it too
 
     def open_quick(self):
         if self.overlay is None:

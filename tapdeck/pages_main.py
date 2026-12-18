@@ -598,6 +598,10 @@ class MainPages:
         tk.Label(body, text="Off by default. When on, the PocketTerm skips the login screen: anyone who turns it "
                             "on gets your desktop without a password.", bg=p["bg"], fg="#f2a200", font=self.f_small,
                  wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=(4, 6))
+        from . import startup as _st
+        SwitchRow(body, p, "Tapdeck login screen", "SDDM theme in Tapdeck's look; still asks for user and password",
+                  (not self.preview) and _st.login_theme_on(), self._login_theme,
+                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
         self._auto_row = SwitchRow(body, p, "Log in automatically at boot", "checking the login manager…", False,
                                    self._autologin, font=self.f_bold, small=self.f_small)
         self._auto_row.pack(fill="x", pady=(0, 6))
@@ -619,6 +623,19 @@ class MainPages:
                 self._auto_row.set_sub("no SDDM, LightDM or GDM found; set it in your login manager")
             sw.redraw()
         self.bg(self.startup.autologin_status, show)
+
+    def _login_theme(self, on):
+        import os as _os
+        from . import startup as _st
+        if self.preview:
+            self.toast("Preview: login theme " + ("on" if on else "off"))
+            return
+        src = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "data", "sddm-tapdeck")
+        if on and not _os.path.isdir(src):
+            src = _os.path.expanduser("~/.local/share/tapdeck/data/sddm-tapdeck")
+        self.as_root("change the login screen", _st.login_theme_script(on, src),
+                     lambda rc, out: self.toast(("Login screen: " + ("Tapdeck" if on else "default") + " (after logout)")
+                                                if rc == 0 else out.strip()[-100:]))
 
     def _autologin(self, on, then=None):
         st = getattr(self, "_autologin_state", None)

@@ -46,7 +46,7 @@ class QuickToggle(Pressable):
         self.create_text(66, h * 0.68, text=self.sub, anchor="w", fill=mut, font=self.small, width=w - 76)
 
 
-def open_quick(app):
+def open_quick(app, drag=False):
     p = app.pal
     ov = app._open_overlay()
     ov.configure(bg=p["bg"])
@@ -179,7 +179,26 @@ def open_quick(app):
     panel.update_idletasks()
     h = panel.winfo_reqheight()
     panel.place_configure(y=-h)
-    anim.Animation(panel, 230, lambda t: panel.winfo_exists() and panel.place_configure(y=-h * (1 - t)))
+    if not drag:
+        anim.Animation(panel, 230, lambda t: panel.winfo_exists() and panel.place_configure(y=-h * (1 - t)))
+
+    def follow(dy):
+        """While the finger drags down from the status bar, the panel moves with it."""
+        if panel.winfo_exists():
+            panel.place_configure(y=min(0, -h + max(0, dy)))
+
+    def settle(dy, velocity=0.0):
+        """Finger lifted: open if pulled far or fast enough, otherwise slide back up."""
+        if not panel.winfo_exists():
+            return
+        y0 = min(0, -h + max(0, dy))
+        if dy > h * 0.33 or velocity > 0.6:
+            anim.Animation(panel, 160, lambda t: panel.winfo_exists() and panel.place_configure(y=y0 * (1 - t)))
+        else:
+            closing["v"] = True
+            anim.Animation(panel, 160, lambda t: panel.winfo_exists() and panel.place_configure(y=y0 + (-h - y0) * t),
+                           done=app.close_overlay)
+    ctl = {"follow": follow, "settle": settle}
 
     # -- live state
     def load():
@@ -271,3 +290,4 @@ def open_quick(app):
         app.bg(lambda: app.bt.set_power(target), done)
 
     app.bg(load, show)
+    return ctl
