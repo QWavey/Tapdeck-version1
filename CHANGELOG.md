@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.1
+- Fixed: "What's new" did not appear when updating from 1.9.
+- Fixed: the colour dots in the setup wizard sat on a darker strip.
+- Improved: the fan profile keeps a backup of config.txt the first time.
+
 ## 1.10.0
 - Added a setup wizard for new users (look, sounds, keyboard, startup) with Skip wizard; updates never show it.
 - Added "What's new" after an update: a short list like this one, tap to close.
