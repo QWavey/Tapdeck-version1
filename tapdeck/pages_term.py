@@ -91,10 +91,14 @@ class TerminalPage:
             elif getattr(s, "is_root", False):
                 title = "# " + title            # running as root
             Button(self.top, p, title, kind="primary" if i == a.term_cur else "normal", font=a.f_small,
-                   height=36, width=110, bg=CHROME, command=lambda i=i: self._switch(i)).pack(side="left", padx=(4, 0), pady=3)
+                   height=36, width=92, bg=CHROME, command=lambda i=i: self._switch(i)).pack(side="left", padx=(4, 0), pady=3)
         Button(self.top, p, "+", font=a.f_bold, height=36, width=40, bg=CHROME,
                command=lambda: (a.term_new("Shell", None, show=False), self._switch(len(a.sessions) - 1))).pack(side="left", padx=4)
         Button(self.top, p, "⋯", font=a.f_bold, height=36, width=44, bg=CHROME, command=self._more).pack(side="right", padx=(0, 4))
+        Button(self.top, p, "Kill", kind="danger", font=a.f_small, height=36, width=52, bg=CHROME,
+               command=self._kill).pack(side="right", padx=(4, 0))
+        Button(self.top, p, "Root", font=a.f_small, height=36, width=56, bg=CHROME,
+               command=self._elevate).pack(side="right", padx=(4, 0))
         Button(self.top, p, "", icon="kbd", kind="primary" if self.kb_on else "normal", font=a.f_bold, height=36,
                width=50, bg=CHROME, command=self._toggle_kb).pack(side="right", padx=4)
 
@@ -139,6 +143,32 @@ class TerminalPage:
         if s is not None:
             acts.append(("Close this session" if s.alive else "Remove this tab", "danger", lambda: a.term_close(s)))
         a.sheet("Terminal", "Apps from the menu open here. ⋯ → desktop terminal opens a normal one.", acts)
+
+    def _elevate(self):
+        """Run as root: in a shell, become root right here (sudo -i asks for the password in the
+        terminal); for an app, open it again with sudo in a new tab."""
+        a, s = self.app, self.session()
+        if s is None:
+            return
+        if getattr(s, "is_root", False):
+            a.toast("This session already runs as root")
+            return
+        if s.command is None and s.alive:
+            s.write(b"sudo -i\r")
+            self.canvas.focus_set()
+            return
+        cmd = s.command or ""
+        if not cmd.startswith("sudo "):
+            cmd = "sudo " + cmd
+        a.term_new(f"# {s.title}", cmd)
+
+    def _kill(self):
+        a, s = self.app, self.session()
+        if s is None or not s.alive:
+            a.toast("Nothing is running in this tab")
+            return
+        a.confirm(f"Kill {s.title}?", "Stops everything running in this tab right away (unsaved work in it is lost). "
+                  "For a gentler stop use Ctrl+C.", "Kill", lambda: a.term_kill(s), danger=True)
 
     def _paste(self):
         try:

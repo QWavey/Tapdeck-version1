@@ -35,6 +35,7 @@ DEFAULTS = {
     "hide_cursor": True,
     "tap_sound": "medium",      # off | low | medium | high
     "osk_asked": False,
+    "osk_disabled": [],         # which system keyboards Tapdeck turned off (to turn exactly those back on)
     "apps_in": "tapdeck",      # tapdeck | desktop : where terminal apps open
     "term_font": 15,        # hidden while full screen
     "on_top": False,           # full screen above every other window (steps aside for launched apps)

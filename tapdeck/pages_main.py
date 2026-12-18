@@ -195,6 +195,12 @@ class MainPages:
             else:
                 self.back()
 
+    def term_kill(self, sess):
+        """Kill button: force-stop the session; its tab stays so the output can be read."""
+        if sess is not None:
+            sess.kill()
+            self.toast(f"{sess.title} killed")
+
     def term_restart(self, sess):
         if sess is None:
             return
@@ -706,6 +712,9 @@ class MainPages:
         tk.Frame(f, bg=p["bg"], height=8).pack()
         Expander(f, p, "Home screen tiles", build_tiles, font=self.f_bold, small=self.f_small,
                  sub="show or hide each tile").pack(fill="x")
+        SwitchRow(f, p, "System on-screen keyboard", "the desktop's own keyboard (Tapdeck has its own)",
+                  not self.s["osk_disabled"], lambda v: self.set_system_osk(v),
+                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(10, 0))
         self._section(f, "Tap sound")
         Segmented(f, p, [("off", "Off"), ("low", "Soft"), ("medium", "Medium"), ("high", "Loud")], self.s["tap_sound"],
                   lambda v: (self.s.set("tap_sound", v), v != "off" and __import__("tapdeck.sound", fromlist=["play"]).play(v)),

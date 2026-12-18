@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.2
+- **System on-screen keyboard on/off** switch in Look & feel. Turning it back on restores exactly the keyboard Tapdeck turned off (GNOME, KDE/Maliit, onboard, squeekboard).
+- Terminal top bar: **Root** (a shell becomes root with `sudo -i`, the password is asked in the terminal; an app reopens with sudo in a new tab) and **Kill** (asks, then force-stops everything in that tab).
+- Terminal ⋯: Paste and Copy visible text. zsh-syntax-highlighting installed when zsh is present.
+
 ## 1.7.1
 - Root marker also works with Kali's zsh prompt (`┌──(root㉿kali)`), not only `root@host`.
 - Tests for `exit` closing the tab and for both root prompts.

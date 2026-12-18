@@ -134,6 +134,16 @@ class Session:
                 self.screen.next_page()
             self.dirty = True
 
+    def kill(self):
+        """Force-stop everything in this session (SIGKILL to its process group)."""
+        if self.alive:
+            for target in (lambda: os.killpg(self.pid, signal.SIGKILL), lambda: os.kill(self.pid, signal.SIGKILL)):
+                try:
+                    target()
+                    break
+                except OSError:
+                    continue
+
     def close(self):
         """Hang up the program (like closing a terminal window)."""
         if self.alive:
@@ -211,6 +221,9 @@ class DemoSession:
         with self.lock:
             (self.screen.prev_page if lines < 0 else self.screen.next_page)()
             self.dirty = True
+
+    def kill(self):
+        self.close()
 
     def close(self):
         self.alive = False

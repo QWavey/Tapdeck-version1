@@ -61,3 +61,43 @@ def disable(which):
                 errors.append(str(exc))
             subprocess.run(["pkill", "-x", name], capture_output=True)
     return (not errors), "; ".join(e for e in errors if e)
+
+
+KDE_IM_FILES = ["/usr/share/applications/org.kde.plasma.keyboard.desktop",
+                "/usr/share/applications/com.github.maliit.keyboard.desktop"]
+
+
+def enable(which=None):
+    """Turn the system keyboard back on. `which` = what Tapdeck turned off earlier (or None: best effort)."""
+    which = which or []
+    errors, done = [], []
+    if ("gnome" in which or not which) and shutil.which("gsettings"):
+        rc, out = run_user(["gsettings", "set", "org.gnome.desktop.a11y.applications", "screen-keyboard-enabled", "true"])
+        (done if rc == 0 else errors).append("gnome" if rc == 0 else out)
+    if "kde" in which or not which:
+        im = next((f for f in KDE_IM_FILES if os.path.exists(f)), None)
+        w = "kwriteconfig6" if shutil.which("kwriteconfig6") else ("kwriteconfig5" if shutil.which("kwriteconfig5") else None)
+        if im and w:
+            rc, out = run_user([w, "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod", im])
+            if rc == 0:
+                done.append("kde")
+                for q in ("qdbus6", "qdbus"):
+                    if shutil.which(q):
+                        run_user([q, "org.kde.KWin", "/KWin", "reconfigure"])
+                        break
+    for name in ("onboard", "squeekboard"):
+        if name in which or (not which and shutil.which(name)):
+            auto = os.path.expanduser(f"~/.config/autostart/{name}-autostart.desktop")
+            try:
+                if os.path.exists(auto):
+                    with open(auto, encoding="utf-8") as fh:
+                        if "Hidden=true" in fh.read():
+                            os.remove(auto)          # only the override Tapdeck wrote
+            except OSError as exc:
+                errors.append(str(exc))
+            if shutil.which(name):
+                subprocess.Popen([name], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                done.append(name)
+    if not done and not errors:
+        return False, "no system keyboard found on this desktop"
+    return (not errors), "; ".join(e for e in errors if e)

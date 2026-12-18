@@ -585,9 +585,36 @@ class Tapdeck(MainPages):
             self.confirm("Turn off the system keyboard?",
                          "The desktop's on-screen keyboard can pop up over Tapdeck. Tapdeck has its own keyboard. "
                          "Turn the system one off? (y/n)", "Yes, turn it off",
-                         lambda: self.bg(lambda: osk.disable(which),
-                                         lambda r: self.toast("System keyboard off" if r[0] else "Could not: " + r[1][:80])))
+                         lambda: self.set_system_osk(False, which))
         self.bg(osk.detect, found)
+
+    def set_system_osk(self, on, which=None):
+        """Turn the desktop's own on-screen keyboard off or back on (Look & feel switch, first-start question)."""
+        from . import osk
+        if self.preview:
+            self.toast("Preview: system keyboard " + ("on" if on else "off"))
+            self.s.set("osk_disabled", [] if on else ["gnome"])
+            return
+
+        def off():
+            found = which if which is not None else osk.detect()
+            if not found:
+                return False, "no system keyboard is on"
+            ok, msg = osk.disable(found)
+            return ok, msg, found
+
+        def done(r):
+            if on:
+                ok, msg = r[0], r[1]
+                if ok:
+                    self.s.set("osk_disabled", [])
+                self.toast("System keyboard on" if ok else "Could not: " + msg[:80])
+            else:
+                ok, msg = r[0], r[1]
+                if ok and len(r) > 2:
+                    self.s.set("osk_disabled", list(r[2]))
+                self.toast("System keyboard off" if ok else msg[:80])
+        self.bg((lambda: osk.enable(self.s["osk_disabled"])) if on else off, done)
 
     def reboot_required(self):
         if self.preview:
