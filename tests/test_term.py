@@ -17,6 +17,11 @@ class KeyTests(unittest.TestCase):
         self.assertEqual(term.key_bytes("x", "x", alt=True), b"\x1bx")
         self.assertEqual(term.key_bytes("F5", ""), b"\x1b[15~")
         self.assertEqual(term.key_bytes("", "ü"), "ü".encode())
+        self.assertEqual(term.key_bytes("Left", "", ctrl=True), b"\x1b[1;5D")     # word left in shells
+        self.assertEqual(term.key_bytes("Up", "", alt=True), b"\x1b[1;3A")
+        self.assertEqual(term.key_bytes("Home", "", app_cursor=True), b"\x1bOH")
+        self.assertEqual(term.key_bytes("ISO_Left_Tab", ""), b"\x1b[Z")
+        self.assertEqual(term.key_bytes("KP_End", ""), b"\x1b[F")
 
 
 @unittest.skipIf(term.pyte is None, "pyte not installed")
@@ -31,6 +36,23 @@ class ScreenTests(unittest.TestCase):
         term.resize_screen(s, 3, 30)               # cursor would fall off: top scrolls into history
         self.assertEqual([l.rstrip() for l in s.display], ["b", "c", "$"])
         self.assertEqual(s.cursor.y, 2)
+
+    def test_bare_lf_keeps_column(self):
+        """No LNM: vim/nano move down with a bare LF and expect the column to stay."""
+        s = term._screen(20, 4)
+        term.pyte.ByteStream(s).feed(b"abc\nX")
+        self.assertEqual(s.display[1].rstrip(), "   X")
+
+    def test_resize_while_scrolled_back(self):
+        s = term._screen(20, 6)
+        st = term.pyte.ByteStream(s)
+        st.feed(b"".join(b"line%d\r\n" % i for i in range(30)) + b"$ ")
+        s.prev_page()                               # looking at history ...
+        self.assertNotEqual(s.history.position, s.history.size)
+        term.resize_screen(s, 4, 20)                # ... when the on-screen keyboard opens
+        self.assertEqual(s.display[-1].rstrip(), "$")
+        self.assertEqual(s.display[-2].rstrip(), "line29")
+        self.assertEqual(s.cursor.y, 3)
 
     def test_demo_session_echo(self):
         d = term.DemoSession("Shell", cols=40, rows=8)
