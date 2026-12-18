@@ -36,6 +36,7 @@ DEFAULTS = {
     "tap_sound": "medium",      # off | low | medium | high
     "osk_asked": False,
     "auto_update": True,
+    "rescue_key": "",           # version that registered the Ctrl+Alt+R desktop shortcut
     "bright_method": "auto",    # Display → Advanced: which brightness control to use
     "seen_version": "",         # last version whose "What's new" was shown        # check for Tapdeck and system updates every 3 hours
     "osk_disabled": [],         # which system keyboards Tapdeck turned off (to turn exactly those back on)

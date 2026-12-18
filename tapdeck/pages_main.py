@@ -962,6 +962,7 @@ class MainPages:
         f.pack(fill="both", expand=True, padx=16)
         text = (f"{APP_NAME} {VERSION}{'  (preview mode, sample data)' if self.preview else ''}\n\n"
                 "Touch launcher for the Waveshare PocketTerm35.\n"
+                "If Tapdeck ever hangs: press Ctrl+Alt+R to restart it.\n"
                 "The app list comes from the desktop menu (.desktop files), so it shows what is installed.\n\n"
                 f"Desktop: {os.environ.get('XDG_CURRENT_DESKTOP', 'unknown')}\n"
                 f"Session: {os.environ.get('XDG_SESSION_TYPE', 'unknown')}\n"

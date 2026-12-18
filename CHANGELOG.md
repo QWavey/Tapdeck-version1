@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.4
+- Added Ctrl+Alt+R: restarts Tapdeck, even when it hangs (a desktop shortcut, so it works while Tapdeck is frozen). Tapdeck also restarts by itself if its window stops responding for 30 s.
+- Fixed: typing in the terminal could stop working because the keyboard focus moved to the desktop: tapping the terminal now always takes the keyboard back, and on-top mode no longer moves the focus away.
+- Fixed: marking text by touch in the terminal: holding marks the whole word under your finger (a small wobble no longer cancels it), dragging grows the marking, then tap Copy.
+
 ## 1.11.3
 - Added copying in the Tapdeck terminal: hold on the text, drag to mark, tap Copy (a normal drag still scrolls).
 

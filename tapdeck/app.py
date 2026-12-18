@@ -4,6 +4,7 @@ This file is the frame: window, status bar, nav bar, page transitions, dialogs a
 background work. The pages themselves live in pages_main.py and pages_conn.py.
 """
 import os
+import sys
 import threading
 import time
 import tkinter as tk
@@ -57,6 +58,7 @@ class Tapdeck(MainPages):
         root.bind_all("<ButtonPress-1>", lambda e: self._regain_top(), add="+")   # a tap on Tapdeck = you're back
         self.apply_on_top()
         self._start_hotplug()
+        self._start_rescue()
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
         self.go("home", reset=True)
         self._tick_status()
@@ -222,8 +224,11 @@ class Tapdeck(MainPages):
         if self._unfocused >= 3:                # ~3 s: not a passing blip
             self._unfocused = 0
             try:
-                self.root.attributes("-fullscreen", False)
-                self.root.attributes("-fullscreen", True)     # makes the window manager re-apply it
+                if not covered:
+                    # only when full screen was really lost: toggling it makes some window
+                    # managers move the keyboard focus away from Tapdeck
+                    self.root.attributes("-fullscreen", False)
+                    self.root.attributes("-fullscreen", True)
                 self.root.attributes("-topmost", True)
                 self.root.lift()
                 # give the focus back to the widget that had it (the terminal, a text field), not
@@ -850,6 +855,53 @@ class Tapdeck(MainPages):
         if len(lines) > 3:
             lines = lines[:2] + [f"and {len(lines) - 2} more"]
         self.notify("\n".join(lines), *(action or (None, None)))
+
+    # ------------------------------------------------------------ hang rescue
+    def _start_rescue(self):
+        """Ctrl+Alt+R restarts Tapdeck: inside the app, and as a desktop shortcut that also works
+        when the window is frozen. A watchdog restarts a window that stopped responding."""
+        for seq in ("<Control-Alt-r>", "<Control-Alt-R>"):
+            try:
+                self.root.bind_all(seq, lambda e: self._restart(), add="+")
+            except tk.TclError:
+                pass
+        if self.preview or os.name != "posix":
+            return
+        from . import __version__, rescue
+        rescue.write_pid()
+        if self.s["rescue_key"] != __version__:
+            def done(res):
+                if isinstance(res, tuple) and res[0]:
+                    self.s.set("rescue_key", __version__)
+            self.bg(rescue.install_shortcut, done)
+        self._dog = rescue.Watchdog(self._hung)
+        self._dog.start()
+        self._beat()
+
+    def _beat(self):
+        if getattr(self, "_closing", False):
+            return
+        dog = getattr(self, "_dog", None)
+        if dog:
+            dog.beat()
+        self.root.after(1000, self._beat)
+
+    def _hung(self):
+        """Runs in the watchdog thread when the window has been frozen for a while."""
+        import traceback
+        from . import rescue
+        try:
+            path = os.path.join(os.path.expanduser("~"), ".cache", "tapdeck", "hang.log")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            frames = sys._current_frames()
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(time.strftime("\n=== %Y-%m-%d %H:%M:%S: window frozen, restarting ===\n"))
+                for tid, fr in frames.items():
+                    fh.write(f"--- thread {tid}\n" + "".join(traceback.format_stack(fr)))
+        except Exception:
+            pass
+        rescue.restart_running()
+        os._exit(1)
 
     def _monitor_hint(self, iface):
         """' · monitor mode: yes/no' for a Wi-Fi adapter (runs iw/nmcli: call from a worker thread)."""

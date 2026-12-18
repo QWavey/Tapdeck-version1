@@ -59,7 +59,7 @@ class TerminalPage:
         self.canvas.bind("<ButtonPress-1>", self._press)
         self.canvas.bind("<B1-Motion>", self._drag)
         self.canvas.bind("<ButtonRelease-1>", self._release)
-        self.canvas.focus_set()
+        self._grab_keys()
         if not app.sessions:
             app.term_new("Shell", None, show=False)
         self._tabs()
@@ -124,7 +124,7 @@ class TerminalPage:
         else:
             self.kb.pack_forget()
         self._tabs()
-        self.canvas.focus_set()
+        self._grab_keys()
 
     def _switch(self, i):
         self.app.term_cur = i
@@ -133,7 +133,7 @@ class TerminalPage:
             s.dirty = True
         self._fit()
         self._tabs()
-        self.canvas.focus_set()
+        self._grab_keys()
 
     def _more(self):
         a = self.app
@@ -158,7 +158,7 @@ class TerminalPage:
             return
         if s.command is None and s.alive:
             s.write(b"sudo -i\r")
-            self.canvas.focus_set()
+            self._grab_keys()
             return
         cmd = s.command or ""
         if not cmd.startswith("sudo "):
@@ -188,7 +188,7 @@ class TerminalPage:
                 s.write(b"\x1b[200~" + data.encode("utf-8") + b"\x1b[201~")
             else:
                 s.write(data.replace("\n", "\r").encode("utf-8"))
-        self.canvas.focus_set()
+        self._grab_keys()
 
     def _copy(self):
         s = self.session()
@@ -256,7 +256,7 @@ class TerminalPage:
             data = term.key_bytes("", key, ctrl=self.ctrl, alt=self.alt)
         self._send(data)
         self._clear_mods()
-        self.canvas.focus_set()
+        self._grab_keys()
 
     def _osk(self, k):
         if k == "\b":
@@ -276,6 +276,18 @@ class TerminalPage:
                 self.mods[k].redraw()
 
     # touch: drag scrolls history, a short tap focuses; hold (~0.45 s) then drag marks text to copy
+    def _grab_keys(self):
+        """Keyboard to the terminal, also from the desktop (focus_force): every caller is a tap or
+        the page opening because you tapped Terminal."""
+        try:
+            if self.canvas.winfo_ismapped():
+                self.canvas.focus_force()
+            else:
+                self.canvas.focus_set()
+                self.app.root.after(300, lambda: self.canvas.winfo_exists() and self.canvas.focus_force())
+        except tk.TclError:
+            pass
+
     def _cell(self, e):
         s = self.session()
         cols, rows = (s.screen.columns, s.screen.lines) if s else (80, 24)
@@ -283,7 +295,13 @@ class TerminalPage:
 
     def _press(self, e):
         self._y0, self._ystart, self._moved, self._acc = e.y, e.y, False, 0
-        self.canvas.focus_set()
+        self._xstart = e.x
+        # force: also takes the keyboard back from the desktop if it moved there (a tap on the
+        # terminal means "I want to type here")
+        try:
+            self.canvas.focus_force()
+        except tk.TclError:
+            pass
         self._selecting = False
         if getattr(self, "_hold_job", None):
             self.app.root.after_cancel(self._hold_job)
@@ -292,7 +310,20 @@ class TerminalPage:
 
     def _start_mark(self, cell):
         self._hold_job = None
-        self._selecting, self._sel = True, (cell, cell)
+        # mark the whole word under the finger at once, so you see the hold worked
+        r, c = cell
+        s = self.session()
+        a = b = c
+        if s is not None:
+            with s.lock:
+                line = s.screen.display[r] if r < len(s.screen.display) else ""
+            if c < len(line) and not line[c].isspace():
+                while a > 0 and not line[a - 1].isspace():
+                    a -= 1
+                while b + 1 < len(line) and not line[b + 1].isspace():
+                    b += 1
+        self._selecting, self._sel = True, ((r, a), (r, b))
+        self._word = ((r, a), (r, b))
         if hasattr(self.app, "click_sound"):
             self.app.click_sound("nav")
         self._show_mark()
@@ -344,15 +375,16 @@ class TerminalPage:
         self.app.root.clipboard_append(text)
         self._sel = None
         self._show_mark()
-        self.canvas.focus_set()
+        self._grab_keys()
         self.app.toast(f"Copied {len(text)} characters")
 
     def _drag(self, e):
         if getattr(self, "_selecting", False):
-            self._sel = (self._sel[0], self._cell(e))
+            pts = sorted(list(getattr(self, "_word", self._sel)) + [self._cell(e)])
+            self._sel = (pts[0], pts[-1])               # grows from the held word, never cuts it
             self._show_mark()
             return
-        if abs(e.y - getattr(self, "_ystart", e.y)) > 8 and getattr(self, "_hold_job", None):
+        if abs(e.y - getattr(self, "_ystart", e.y)) > 16 and getattr(self, "_hold_job", None):
             self.app.root.after_cancel(self._hold_job)       # moving: it's a scroll, not a hold
             self._hold_job = None
         dy = e.y - self._y0

@@ -112,7 +112,7 @@ class ViewerPage:
             st["job"], st["sel"] = None, True
             t.tag_remove("sel", "1.0", "end")
             t.tag_add("sel", f"{st['anchor']} wordstart", f"{st['anchor']} wordend")   # the word under the finger
-            st["anchor"] = t.index(f"{st['anchor']} wordstart")
+            st["word"] = (t.index(f"{st['anchor']} wordstart"), t.index(f"{st['anchor']} wordend"))
             app.click_sound("nav") if hasattr(app, "click_sound") else None
             show_copy()
 
@@ -125,12 +125,13 @@ class ViewerPage:
         def move(e):
             if st["sel"]:
                 here = t.index(f"@{e.x},{e.y}")
-                lo, hi = sorted((st["anchor"], here), key=lambda i: tuple(int(x) for x in i.split(".")))
+                key = lambda i: tuple(int(x) for x in i.split("."))
+                pts = sorted([st["word"][0], st["word"][1], here, t.index(f"{here} +1c")], key=key)
                 t.tag_remove("sel", "1.0", "end")
-                t.tag_add("sel", lo, f"{hi} +1c")
+                t.tag_add("sel", pts[0], pts[-1])          # grows from the held word, never cuts it
                 show_copy()
             elif st["y"] is not None:
-                if abs(e.y - st["y0"]) > 8 and st["job"]:
+                if abs(e.y - st["y0"]) > 16 and st["job"]:
                     app.root.after_cancel(st["job"])          # it's a scroll, not a hold
                     st["job"] = None
                 t.yview_scroll(int((st["y"] - e.y) / 3), "pixels")
@@ -141,7 +142,7 @@ class ViewerPage:
             if st["job"]:
                 app.root.after_cancel(st["job"])
                 st["job"] = None
-                if abs(e.y - (st["y0"] or e.y)) <= 8 and not st["sel"]:
+                if abs(e.y - (st["y0"] or e.y)) <= 16 and not st["sel"]:
                     t.tag_remove("sel", "1.0", "end")         # a plain tap clears the marking
                     show_copy()
             st["y"], st["sel"] = None, False

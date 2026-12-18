@@ -25,7 +25,7 @@ def run(app, i=0):
                                                   "over Tapdeck: keep it or turn it off?"),
         "startup": ("power", "Startup", "Open Tapdeck after you log in? You still log in with user and password."),
         "done": ("star", "All set", "Drag down from the top (or press ↑ on the top row) for quick settings. Hold an "
-                                    "app to favourite it. Deeper options are in each page's Advanced drawer."),
+                                    "app to favourite it. If Tapdeck ever hangs, press Ctrl+Alt+R: it restarts."),
     }[key]
     cv = tk.Canvas(head, width=52, height=52, bg=p["tile"], highlightthickness=0)
     draw_icon(cv, icon, 2, 2, 48, p["acc"])

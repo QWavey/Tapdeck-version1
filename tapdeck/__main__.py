@@ -10,7 +10,13 @@ def main():
     ap.add_argument("--preview", action="store_true",
                     help="try the UI on any PC with sample apps, Wi-Fi and Bluetooth data; changes nothing")
     ap.add_argument("--doctor", action="store_true", help="print what Tapdeck detects on this machine and exit")
+    ap.add_argument("--restart", action="store_true",
+                    help="end the running Tapdeck (even a frozen one) and start a new one (Ctrl+Alt+R)")
     args = ap.parse_args()
+    if args.restart:
+        from .rescue import restart_running
+        restart_running()
+        return
     if args.doctor:
         from .doctor import main as doctor
         doctor()
