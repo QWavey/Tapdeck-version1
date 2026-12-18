@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.4.1)
+# Tapdeck version 1 (1.5)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -59,6 +59,12 @@ Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures 
 
 ### Quick extras
 Quick settings has a **Screenshot** button (saved to `~/Pictures/Screenshots`). Wi-Fi → Advanced has **Test connection** (router, DNS, internet). The first start shows a short welcome tour; Look & feel → Advanced brings it back and has **Reset all settings**.
+
+### Tapdeck Link: see and control the PocketTerm from a PC
+Like qFlipper for the Flipper, but over the network. On the PocketTerm: **System → Share screen** (needs `x11vnc`; the page installs it with one tap, or use `install.sh --extras`). It shows a fresh 8-character password. On the PC (Windows, Linux or macOS with Python 3): double-click **TapdeckLink.bat** (or run `python link/tapdeck_link.py`). The PocketTerm appears in the list by itself; connect, type the password, and you see its screen live (1× or 2×) and control it with mouse, wheel and keyboard. **Screenshot** saves a PNG.
+- Both must be on the same network. Without a router: turn on the PocketTerm's **hotspot** and join it from the PC.
+- **Why not a USB cable?** The Pi 5 can only act as a USB device on its USB-C port, and the PocketTerm runs that port in host mode (`dtoverlay=dwc2,dr_mode=host`), most likely for its keyboard. Changing that would cost the keyboard, so Tapdeck Link uses the network.
+- Needs an **X11** desktop session (e.g. Plasma (X11), as the PocketTerm setup uses). Advanced: **Watch only**.
 
 ### Display (System → Display)
 **Brightness** (real backlight via `brightnessctl` or sysfs, otherwise `xrandr` software dimming) and **Keep screen on**. **Advanced**: **rotation** (normal, left, right, upside down; the touchscreen is turned with it) with a 12-second **Keep / turn back** countdown so a wrong choice fixes itself, and **turn the screen off after** 1–30 min. Rotation uses `xrandr` on X11 and `kscreen-doctor` on KDE Wayland; the screen-off timer is X11 only (`xset`).

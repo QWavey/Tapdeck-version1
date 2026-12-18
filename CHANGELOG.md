@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+- **Tapdeck Link**: a PC app (`TapdeckLink.bat` / `link/tapdeck_link.py`, pure Python + Tk) that finds PocketTerms on the network, shows the screen live and controls it with mouse, wheel and keyboard, with screenshots. Built-in VNC client (RFB 3.8, VNC password auth with its own DES, raw + CopyRect), tested against a fake server and the DES reference vector.
+- **Share screen** page on the PocketTerm (System → Share screen): x11vnc with a fresh password per share (0600 file, not on a command line), discovery beacon, watch-only option, one-tap x11vnc install.
+- Why not USB: documented (the PocketTerm runs the Pi 5's only device-capable port in host mode).
+
 ## 1.4.1
 - **Login keeps its password.** "Open Tapdeck after login" (System → Startup) and `install.sh --boot` now only start Tapdeck after you log in and keep it on top; they no longer turn on automatic login. Automatic login is an opt-in under Startup → Advanced, off by default, with a warning.
 - Autostart entry waits until the desktop is ready (KDE phase 2 after the panel, GNOME 3 s delay). Verified on Linux with GLib's launcher for both the installer entry and the in-app switch.

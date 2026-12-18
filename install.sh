@@ -44,7 +44,7 @@ if [ "$EXTRAS" = 1 ]; then
   # tool -> package; only missing ones are installed
   WANT=""
   for pair in nmcli:network-manager iw:iw rfkill:rfkill bluetoothctl:bluez brightnessctl:brightnessctl \
-              iwgetid:wireless-tools udisksctl:udisks2 xdg-open:xdg-utils xrandr:x11-xserver-utils; do
+              iwgetid:wireless-tools udisksctl:udisks2 xdg-open:xdg-utils xrandr:x11-xserver-utils x11vnc:x11vnc; do
     tool=${pair%%:*}; pkg=${pair#*:}
     command -v "$tool" >/dev/null 2>&1 || WANT="$WANT $pkg"
   done

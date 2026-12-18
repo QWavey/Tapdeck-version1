@@ -5,7 +5,7 @@ import tkinter as tk
 
 from . import anim, catalog, setupwrap, terminal
 from .pages_conn import BluetoothPage, UpdatePage, WifiPage
-from .pages_extra import DisplayPage, MonitorPage
+from .pages_extra import DisplayPage, MonitorPage, SharePage
 from .pages_files import FilesPage
 from .settings import ACCENTS, THEMES
 from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
@@ -303,6 +303,7 @@ class MainPages:
         ("setup pocketterm overlay kde netplan touch", "PocketTerm35 setup", "setup.sh", "setup", "go", ("setup",)),
         ("screenshot screen shot capture picture", "Take a screenshot", "saved to Pictures", "image", "shot", ()),
         ("favourites favorites star", "Favourites", "starred and recent apps", "star", "go", ("favourites",)),
+        ("share screen vnc pc link remote stream mirror", "Share screen", "Tapdeck Link on a PC", "net", "go", ("share",)),
         ("autostart login startup boot", "Start Tapdeck at login", "System page switch", "sys", "go", ("system",)),
     ]
 
@@ -423,6 +424,9 @@ class MainPages:
     def page_files(self, path=None):
         self.current_page = FilesPage(self, path)
 
+    def page_share(self):
+        self.current_page = SharePage(self)
+
     def page_display(self):
         self.current_page = DisplayPage(self)
 
@@ -441,6 +445,7 @@ class MainPages:
             ("chev", "Quick settings", "Wi-Fi, Bluetooth, brightness (or tap the status bar)", self.open_quick),
             ("palette", "Look & feel", "theme, colour, text size, tiles, animations", lambda: self.go("sys_look")),
             ("image", "Display", "brightness, keep screen on, rotation", lambda: self.go("display")),
+            ("net", "Share screen", "see and control the PocketTerm from a PC (Tapdeck Link)", lambda: self.go("share")),
             ("wifi", "Wi-Fi", "status, networks, monitor mode", lambda: self.go("wifi")),
             ("bt", "Bluetooth", "power and devices", lambda: self.go("bluetooth")),
             ("update", "Update system", "apt update, full-upgrade, autoremove, clean", lambda: self.go("update")),

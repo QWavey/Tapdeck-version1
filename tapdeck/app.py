@@ -62,6 +62,8 @@ class Tapdeck(MainPages):
             self.audio = preview.PreviewAudio()
             self.selfupdate = preview.PreviewSelfUpdate()
             self.startup = preview.PreviewStartup()
+            self.sharer = preview.PreviewSharer()
+            self.share_support = preview.preview_share_support
             self.net = preview.PreviewNet()
             self.bt = preview.PreviewBt()
             self.root_runner = preview.PreviewRoot(self.root, self.net)
@@ -77,6 +79,9 @@ class Tapdeck(MainPages):
             from . import selfupdate, startup
             self.selfupdate = selfupdate
             self.startup = startup
+            from . import share
+            self.sharer = share.Sharer()
+            self.share_support = share.support
             self.root_runner = privileged.Root(self.root)
             self.snapshot = sysinfo.snapshot
             self.app_dirs = None
@@ -223,6 +228,10 @@ class Tapdeck(MainPages):
 
     def shutdown(self):
         """Stop the repeating timers and close the window (Quit, tests)."""
+        try:
+            self.sharer.stop()
+        except Exception:
+            pass
         for name in ("_tick_job", "_clock_job"):
             job = getattr(self, name, None)
             if job:

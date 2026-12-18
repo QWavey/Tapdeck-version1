@@ -6,7 +6,7 @@ import sys
 
 TOOLS = ["nmcli", "nmtui", "iw", "iwgetid", "rfkill", "bluetoothctl", "brightnessctl", "xrandr", "xinput", "xset",
          "kscreen-doctor", "wpctl", "pactl", "amixer", "xdg-open", "gio", "udisksctl", "loginctl", "vcgencmd",
-         "spectacle", "gnome-screenshot", "xfce4-screenshooter", "scrot", "grim", "sudo", "ping"]
+         "x11vnc", "spectacle", "gnome-screenshot", "xfce4-screenshooter", "scrot", "grim", "sudo", "ping"]
 
 
 def _safe(fn, default="error"):

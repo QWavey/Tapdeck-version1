@@ -482,3 +482,24 @@ class PreviewStartup:
     def autologin_script(self, dm, on, user, session=None):
         PreviewStartup.state.update(enabled=on, user=user)
         return "#preview-autologin"
+
+
+class PreviewSharer:
+    def __init__(self):
+        self.on, self.password, self.view_only = False, None, False
+
+    def running(self):
+        return self.on
+
+    def start(self, view_only=False):
+        from .share import new_password
+        time.sleep(0.6)
+        self.on, self.password, self.view_only = True, new_password(), view_only
+        return True, ""
+
+    def stop(self):
+        self.on = False
+
+
+def preview_share_support():
+    return True, ""

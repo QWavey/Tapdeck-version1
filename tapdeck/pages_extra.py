@@ -310,3 +310,90 @@ class DisplayPage:
         app.bg(lambda: app.screen.set_rotation(self.rot, old),
                lambda res: (self.rot.__setitem__("value", old), app.toast("Rotation turned back"),
                             self.alive() and self.render()))
+
+
+# ====================================================================== Share screen (Tapdeck Link)
+class SharePage:
+    def __init__(self, app):
+        from .ui import Button, SwitchRow  # noqa: F401
+        self.app = app
+        app.header("Share screen")
+        self.area = app.scroll()
+        self.render()
+
+    def render(self):
+        from .ui import Button, SwitchRow
+        from . import sysinfo
+        app, p = self.app, self.app.pal
+        f = self.area.inner
+        for w in f.winfo_children():
+            w.destroy()
+        sh = app.sharer
+        on = sh.running()
+        card = tk.Frame(f, bg=p["tile"], padx=14, pady=12)
+        card.pack(fill="x", pady=(0, 6))
+        if on:
+            ip = (app.status.get("ip") if hasattr(app, "status") else None) or sysinfo.ip_address() or "?"
+            tk.Label(card, text="Sharing the screen", bg=p["tile"], fg="#2fbf71", font=app.f_title, anchor="w").pack(fill="x")
+            tk.Label(card, text=f"On the PC: open Tapdeck Link. Address {ip}", bg=p["tile"], fg=p["fg"],
+                     font=app.f_body, anchor="w", justify="left", wraplength=560).pack(fill="x", pady=(4, 0))
+            tk.Label(card, text=sh.password or "", bg=p["tile"], fg=p["acc"], font=(app.f_title[0], -40, "bold"),
+                     anchor="w").pack(fill="x", pady=(6, 0))
+            tk.Label(card, text="password" + (" · the PC can only watch" if sh.view_only else ""), bg=p["tile"],
+                     fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x")
+        else:
+            tk.Label(card, text="Not sharing", bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w").pack(fill="x")
+            tk.Label(card, text="Turn it on, then open Tapdeck Link on your PC (TapdeckLink.bat in the Tapdeck "
+                                "folder). Both must be on the same network, or the PC joins this PocketTerm's hotspot.",
+                     bg=p["tile"], fg=p["mut"], font=app.f_body, anchor="w", justify="left", wraplength=560).pack(fill="x", pady=(4, 0))
+        self.row = SwitchRow(f, p, "Share screen with a PC", "a new password each time", on, self._toggle,
+                             font=app.f_bold, small=app.f_small)
+        self.row.pack(fill="x", pady=(0, 4))
+        ok, why = app.share_support()
+        if not ok:
+            tk.Label(f, text="Can't share yet: " + why, bg=p["bg"], fg="#f2a200", font=app.f_small, anchor="w",
+                     justify="left", wraplength=580).pack(fill="x", padx=4, pady=4)
+            if "not installed" in why:
+                Button(f, p, "Install x11vnc", icon="update", kind="primary", font=app.f_bold, height=56, width=300,
+                       command=self._install).pack(fill="x", pady=(2, 6))
+
+        def adv(body):
+            SwitchRow(body, p, "Watch only", "the PC sees the screen but can't tap or type", app.s["share_viewonly"],
+                      lambda v: app.s.set("share_viewonly", v), font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 4))
+            tk.Label(body, text="USB cable: the Pi 5 can only be a USB device on its USB-C port, and the PocketTerm "
+                                "uses that port in host mode (dtoverlay=dwc2,dr_mode=host), most likely for its "
+                                "keyboard. So Tapdeck Link uses the network: Wi-Fi, Ethernet, or the PocketTerm's "
+                                "own hotspot when there is no router.", bg=p["bg"], fg=p["mut"], font=app.f_small,
+                     anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4, pady=6)
+        tk.Frame(f, bg=p["bg"], height=6).pack()
+        Expander(f, p, "Advanced", adv, font=app.f_bold, small=app.f_small, sub="watch only, USB").pack(fill="x", pady=(4, 10))
+
+    def _toggle(self, on):
+        app = self.app
+        sw = self.row.switch
+        if not on:
+            app.sharer.stop()
+            app.toast("Screen sharing off")
+            self.render()
+            return
+        sw.set_busy(True)
+
+        def done(res):
+            ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
+            if sw.winfo_exists():
+                sw.set_busy(False)
+            if not ok:
+                if sw.winfo_exists():
+                    sw.set(False)
+                app.toast("Can't share: " + msg[:100])
+            if self.area.winfo_exists():
+                self.render()
+        app.bg(lambda: app.sharer.start(app.s["share_viewonly"]), done)
+
+    def _install(self):
+        app = self.app
+        app.toast("Installing x11vnc…")
+        script = "export DEBIAN_FRONTEND=noninteractive; apt-get install -y x11vnc"
+        app.as_root("install x11vnc", script,
+                    lambda rc, out: (app.toast("x11vnc installed" if rc == 0 else out.strip()[-100:]),
+                                     self.area.winfo_exists() and self.render()))
