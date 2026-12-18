@@ -43,6 +43,8 @@ class Tapdeck(MainPages):
         self.build()
         self.go("home", reset=True)
         self._tick_status()
+        if not self.s["welcomed"]:
+            root.after(600, self.welcome)
 
     def _setup_backends(self):
         if self.preview:

@@ -284,12 +284,28 @@ class MainPages:
             ("term", "Terminal", "which terminal, what happens when an app ends", lambda: self.go("sys_term")),
             ("setup", "PocketTerm35 setup", "display overlay, KDE, network, touch", lambda: self.go("setup")),
             ("refresh", "Reload app list", f"{len(self.apps)} apps from the desktop menu", self._reload),
-            ("power", "Power", "reboot, power off, quit Tapdeck", lambda: self.go("sys_power")),
+            ("power", "Power", "reboot, power off, lock, log out", lambda: self.go("sys_power")),
             ("info", "About", "version, desktop, settings file", lambda: self.go("sys_about")),
         ]
         for icon, title, sub, cmd in items:
             Row(area.inner, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,
                 height=66, width=500).pack(fill="x")
+        tk.Frame(area.inner, bg=p["bg"], height=6).pack()
+        from . import autostart
+        SwitchRow(area.inner, p, "Start Tapdeck at login", "opens full screen after you log in",
+                  self.preview_autostart if self.preview else autostart.enabled(), self._autostart,
+                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 8))
+
+    preview_autostart = False
+
+    def _autostart(self, on):
+        if self.preview:
+            MainPages.preview_autostart = on
+            self.toast("Preview: autostart " + ("on" if on else "off"))
+            return
+        from . import autostart
+        ok, msg = autostart.set_enabled(on)
+        self.toast(("Tapdeck starts at login" if on else "Autostart off") if ok else msg)
 
     def _reload(self):
         self.reload_apps()
@@ -340,7 +356,60 @@ class MainPages:
                                 ("show_clock", "Clock", "time in the status bar")):
             SwitchRow(f, p, title, sub, self.s[key], lambda v, k=key: self.root.after(220, self._set, k, v),
                       font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 4))
+        def build_reset(body):
+            Button(body, p, "Reset all settings", kind="danger", font=self.f_bold, height=56, width=400,
+                   command=lambda: self.confirm("Reset all settings?", "Theme, tiles, favourites and all switches go "
+                                               "back to their defaults.", "Reset", self._reset, danger=True)).pack(fill="x", pady=(4, 0))
+            Button(body, p, "Show the welcome tour again", font=self.f_bold, height=56, width=400,
+                   command=self.welcome).pack(fill="x", pady=(6, 0))
+        tk.Frame(f, bg=p["bg"], height=6).pack()
+        Expander(f, p, "Advanced", build_reset, font=self.f_bold, small=self.f_small,
+                 sub="reset, welcome tour").pack(fill="x")
         tk.Frame(f, bg=p["bg"], height=12).pack()
+
+    def _reset(self):
+        self.s.reset()
+        anim.ENABLED = self.s["animations"]
+        self.build()
+        self.go("home", reset=True, direction=0)
+        self.toast("Settings reset")
+
+    # ------------------------------------------------------------ welcome tour
+    WELCOME = [
+        ("az", "Tap a tile", "Big tiles open things. Every app opens in a terminal; close the terminal and the app "
+                             "closes with it."),
+        ("star", "Hold for more", "Hold an app to favourite it. Tap the status bar at the top for quick Wi-Fi, "
+                                  "Bluetooth and brightness."),
+        ("chev", "Simple first", "Pages show the basics. Deeper options are in the Advanced drawer at the bottom "
+                                 "of each page. Back is always bottom left."),
+    ]
+
+    def welcome(self, i=0):
+        p = self.pal
+        ov = self._open_overlay()
+        icon, title, text = self.WELCOME[i]
+        box = tk.Frame(ov, bg=p["tile"], padx=22, pady=18)
+        cv = tk.Canvas(box, width=72, height=72, bg=p["tile"], highlightthickness=0)
+        cv.pack(anchor="w")
+        draw_icon(cv, icon, 4, 4, 64, p["acc"])
+        tk.Label(box, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(fill="x", pady=(6, 0))
+        tk.Label(box, text=text, bg=p["tile"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
+                 wraplength=500).pack(fill="x", pady=(6, 14))
+        dots = tk.Canvas(box, height=14, bg=p["tile"], highlightthickness=0)
+        dots.pack(fill="x")
+        for j in range(len(self.WELCOME)):
+            dots.create_oval(4 + j * 20, 2, 14 + j * 20, 12, fill=p["acc"] if j == i else p["tile2"], outline="")
+        row = tk.Frame(box, bg=p["tile"])
+        row.pack(fill="x", pady=(10, 0))
+        last = i == len(self.WELCOME) - 1
+
+        def finish():
+            self.s.set("welcomed", True)
+            self.close_overlay()
+        Button(row, p, "Skip", command=finish, font=self.f_bold, height=60, width=160, bg=p["tile"]).pack(side="left")
+        Button(row, p, "Start" if last else "Next", kind="primary", font=self.f_bold, height=60, width=200, bg=p["tile"],
+               command=finish if last else (lambda: self.welcome(i + 1))).pack(side="right")
+        self._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.88)
 
     def page_sys_term(self):
         self.header("Terminal")

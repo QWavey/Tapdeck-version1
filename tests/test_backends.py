@@ -282,3 +282,20 @@ class FilesTests(unittest.TestCase):
         self.assertIn("[Trash Info]", info)
         self.assertIn("DeletionDate=", info)
         self.assertFalse(os.path.exists(os.path.join(self.d, "a.log")))
+
+
+class AutostartTests(unittest.TestCase):
+    def test_toggle(self):
+        import tempfile
+        from tapdeck import autostart
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "autostart", "tapdeck.desktop")
+            with mock.patch.object(autostart, "AUTO_DIR", os.path.dirname(f)), mock.patch.object(autostart, "AUTO_FILE", f):
+                self.assertFalse(autostart.enabled())
+                self.assertTrue(autostart.set_enabled(True)[0])
+                self.assertTrue(autostart.enabled())
+                txt = open(f, encoding="utf-8").read()
+                self.assertIn("Exec=", txt)
+                self.assertIn("Type=Application", txt)
+                self.assertTrue(autostart.set_enabled(False)[0])
+                self.assertFalse(os.path.exists(f))

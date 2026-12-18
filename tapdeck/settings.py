@@ -27,6 +27,7 @@ DEFAULTS = {
     "blank_secs": 600,
     "files_hidden": False,
     "files_sort": "name",     # name | date | size
+    "welcomed": False,
 }
 
 ACCENTS = {
@@ -92,6 +93,11 @@ class Settings:
 
     def set(self, k, v):
         self.data[k] = v
+        self.save()
+
+    def reset(self):
+        self.data = dict(DEFAULTS)
+        self.data["welcomed"] = True
         self.save()
 
     def save(self):
