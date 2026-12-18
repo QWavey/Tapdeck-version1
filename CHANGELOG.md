@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.2
+- Fixed: a fast tap on the search keyboard while the page changed could crash that screen.
+- Changed: the Display page names the brightness method in use (Soft Brightness Plus, backlight, …).
+
 ## 1.10.1
 - Fixed: "What's new" did not appear when updating from 1.9.
 - Fixed: the colour dots in the setup wizard sat on a darker strip.
