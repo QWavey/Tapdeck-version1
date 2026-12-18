@@ -76,3 +76,25 @@ class ScreenTests(unittest.TestCase):
         term.pyte.ByteStream(s).feed(b"\x1b[97m[\x1b[92m OK \x1b[97m]")
         self.assertEqual(s.buffer[0][0].fg, "brightwhite")
         self.assertEqual(s.buffer[0][2].fg, "brightgreen")
+
+
+@unittest.skipUnless(os.name == "posix" and term.pyte is not None, "needs a pty (Linux)")
+class RealShellTests(unittest.TestCase):
+    """A real shell in a pty, keys translated the way the terminal page does it (catches mistakes
+    that preview mode's fake shell can't, like the 1.10 app_cursor crash)."""
+
+    def test_type_and_run(self):
+        import time
+        sess = term.Session("Shell", "bash --norc --noprofile -i", cols=60, rows=10)
+        try:
+            time.sleep(0.4)
+            for ch in "echo td-$((6*7))":
+                sess.write(term.key_bytes(ch, ch, app_cursor=sess.app_cursor()))
+            sess.write(term.key_bytes("Return", "\r", app_cursor=sess.app_cursor()))
+            for _ in range(30):
+                time.sleep(0.1)
+                if any(line.strip() == "td-42" for line in sess.screen.display):
+                    break
+            self.assertTrue(any(line.strip() == "td-42" for line in sess.screen.display), sess.screen.display)
+        finally:
+            sess.close()
