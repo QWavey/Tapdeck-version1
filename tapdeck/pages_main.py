@@ -469,24 +469,33 @@ class MainPages:
         self.header("Startup")
         f = self.scroll().inner
         p = self.pal
-        Button(f, p, "Boot straight into Tapdeck", icon="power", kind="primary", font=self.f_key, height=68,
+        Button(f, p, "Open Tapdeck after login", icon="power", kind="primary", font=self.f_key, height=68,
                width=400, command=self._kiosk_all).pack(fill="x", pady=(2, 4))
-        tk.Label(f, text="Turns on all three switches below: the PocketTerm logs in by itself when it starts, "
-                         "Tapdeck opens, and it stays on top of everything.", bg=p["bg"], fg=p["mut"],
+        tk.Label(f, text="Turns on both switches below. At boot you log in as usual (user and password), "
+                         "then Tapdeck opens full screen and stays on top.", bg=p["bg"], fg=p["mut"],
                  font=self.f_small, wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=(0, 8))
         self._login_row = SwitchRow(f, p, "Start Tapdeck at login", "opens full screen after you log in",
                                     self._autostart_on(), self._autostart, font=self.f_bold, small=self.f_small)
         self._login_row.pack(fill="x", pady=(0, 4))
-        self._auto_row = SwitchRow(f, p, "Log in automatically at boot", "checking the login manager…", False,
-                                   self._autologin, font=self.f_bold, small=self.f_small)
-        self._auto_row.pack(fill="x", pady=(0, 4))
-        self._auto_row.switch.disabled = True
         self._top_row = SwitchRow(f, p, "Stay on top of everything", "full screen above other windows; steps aside "
                                   "while an app you opened is in front", self.s["on_top"], self._on_top,
                                   font=self.f_bold, small=self.f_small)
         self._top_row.pack(fill="x", pady=(0, 4))
         tk.Label(f, text="Esc or the nav bar still work in on-top mode. Turn it off here at any time.",
                  bg=p["bg"], fg=p["mut"], font=self.f_small, wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=6)
+        tk.Frame(f, bg=p["bg"], height=4).pack()
+        Expander(f, p, "Advanced", self._startup_advanced, font=self.f_bold, small=self.f_small,
+                 sub="automatic login (skips the password)").pack(fill="x", pady=(4, 10))
+
+    def _startup_advanced(self, body):
+        p = self.pal
+        tk.Label(body, text="Off by default. When on, the PocketTerm skips the login screen: anyone who turns it "
+                            "on gets your desktop without a password.", bg=p["bg"], fg="#f2a200", font=self.f_small,
+                 wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=(4, 6))
+        self._auto_row = SwitchRow(body, p, "Log in automatically at boot", "checking the login manager…", False,
+                                   self._autologin, font=self.f_bold, small=self.f_small)
+        self._auto_row.pack(fill="x", pady=(0, 6))
+        self._auto_row.switch.disabled = True
         token = object()
         self._startup_token = token
 
@@ -536,6 +545,7 @@ class MainPages:
         self.toast("Tapdeck stays on top" if on else "Normal window behaviour")
 
     def _kiosk_all(self):
+        """Start at login + stay on top. The login screen still asks for user and password."""
         self._autostart(True)
         if self._login_row.winfo_exists():
             self._login_row.switch.set(True)
@@ -543,12 +553,7 @@ class MainPages:
         if self._top_row.winfo_exists():
             self._top_row.switch.set(True)
         self.apply_on_top()
-        st = getattr(self, "_autologin_state", None)
-        if st and st["dm"] and not st["enabled"]:
-            self._auto_row.switch.set(True)
-            self._autologin(True, then=lambda: self.toast("Done: the PocketTerm now boots straight into Tapdeck"))
-        else:
-            self.toast("Done: Tapdeck starts at login and stays on top")
+        self.toast("Done: after you log in, Tapdeck opens and stays on top")
 
     def _autostart(self, on):
         if self.preview:

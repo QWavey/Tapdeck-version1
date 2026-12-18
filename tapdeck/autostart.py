@@ -24,6 +24,12 @@ def _entry_lines():
     return [f"Exec={_quote(sys.executable)} -m tapdeck", f"Path={here}"]
 
 
+# Start after the desktop is up (KDE phase 2 = after the panel/desktop; GNOME delay in seconds),
+# and never in a text-only session.
+AUTOSTART_EXTRA = ("Icon=tapdeck\nTerminal=false\nX-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=3\n"
+                   "X-KDE-autostart-phase=2\nX-KDE-autostart-after=panel\n")
+
+
 def enabled():
     try:
         with open(AUTO_FILE, encoding="utf-8") as fh:
@@ -43,7 +49,7 @@ def set_enabled(on):
         with open(AUTO_FILE, "w", encoding="utf-8") as fh:
             fh.write("[Desktop Entry]\nType=Application\nName=Tapdeck\nComment=Big-tile touch launcher\n"
                      + "".join(l + "\n" for l in _entry_lines())
-                     + "Icon=tapdeck\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
+                     + AUTOSTART_EXTRA)
         return True, ""
     except OSError as exc:
         return False, exc.strerror or str(exc)

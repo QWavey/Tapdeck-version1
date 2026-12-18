@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.4)
+# Tapdeck version 1 (1.4.1)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -82,7 +82,7 @@ The app list is **not hardcoded**. Tapdeck reads the standard desktop menu entri
 | **PocketTerm35 setup** | Runs [`setup.sh`](https://github.com/QWavey/Unofficial-Setup-Waveshare-PocketTerm35) in a terminal with on/off switches for KDE, NetworkManager, Wi-Fi and reboot, plus a live check list: overlay lines, .dtbo file, Goodix touch, multitouch rule, eth0/wlan0 managed, systemd-networkd masked |
 | **Reload app list** | Re-reads the desktop menu |
 | **Power** | Reboot, power off (both ask first), lock screen, log out, forget the sudo password, restart or quit Tapdeck |
-| **Start Tapdeck at login** | Switch; writes or removes `~/.config/autostart/tapdeck.desktop` |
+| **Startup** | **Open Tapdeck after login** (start at login + stay on top). Advanced: automatic login, off by default |
 
 **Smart** closes the terminal when the app ends normally, and keeps it open when the app failed or ended within 3 seconds, so you can read the error or usage text.
 
@@ -99,15 +99,21 @@ Preview mode checks the screens; hardware has to be tried on the PocketTerm. [do
 
 ## Install
 
-On the PocketTerm35, as your normal user (not root):
+On the PocketTerm35, as your normal user (not root). The repository is private, so log in to GitHub once with the GitHub CLI (this also lets Tapdeck update itself later):
 
 ```bash
-git clone https://github.com/QWavey/Tapdeck-version1.git
-cd Tapdeck-version1
-./install.sh              # app menu entry "Tapdeck", starts at login
-./install.sh --boot       # also log in automatically at boot and keep Tapdeck on top
-./install.sh --extras     # also install optional helpers that are missing (brightnessctl, udisks2, iw, ...)
+sudo apt update && sudo apt install -y git gh
+gh auth login                 # GitHub.com, HTTPS, login with a web browser
+gh repo clone QWavey/Tapdeck-version1 ~/Tapdeck-version1
+cd ~/Tapdeck-version1
+./install.sh                  # app menu entry, starts after you log in
+./install.sh --boot           # the same, plus full screen on top of everything
+./install.sh --extras         # also install optional helpers that are missing (brightnessctl, udisks2, iw, ...)
 ```
+
+**At boot** the login screen asks for your user and password as usual; right after you log in, Tapdeck opens. With `--boot` (or System → Startup → **Open Tapdeck after login**) it opens full screen and stays on top; it steps aside while an app you opened is in front and comes back after. Automatic login (no password) exists only as an opt-in under System → Startup → Advanced and is off unless you turn it on.
+
+Test it in a window first: `~/.local/bin/tapdeck --windowed`. If something is off, `~/.local/bin/tapdeck --doctor` prints what it detected.
 
 The only system package it needs is `python3-tk`. The installer asks for sudo once to install it if it's missing. Everything else goes into your home folder:
 
@@ -116,9 +122,10 @@ The only system package it needs is `python3-tk`. The installer asks for sudo on
 | `~/.local/share/tapdeck/` | the app |
 | `~/.local/bin/tapdeck` | launcher |
 | `~/.local/share/applications/tapdeck.desktop` | menu entry |
-| `~/.config/autostart/tapdeck.desktop` | only with `--autostart` |
+| `~/.config/autostart/tapdeck.desktop` | start at login (skip with `--no-autostart`) |
 | `~/.config/tapdeck/settings.json` | your settings |
 
+Update: in Tapdeck, Update → **Check for new Tapdeck updates**, or `cd ~/Tapdeck-version1 && git pull && ./install.sh`.
 Remove it with `./uninstall.sh` (`--purge` also deletes the settings).
 
 Run without installing: `python3 -m tapdeck` from this folder. Options: `--fullscreen`, `--windowed`, `--preview`, and `--doctor`, which prints what Tapdeck detects (desktop, terminal, Wi-Fi and monitor support, Bluetooth, brightness, audio, missing tools) without opening a window. Paste that output when reporting a problem.

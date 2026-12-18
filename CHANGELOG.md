@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1
+- **Login keeps its password.** "Open Tapdeck after login" (System → Startup) and `install.sh --boot` now only start Tapdeck after you log in and keep it on top; they no longer turn on automatic login. Automatic login is an opt-in under Startup → Advanced, off by default, with a warning.
+- Autostart entry waits until the desktop is ready (KDE phase 2 after the panel, GNOME 3 s delay). Verified on Linux with GLib's launcher for both the installer entry and the in-app switch.
+- Test for on-top mode stepping aside for opened apps and coming back.
+
 ## 1.4.0
 - **Check for new Tapdeck updates** (Update page): finds the newest GitHub release, shows its notes, installs it and restarts. Uses `gh` when logged in, or a GitHub token (Update → Advanced) while the repository is private.
 - **Startup** page (System): **Boot straight into Tapdeck** = start at login + log in automatically at boot (SDDM, LightDM or GDM) + **stay on top of everything**. Tapdeck steps aside while an app you opened is in front and comes back after.

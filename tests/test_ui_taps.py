@@ -53,7 +53,7 @@ class TapTests(unittest.TestCase):
                     res.append(c)
                 walk(c)
         walk(self.root)
-        self.assertTrue(res, f"no {cls.__name__} matched")
+        self.assertTrue(res, f"no {cls.__name__} matched on page {self.app.stack[-1] if self.app.stack else None}, overlay={self.app.overlay is not None}")
         return res[0]
 
     def tap(self, w):
@@ -72,7 +72,10 @@ class TapTests(unittest.TestCase):
             self.tap(self.find(Row, lambda r: r.title == "Look & feel"))
             self.tap(self.find(Button, lambda b: b.text == "Graphite"))   # rebuilds the whole window
             self.tap(self.find(Button, lambda b: b.text == "Dark"))
-            nav("Back")
+            self.pump(0.6)                      # the theme change rebuilt the whole window
+            self.root.update_idletasks()
+            nav("System")
+            self.pump(0.3)
             self.tap(self.find(Row, lambda r: r.title == "Power"))
             self.tap(self.find(Row, lambda r: r.title == "Reboot"))
             self.tap(self.find(Button, lambda b: b.text == "Cancel"))    # destroys the dialog it sits in
@@ -135,6 +138,28 @@ class TapTests(unittest.TestCase):
         app.back()                            # Cancel / Back during "Checking…"
         self.pump(1.2)
         self.assertEqual(runs, [1], "Cancel during the check must not run the action")
+        self.assertEqual(self.errors, [])
+
+    def test_on_top_steps_aside_and_comes_back(self):
+        from tapdeck import terminal
+        app = self.app
+        app.s.set("on_top", True)
+        app.apply_on_top()
+        self.pump(0.3)
+        self.assertTrue(bool(self.root.attributes("-topmost")), "on-top mode puts Tapdeck above everything")
+        terminal.notify_launch()             # what happens when any app/terminal is opened
+        self.pump(0.3)
+        self.assertFalse(bool(self.root.attributes("-topmost")), "it steps aside for the app")
+        app._regain_top()                     # focus right after launching is ignored (app window still opening)
+        self.assertFalse(bool(self.root.attributes("-topmost")))
+        app._aside_until = 0                  # later: the user is back in Tapdeck (FocusIn)
+        self.root.event_generate("<FocusIn>")
+        self.pump(0.2)
+        self.assertTrue(bool(self.root.attributes("-topmost")), "it takes the top spot back")
+        app.s.set("on_top", False)
+        app.apply_on_top()
+        self.pump(0.2)
+        self.assertFalse(bool(self.root.attributes("-topmost")))
         self.assertEqual(self.errors, [])
 
     def _all(self, w):

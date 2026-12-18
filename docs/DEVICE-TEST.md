@@ -52,7 +52,9 @@ tapdeck --windowed
 - [ ] Display → Advanced → Rotation **Left**: the picture turns and touch still hits the right place; wait 12 s without tapping **Keep**: it turns back by itself.
 - [ ] Files: open Downloads, rename a file, move it to the trash; the desktop's Trash shows it and can restore it.
 - [ ] Power → **Lock screen** locks; **Log out** logs out (after asking).
-- [ ] System → **Start Tapdeck at login** on, log out and in: Tapdeck opens full screen.
+- [ ] System → Startup → **Open Tapdeck after login**, then reboot: the login screen still asks for user and password; right after logging in, Tapdeck opens full screen.
+- [ ] With on-top mode: open an app from Tapdeck → its terminal is in front; close it → Tapdeck is back on top. Other windows (e.g. the desktop's own menu) stay behind Tapdeck until you open them from Tapdeck.
+- [ ] System → Startup → off again: after the next login Tapdeck doesn't start.
 
 ## 7. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal.

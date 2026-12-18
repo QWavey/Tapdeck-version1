@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install Tapdeck for the current user.
 #   ./install.sh                 install, app menu entry, start at login (KDE, GNOME, XFCE)
-#   ./install.sh --boot          also log in automatically at boot and keep Tapdeck on top (asks for sudo)
+#   ./install.sh --boot          also keep Tapdeck full screen on top (login still asks for your password)
 #   ./install.sh --no-autostart  don't start Tapdeck at login
 #   ./install.sh --no-deps       skip the apt step (python3-tk)
 #   ./install.sh --extras        also install optional helpers (brightness, eject, Wi-Fi tools)
@@ -73,18 +73,16 @@ sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$APPS/tapdeck.desktop
 if [ "$AUTOSTART" = 1 ]; then
   mkdir -p "$AUTO"
   sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$AUTO/tapdeck.desktop"
-  echo "X-GNOME-Autostart-enabled=true" >> "$AUTO/tapdeck.desktop"
+  printf 'X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=3\nX-KDE-autostart-phase=2\nX-KDE-autostart-after=panel\n' >> "$AUTO/tapdeck.desktop"
   echo "    autostart: $AUTO/tapdeck.desktop"
 fi
 if [ "$AUTOSTART" = 0 ] && [ -f "$AUTO/tapdeck.desktop" ]; then rm -f "$AUTO/tapdeck.desktop"; fi
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
 
 if [ "$BOOT" = 1 ]; then
-  echo "    boot straight into Tapdeck: automatic login + stay on top"
-  SCRIPT="$(cd "$DEST" && python3 -c 'from tapdeck import startup as s; print(s.autologin_script(s.display_manager(), True, s.current_user(), s.current_session()))' 2>&1)" || {
-    echo "    could not set automatic login: $SCRIPT"; SCRIPT=""; }
-  if [ -n "$SCRIPT" ]; then sudo bash -c "$SCRIPT" && echo "    automatic login on for $(id -un)"; fi
+  # login still needs user + password; Tapdeck opens right after it, full screen on top
   (cd "$DEST" && python3 -c 'from tapdeck.settings import Settings; s = Settings(); s.set("on_top", True)')
+  echo "    after login: Tapdeck opens full screen and stays on top"
 fi
 
 echo "    installed to $DEST"
