@@ -20,7 +20,7 @@ class PreviewNet:
     def __init__(self):
         self.radio = True
         self.mode = {"wlan0": "managed", "wlan1": "managed"}
-        self.known = {"HomeNet", "Workshop"}
+        self.known = {"HomeNet", "Workshop", "Office-Old"}
         self.nets = [("HomeNet", 82, "WPA2"), ("Workshop", 64, "WPA2"), ("Cafe Guest", 51, ""),
                      ("FRITZ!Box 7590 XY", 40, "WPA2"), ("Neighbour 5G", 22, "WPA3"), ("Printer-Setup", 15, "")]
 
@@ -101,6 +101,11 @@ class PreviewNet:
         self.connection_settings(name)
         self.settings[name].update(props)
         return True, "", False
+
+    def saved_networks(self):
+        auto = lambda n: self.connection_settings(n)["connection.autoconnect"] == "yes"
+        return sorted([{"name": n, "autoconnect": auto(n), "active": n == PreviewNet.current} for n in self.known | {"Office-Old"}],
+                      key=lambda n: (not n["active"], n["name"].lower()))
 
     def saved_password(self, name):
         return True, "sample-password-123", False

@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.2)
+# Tapdeck version 1 (1.3)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -33,7 +33,7 @@ Status first: **connected network, mode (Normal / Monitor), signal, channel, IP*
 - **Hotspot** switch: share this PocketTerm as a Wi-Fi network. First time it asks for a name and fills in a random 10-character password you can change.
 - Each network's menu shows channel and band (2.4 / 5 / 6 GHz) and a **Details** view (BSSID, rate). Saved networks have **Share (QR code)**: a phone camera scans it and joins. The hotspot has **Show QR code to join** too. The QR encoder is built in (`tapdeck/qr.py`, no extra packages).
 - Ethernet status underneath.
-- **Advanced**: the interface's MAC address, driver, regulatory country and supported modes; for the connected network **connect automatically**, **random MAC address**, **IP settings** (DHCP, static address with gateway and DNS, or custom DNS only) and **show saved password**; hotspot name and password.
+- **Advanced**: the interface's MAC address, driver, regulatory country and supported modes; for the connected network **connect automatically**, **random MAC address**, **IP settings** (DHCP, static address with gateway and DNS, or custom DNS only) and **show saved password**; a **saved networks** list (connect, join automatically on/off, share, forget); **test connection**; hotspot name and password.
 
 ### Bluetooth tile
 Power **on/off** switch (unblocks rfkill if needed), the connected device, paired devices, **Scan** for new ones, and per device **Pair and connect**, **Connect**, **Disconnect**, **Remove** or **Details** (type, battery level if the device reports it, Trust/Untrust).
@@ -127,6 +127,8 @@ Full screen is automatic on screens up to 800 × 600, so it fills the PocketTerm
 ## How "close the terminal, close the app" works
 
 Each launch writes a tiny script to `$XDG_RUNTIME_DIR/tapdeck/` (it deletes itself when done) and runs it as the terminal's command. The app is the terminal's foreground job, so closing the window sends it a hang-up and it exits. Apps that need root ask for your password in that terminal.
+
+What changed between versions: [CHANGELOG.md](CHANGELOG.md).
 
 ## Files
 

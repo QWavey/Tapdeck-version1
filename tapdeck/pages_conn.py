@@ -414,6 +414,24 @@ class WifiPage:
                 command=lambda: self._ip_settings(name, conn), height=62, width=500).pack(fill="x")
             Row(holder, p, "Show saved password", "reads it from NetworkManager", icon="key", font=app.f_bold,
                 small=app.f_small, command=lambda: self._show_pw(name), height=62, width=500).pack(fill="x")
+        app._section(holder, "Saved networks")
+        saved_box = tk.Frame(holder, bg=p["bg"])
+        saved_box.pack(fill="x")
+        tk.Label(saved_box, text="Loading…", bg=p["bg"], fg=p["mut"], font=app.f_small).pack(anchor="w", padx=4)
+
+        def show_saved(items):
+            if not saved_box.winfo_exists():
+                return
+            for w in saved_box.winfo_children():
+                w.destroy()
+            if not isinstance(items, list) or not items:
+                tk.Label(saved_box, text="No saved Wi-Fi networks.", bg=p["bg"], fg=p["mut"], font=app.f_small).pack(anchor="w", padx=4)
+                return
+            for n in items:
+                sub = ("connected · " if n["active"] else "") + ("joins automatically" if n["autoconnect"] else "manual only")
+                Row(saved_box, p, n["name"], sub, icon="wifi", font=app.f_bold, small=app.f_small, hot=n["active"],
+                    height=56, width=500, command=lambda n=n: self._saved_menu(n)).pack(fill="x")
+        app.bg(app.net.saved_networks, show_saved)
         app._section(holder, "Troubleshooting")
         Row(holder, p, "Test connection", "router → DNS → internet (contacts deb.debian.org)", icon="refresh",
             font=app.f_bold, small=app.f_small, command=self._conn_test, height=62, width=500).pack(fill="x")
@@ -453,6 +471,19 @@ class WifiPage:
             show("")
         else:
             app.bg(lambda: app.net.saved_password(conn_name), got)
+
+    def _saved_menu(self, n):
+        app, name = self.app, n["name"]
+        acts = []
+        if not n["active"]:
+            acts.append(("Connect", "primary", lambda: self._do_connect(name, None)))
+        acts.append(("Don't join automatically" if n["autoconnect"] else "Join automatically", "normal",
+                     lambda: self._modify(name, {"connection.autoconnect": "no" if n["autoconnect"] else "yes"}, reapply=False)))
+        acts.append(("Share (QR code)", "normal", lambda: self._share(name, "WPA")))
+        acts.append(("Forget network", "danger", lambda: self._nm(app.net.forget, (name,),
+                                                                  ["nmcli", "connection", "delete", "id", name],
+                                                                  ok_msg=f"Forgot {name}")))
+        app.sheet(name, "saved network", acts)
 
     def _conn_test(self):
         app = self.app

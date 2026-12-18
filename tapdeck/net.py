@@ -304,3 +304,14 @@ def hotspot_on(iface, ssid=None, password=None):
 
 def hotspot_off():
     return _act(["nmcli", "connection", "down", "id", HOTSPOT])
+
+
+def saved_networks():
+    """[{"name", "autoconnect", "active"}] for saved Wi-Fi profiles (the hotspot excluded)."""
+    rc, out = run_user(["nmcli", "-t", "-f", "NAME,TYPE,AUTOCONNECT,ACTIVE", "connection", "show"])
+    res = []
+    for line in out.splitlines() if rc == 0 else []:
+        f = split_terse(line)
+        if len(f) >= 4 and f[1] in ("802-11-wireless", "wifi") and f[0] != HOTSPOT:
+            res.append({"name": f[0], "autoconnect": f[2] == "yes", "active": f[3] == "yes"})
+    return sorted(res, key=lambda n: (not n["active"], n["name"].lower()))

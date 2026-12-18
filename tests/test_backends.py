@@ -367,3 +367,12 @@ class SearchActionTests(unittest.TestCase):
         self.assertEqual(m.search_actions("rot")[0][1], "Display")
         self.assertIn("Files", [a[1] for a in m.search_actions("eject")])
         self.assertEqual(m.search_actions("x"), [])       # one letter is too vague
+
+
+class SavedNetworksTests(unittest.TestCase):
+    def test_saved_list(self):
+        out = "Home\\:Net:802-11-wireless:yes:yes\nTapdeck-Hotspot:802-11-wireless:no:no\nCafe:802-11-wireless:no:no\nWired:802-3-ethernet:yes:yes\n"
+        with mock.patch.object(net, "run_user", lambda a, timeout=20: (0, out)):
+            s = net.saved_networks()
+        self.assertEqual([(n["name"], n["autoconnect"], n["active"]) for n in s],
+                         [("Home:Net", True, True), ("Cafe", False, False)])

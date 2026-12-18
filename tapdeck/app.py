@@ -14,7 +14,7 @@ from .settings import TEXT_SCALE, Settings
 from .ui import Button, Gestures, Keyboard, NavButton, Pressable, draw_icon, round_rect
 
 APP_NAME = "Tapdeck"
-VERSION = "1.1.0"
+VERSION = "1.3.0"
 SLIDE_MS = 230
 
 

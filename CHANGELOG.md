@@ -1,0 +1,31 @@
+# Changelog
+
+## 1.3.0
+New
+- **Quick settings**: tap the status bar for Wi-Fi and Bluetooth toggles, brightness, volume and mute, shortcuts and a screenshot button.
+- **Advanced drawers** on Wi-Fi, Bluetooth, Update, Monitor, Display, Files, Look & feel and every app page; pages stay simple until you open them.
+- **Wi-Fi**: hotspot switch, channel and band, network details, MAC, driver, country, random MAC, auto-connect, DHCP / static IP / custom DNS, saved password, saved networks list, connection test, **share by QR code** (built-in encoder).
+- **Bluetooth**: visible-to-others and pairing switches, adapter rename, device details with battery level and trust.
+- **Update**: check for updates (with old → new versions), full or safe upgrade, autoremove and clean switches, repair interrupted installs, restart-needed banner.
+- **Monitor** tile: live CPU, temperature, memory and storage graphs, Pi throttling warnings, per-core load, network rate, top processes with End.
+- **Display**: brightness, keep screen on, rotation with an automatic turn-back, screen-off timer.
+- **Files** tile: touch file browser with places, open, edit in nano, rename, trash (restorable), hidden files, sorting, new folder, terminal here, safe USB eject.
+- **Favourites** and recent apps; hold an app for its menu. Hold a home tile to move or hide it.
+- **App page Advanced**: open with arguments, run as root, keep terminal open.
+- **Search** finds settings and actions too (hotspot, rotate, dns, eject, …).
+- **Physical keyboard**: arrow keys, Tab, Enter, Backspace.
+- Power: lock screen and log out. System: start Tapdeck at login. Welcome tour; reset all settings.
+- `install.sh --extras` installs missing optional helpers. `docs/DEVICE-TEST.md` checklist for the PocketTerm.
+
+Fixed
+- "can't delete Tcl command" errors when a tap rebuilt the screen (timers now live on the root window).
+- Mouse-wheel handlers leaked on every page.
+- Long lists (600 menu entries) took 1.7 s to open; now 80 ms to first paint, the rest fills in.
+- Search redraw after leaving the page; duplicate sliders in quick settings.
+- Worker threads touching a closed window on quit; settings path fixed at import time.
+
+## 1.1.0
+- Wi-Fi page (status, monitor mode, networks, password keyboard), Bluetooth page, terminal-free system update, in-app sudo password, switches, animations, preview mode.
+
+## 1.0.0
+- BIG-6 tile launcher: A–Z lists from the desktop menu, apps open in a terminal that ends them when closed, nav bar, search with on-screen keyboard, System menu with look & feel, terminal choice, PocketTerm35 setup wrapper, power.
