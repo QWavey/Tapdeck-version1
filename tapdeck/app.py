@@ -8,7 +8,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
-from . import anim, bt, catalog, net, privileged, sysinfo
+from . import anim, bt, catalog, net, privileged, screen, sysinfo
 from .pages_main import MainPages
 from .settings import TEXT_SCALE, Settings
 from .ui import Button, Gestures, Keyboard, NavButton, Pressable, draw_icon, round_rect
@@ -47,13 +47,14 @@ class Tapdeck(MainPages):
     def _setup_backends(self):
         if self.preview:
             from . import preview
+            self.screen = preview.PreviewScreen()
             self.net = preview.PreviewNet()
             self.bt = preview.PreviewBt()
             self.root_runner = preview.PreviewRoot(self.root, self.net)
             self.snapshot = preview.snapshot
             self.app_dirs = [preview.APPS_DIR]
         else:
-            self.net, self.bt = net, bt
+            self.net, self.bt, self.screen = net, bt, screen
             self.root_runner = privileged.Root(self.root)
             self.snapshot = sysinfo.snapshot
             self.app_dirs = None
@@ -101,6 +102,7 @@ class Tapdeck(MainPages):
         if self.s["show_status"] or self.preview:
             self.status_bar.pack(side="top", fill="x")
             self.status_bar.bind("<Configure>", lambda e: self._draw_status())
+            self.status_bar.bind("<ButtonRelease-1>", lambda e: self.open_quick())
         self.nav = tk.Frame(self.root, bg=p["bar"], height=74)
         self.nav.pack(side="bottom", fill="x")
         self.nav.pack_propagate(False)
@@ -160,7 +162,8 @@ class Tapdeck(MainPages):
             parts.append(f"{st['battery']}%")
         if self.s["show_clock"]:
             parts.append(time.strftime("%H:%M"))
-        c.create_text(w - 12, 16, text="   ".join(parts), anchor="e", fill=p["mut"], font=self.f_status)
+        c.create_text(w - 30, 16, text="   ".join(parts), anchor="e", fill=p["mut"], font=self.f_status)
+        c.create_line(w - 20, 13, w - 15, 18, w - 10, 13, fill=p["acc"], width=2, capstyle="round", joinstyle="round")
         if self.s["show_clock"] and not getattr(self, "_clock_job", None):
             self._clock_job = self.root.after(15000, self._clock)
 
@@ -353,6 +356,11 @@ class Tapdeck(MainPages):
                  validate=None, keep_open=False):
         """Full-screen text input with the on-screen keyboard. on_submit(text, dialog)."""
         return TextDialog(self, title, prompt, on_submit, secret, ok_label, initial, on_cancel, validate)
+
+    def open_quick(self):
+        if self.overlay is None:
+            from .quick import open_quick
+            open_quick(self)
 
     # ------------------------------------------------------------ apps and terminals
     def reload_apps(self):

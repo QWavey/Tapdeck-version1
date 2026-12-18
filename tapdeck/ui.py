@@ -108,7 +108,7 @@ class Gestures:
         self.dragging = False
         self.vel = 0.0
         self.t_last = e.time
-        self.area = self._find_area(e.widget)
+        self.area = None if getattr(e.widget, "captures_drag", False) else self._find_area(e.widget)
         if self.area:
             self.area.stop_fling()
 
@@ -142,12 +142,17 @@ class Pressable(tk.Canvas):
     _live = set()
     gestures = None
 
-    def __init__(self, master, command=None, width=100, height=60, bg=None, **kw):
+    LONG_MS = 550
+
+    def __init__(self, master, command=None, width=100, height=60, bg=None, on_long=None, **kw):
         super().__init__(master, width=width, height=height, highlightthickness=0, bd=0,
                          bg=bg or master["bg"], **kw)
         self.command = command
+        self.on_long = on_long
         self.pressed = False
         self.press_t = 0.0
+        self._long_job = None
+        self._long_fired = False
         self.bind("<ButtonPress-1>", self._down)
         self.bind("<ButtonRelease-1>", self._up)
         self.bind("<Configure>", lambda e: self.redraw())
@@ -159,16 +164,37 @@ class Pressable(tk.Canvas):
         for p in list(cls._live):
             if p.pressed:
                 p.pressed = False
+                p._cancel_long()
                 p._animate_press(0.0, 120)
 
     def _down(self, e):
         self.pressed = True
+        self._long_fired = False
         self._animate_press(1.0, 70)
+        if self.on_long:
+            self._long_job = self.after(self.LONG_MS, self._fire_long)
+
+    def _cancel_long(self):
+        if self._long_job:
+            self.after_cancel(self._long_job)
+            self._long_job = None
+
+    def _fire_long(self):
+        self._long_job = None
+        if self.pressed and not (Pressable.gestures and Pressable.gestures.was_drag()):
+            self._long_fired = True
+            self.pressed = False
+            self._animate_press(0.0, 180)
+            self.on_long()
 
     def _up(self, e):
         was = self.pressed
         self.pressed = False
+        self._cancel_long()
         self._animate_press(0.0, 180)
+        if self._long_fired:
+            self._long_fired = False
+            return
         if not was or (Pressable.gestures and Pressable.gestures.was_drag()):
             return
         # only fire if the finger is still over the control
@@ -617,3 +643,107 @@ class Keyboard(tk.Frame):
     def _sym(self):
         self.layout = "lower" if self.layout == "sym" else "sym"
         self.render()
+
+
+# ---------------------------------------------------------------- advanced drawer, slider
+class Expander(tk.Frame):
+    """Collapsed "Advanced" section. The body is built on first open by build(body_frame),
+    so pages stay fast and simple until someone asks for the details."""
+
+    def __init__(self, master, pal, title, build, font=None, small=None, sub="", open_=False):
+        super().__init__(master, bg=pal["bg"])
+        self.pal, self.build, self.font, self.small = pal, build, font, small
+        self.is_open, self.built, self.angle = False, False, 0.0
+        self.head = Pressable(self, command=self.toggle, height=52, width=400, bg=pal["bg"])
+        self.head.draw = self._draw_head
+        self.head.pack(fill="x")
+        self.title, self.sub = title, sub
+        self.clip = tk.Frame(self, bg=pal["bg"], height=0)
+        self.clip.pack(fill="x")
+        self.clip.pack_propagate(False)
+        self.body = tk.Frame(self.clip, bg=pal["bg"])
+        self.body.pack(fill="x")
+        if open_:
+            self.toggle(animate=False)
+
+    def _draw_head(self, pressed):
+        p, c = self.pal, self.head
+        w, h = c.winfo_width(), c.winfo_height()
+        round_rect(c, 0, 4, w, h - 4, 12, fill=anim.mix(p["bg"], p["tile"], 0.6 + 0.4 * c.press_t),
+                   outline=p["line"], width=1)
+        c.create_text(16, h / 2, text=self.title, anchor="w", fill=p["fg"], font=self.font)
+        if self.sub:
+            tw = c.tk.call("font", "measure", self.font, self.title) if self.font else 80
+            c.create_text(28 + tw, h / 2, text=self.sub, anchor="w", fill=p["mut"], font=self.small)
+        # chevron rotates from > (closed) to v (open)
+        cx, cy, r = w - 26, h / 2, 7
+        a = math.radians(90 * self.angle)
+        pts = []
+        for dx, dy in ((-r * .5, -r), (r * .5, 0), (-r * .5, r)):
+            pts += [cx + dx * math.cos(a) - dy * math.sin(a), cy + dx * math.sin(a) + dy * math.cos(a)]
+        c.create_line(*pts, fill=p["acc"], width=3, capstyle="round", joinstyle="round")
+
+    def toggle(self, animate=True):
+        opening = not self.is_open
+        self.is_open = opening
+        if opening and not self.built:
+            self.built = True
+            self.build(self.body)
+        self.body.update_idletasks()
+        full = self.body.winfo_reqheight()
+        start_h = self.clip.winfo_height() if self.clip.winfo_height() > 1 else 0
+        end_h = full if opening else 0
+        a0, a1 = self.angle, (1.0 if opening else 0.0)
+
+        def step(t):
+            if not self.clip.winfo_exists():
+                return
+            self.clip.configure(height=max(1, int(start_h + (end_h - start_h) * t)) if (end_h or t < 1) else 1)
+            self.angle = a0 + (a1 - a0) * t
+            self.head.redraw()
+
+        def done():
+            if self.clip.winfo_exists() and self.is_open:
+                self.clip.pack_propagate(True)   # let the body grow later (e.g. async content)
+        self.clip.pack_propagate(False)
+        anim.Animation(self, 240 if animate else 0, step, done=done, ease=anim.ease_in_out)
+
+
+class Slider(tk.Canvas):
+    """Horizontal slider 0..1. on_change(value, final) while dragging and once on release."""
+    captures_drag = True
+
+    def __init__(self, master, pal, value, on_change, height=48, bg=None, steps=None):
+        super().__init__(master, height=height, highlightthickness=0, bd=0, bg=bg or pal["bg"])
+        self.pal, self.value, self.on_change, self.steps = pal, float(value), on_change, steps
+        self.bind("<Configure>", lambda e: self.redraw())
+        for seq in ("<ButtonPress-1>", "<B1-Motion>"):
+            self.bind(seq, lambda e: self._at(e.x, False))
+        self.bind("<ButtonRelease-1>", lambda e: self._at(e.x, True))
+
+    def _at(self, x, final):
+        w = self.winfo_width()
+        pad = self.winfo_height() / 2
+        v = max(0.0, min(1.0, (x - pad) / max(1, w - 2 * pad)))
+        if self.steps:
+            v = round(v * self.steps) / self.steps
+        self.value = v
+        self.redraw()
+        self.on_change(v, final)
+
+    def set(self, v):
+        self.value = max(0.0, min(1.0, v))
+        self.redraw()
+
+    def redraw(self):
+        if not self.winfo_exists():
+            return
+        self.delete("all")
+        p = self.pal
+        w, h = self.winfo_width(), self.winfo_height()
+        r = h / 2
+        th = 10
+        round_rect(self, r - th / 2, r - th / 2, w - r + th / 2, r + th / 2, th / 2, fill=p["tile2"], outline="")
+        x = r + (w - 2 * r) * self.value
+        round_rect(self, r - th / 2, r - th / 2, max(x, r + th / 2), r + th / 2, th / 2, fill=p["acc"], outline="")
+        self.create_oval(x - r + 6, 6, x + r - 6, h - 6, fill="#ffffff", outline=p["acc"], width=3)

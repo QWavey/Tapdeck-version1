@@ -208,6 +208,7 @@ class MainPages:
         area = self.scroll()
         p = self.pal
         items = [
+            ("chev", "Quick settings", "Wi-Fi, Bluetooth, brightness (or tap the status bar)", self.open_quick),
             ("palette", "Look & feel", "theme, colour, text size, tiles, animations", lambda: self.go("sys_look")),
             ("wifi", "Wi-Fi", "status, networks, monitor mode", lambda: self.go("wifi")),
             ("bt", "Bluetooth", "power and devices", lambda: self.go("bluetooth")),

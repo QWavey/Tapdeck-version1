@@ -184,3 +184,14 @@ class PreviewRoot:
         for i, l in enumerate(lines):
             self.tk.after(250 * (i + 1), lambda l=l: on_line and on_line(l))
         self.tk.after(250 * (len(lines) + 2), lambda: on_done and on_done(0, ""))
+
+
+class PreviewScreen:
+    value = 0.8
+
+    def status(self):
+        return {"mode": "backlight", "value": PreviewScreen.value, "detail": "sample backlight"}
+
+    def set_level(self, mode, value):
+        PreviewScreen.value = value
+        return True, "", None
