@@ -38,6 +38,47 @@ class TapTests(unittest.TestCase):
         self.app.shutdown()
         self.cfg.cleanup()
 
+    def _overlay_texts(self):
+        texts = []
+
+        def walk(w):
+            for c in w.winfo_children():
+                if isinstance(c, tk.Label):
+                    texts.append(c.cget("text"))
+                elif getattr(c, "label", None):
+                    texts.append(c.label)
+                walk(c)
+        if self.app.overlay is not None:
+            walk(self.app.overlay)
+        return texts
+
+    def _overlay_button(self, label):
+        from tapdeck.ui import Button
+        return self.find(Button, lambda b: b.text == label and str(b).startswith(str(self.app.overlay)))
+
+    def test_wizard_next_back_theme_skip(self):
+        from tapdeck import wizard
+        self.app.s.set("welcomed", False)
+        wizard.run(self.app, 0)
+        self.pump(0.3)
+        self.assertIn("Welcome to Tapdeck", self._overlay_texts())
+        self.tap(self._overlay_button("Let's go"))
+        self.pump(0.4)
+        self.assertIn("Look", self._overlay_texts())
+        self.app._set("theme", "light")          # what the theme buttons do ...
+        wizard.run(self.app, 1)                   # ... then the wizard reopens the same step
+        self.pump(0.4)
+        self.assertIn("Look", self._overlay_texts())
+        self.assertEqual(self.app.s["theme"], "light")
+        self.tap(self._overlay_button("Back"))
+        self.pump(0.4)
+        self.assertIn("Welcome to Tapdeck", self._overlay_texts())
+        self.tap(self._overlay_button("Skip wizard"))
+        self.pump(0.3)
+        self.assertIsNone(self.app.overlay)
+        self.assertTrue(self.app.s["welcomed"])
+        self.assertEqual(self.errors, [])
+
     def test_whats_new_after_update_not_wizard(self):
         """An existing user (welcomed, older version seen) gets 'What's new', never the wizard;
         a fresh start the next time shows nothing."""
@@ -167,7 +208,11 @@ class TapTests(unittest.TestCase):
         e = ask(1)
         enter(e)
         e.event_generate("<Return>")          # second tap on OK while checking
-        self.pump(1.2)
+        for _ in range(40):                   # the password check runs in a thread: wait for it
+            self.pump(0.1)
+            if runs:
+                break
+        self.pump(0.5)                        # a duplicate run would land in this time
         self.assertEqual(runs, [1], "OK tapped twice must run the action once")
 
         e = ask(2)

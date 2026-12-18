@@ -68,9 +68,9 @@ class KeyNav:
         return w.winfo_rootx() + w.winfo_width() / 2, w.winfo_rooty() + w.winfo_height() / 2
 
     # ---------------- moving
-    def _set(self, w):
+    def _set(self, w, sound=True):
         old = self.focus
-        if w is not None and w is not old and getattr(self.app, "click_sound", None):
+        if sound and w is not None and w is not old and getattr(self.app, "click_sound", None):
             self.app.click_sound("nav")
         self.focus = w
         if old is not None and old is not w:
@@ -177,16 +177,23 @@ class KeyNav:
         elif y + h > top + view_h:
             area.canvas.yview_moveto((y + h - view_h + 8) / total)
 
-    def focus_near(self, x, y):
-        """Highlight the control closest to (x, y) (window coordinates): after Back, the tile you came from."""
+    def focus_near(self, x, y, name=None):
+        """After Back, mark the control you came from: the one with the same text if there is
+        one (the list may have been scrolled), else the one at the same spot."""
         cands = self.candidates()
         if not cands:
             return
+        if name:
+            same = [c for c in cands if name in (getattr(c, "title", None), getattr(c, "text", None),
+                                                  getattr(c, "label", None))]
+            if len(same) == 1:
+                self._set(same[0], sound=False)
+                return
         rx, ry = self.app.root.winfo_rootx(), self.app.root.winfo_rooty()
         best = min(cands, key=lambda c: (self._center(c)[0] - rx - x) ** 2 + (self._center(c)[1] - ry - y) ** 2)
         cx, cy = self._center(best)
         if abs(cx - rx - x) < 60 and abs(cy - ry - y) < 60:
-            self._set(best)
+            self._set(best, sound=False)
 
     def reset(self):
         self.focus = None

@@ -176,7 +176,7 @@ class Tapdeck(MainPages):
         if getattr(self, "_closing", False):
             return
         self._check_full()
-        self.root.after(1500, self._full_tick)
+        self._full_job = self.root.after(1500, self._full_tick)
 
     def _apply_cursor(self):
         """No mouse pointer on the touchscreen (full screen); normal pointer in a window."""
@@ -336,7 +336,7 @@ class Tapdeck(MainPages):
                 s.close()          # hang up programs running in Tapdeck terminals
             except Exception:
                 pass
-        for name in ("_tick_job", "_clock_job"):
+        for name in ("_tick_job", "_clock_job", "_full_job"):
             job = getattr(self, name, None)
             if job:
                 try:
@@ -345,6 +345,11 @@ class Tapdeck(MainPages):
                     pass
                 setattr(self, name, None)
         self._closing = True
+        try:
+            for job in self.root.tk.splitlist(self.root.tk.call("after", "info")):
+                self.root.after_cancel(job)        # every pending timer (demo notices, first update check, ...)
+        except tk.TclError:
+            pass
         try:
             self.root.destroy()
         except tk.TclError:
@@ -369,8 +374,10 @@ class Tapdeck(MainPages):
                 if str(tap).startswith(str(old_body)) and tap.winfo_exists():
                     tap.hold_pressed()
                     rx, ry = self.root.winfo_rootx(), self.root.winfo_rooty()
+                    name = getattr(tap, "title", None) or getattr(tap, "text", None) or getattr(tap, "label", None)
                     self._back_hint[len(self.stack) - 1] = (tap.winfo_rootx() - rx + tap.winfo_width() / 2,
-                                                            tap.winfo_rooty() - ry + tap.winfo_height() / 2)
+                                                            tap.winfo_rooty() - ry + tap.winfo_height() / 2,
+                                                            name if isinstance(name, str) else None)
             except tk.TclError:
                 pass
         if reset:
@@ -434,8 +441,10 @@ class Tapdeck(MainPages):
             for k in [k for k in self._back_hint if k >= len(self.stack)]:
                 self._back_hint.pop(k, None)
             if hint and getattr(self, "keynav", None):
-                # mark the tile you came from, once the page has slid in
-                self.root.after(SLIDE_MS + 40, lambda: self.overlay is None and self.keynav.focus_near(*hint))
+                # mark the tile you came from, once the page has slid in (unless you moved on meanwhile)
+                depth = len(self.stack)
+                self.root.after(SLIDE_MS + 40, lambda: self.overlay is None and len(self.stack) == depth
+                                and self.keynav.focus_near(*hint))
         elif self.stack and self.stack[-1][0] != "home":
             self.go("home", reset=True, direction=-1)
 
@@ -542,6 +551,8 @@ class Tapdeck(MainPages):
     def repaint(self):
         """Some X11 setups leave the area under a closed dialog unpainted until it is touched;
         process pending drawing right away."""
+        if getattr(self, "_closing", False):
+            return
         try:
             self.root.after_idle(self.root.update_idletasks)
         except tk.TclError:
@@ -747,14 +758,31 @@ class Tapdeck(MainPages):
         # the page on screen shows that kind of device: refresh it so the new adapter/drive appears
         kinds = {i["kind"] for i in list(added.values()) + list(removed.values())}
         page = self.stack[-1][0] if self.stack else None
-        if self.overlay is None and ((page == "wifi" and "wifi" in kinds) or (page == "bluetooth" and "bluetooth" in kinds)
-                                     or (page == "files" and "drive" in kinds)):
-            self.root.after(1500 if page == "files" else 300, self.refresh)
+        if (page == "wifi" and "wifi" in kinds) or (page == "bluetooth" and "bluetooth" in kinds) \
+                or (page == "files" and "drive" in kinds):
+            depth = len(self.stack)
+
+            def later():
+                # only if nothing changed meanwhile: same page, no dialog the user just opened
+                if self.overlay is None and len(self.stack) == depth and self.stack and self.stack[-1][0] == page:
+                    self.refresh()
+            self.root.after(1500 if page == "files" else 300, later)
         if not lines:
             return
         if len(lines) > 3:
             lines = lines[:2] + [f"and {len(lines) - 2} more"]
         self.notify("\n".join(lines), *(action or (None, None)))
+
+    def _monitor_hint(self, iface):
+        """' · monitor mode: yes/no' for a Wi-Fi adapter (runs iw/nmcli: call from a worker thread)."""
+        try:
+            st = self.net.status()
+            w = next((x for x in st["wifi"] if x["name"] == iface), None)
+            if w and w.get("monitor_ok") is not None:
+                return " · monitor mode: " + ("yes" if w["monitor_ok"] else "no")
+        except Exception:
+            pass
+        return ""
 
     def notify(self, text, action_label=None, action=None):
         """Banner under the status bar for a few seconds, with an optional button."""

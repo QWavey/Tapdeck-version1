@@ -272,6 +272,8 @@ class Pressable(tk.Canvas):
             alive = False
         if alive and self.command:
             self.command()
+        if Pressable.last_tap is self:
+            Pressable.last_tap = None          # it did not open a page: don't light it up later
 
     def _animate_press(self, target, ms):
         """Fade press_t (0 = idle, 1 = pressed); subclasses blend colours with it."""

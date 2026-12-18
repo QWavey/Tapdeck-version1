@@ -118,11 +118,15 @@ def profile_script(profile, cfg=None, sysfs="/sys"):
         return None
     q = shlex.quote
     parts = [f"{{ [ -e {q(cfg + '.tapdeck-backup')} ] || cp {q(cfg)} {q(cfg + '.tapdeck-backup')}; }}",
-             f"sed -i '/^{BEGIN}/,/^{END}/d' {q(cfg)}"]
+             # remove our old block only when both markers are there (a missing end marker would
+             # otherwise delete everything to the end of the file)
+             f"{{ ! grep -q '^{BEGIN}' {q(cfg)} || ! grep -q '^{END}' {q(cfg)} || sed -i '/^{BEGIN}/,/^{END}/d' {q(cfg)}; }}"]
     lines = config_lines(profile)
     if lines:
+        parts.append(f"{{ [ -z \"$(tail -c1 {q(cfg)})\" ] || echo >> {q(cfg)}; }}")   # end the last line first
         parts.append("printf '%s\\n' " + " ".join(q(l) for l in lines) + f" >> {q(cfg)}")
     steps = dict((k, s) for k, _l, s in PROFILES).get(profile) or [(50, 0), (60, 0), (67.5, 0), (75, 0)]
     for (path, _old), (temp, _speed) in zip(live_trips(sysfs), steps):
         parts.append(f"echo {int(temp * 1000)} > {q(path)} 2>/dev/null || true")   # not all kernels allow it
-    return " && ".join(parts[:3 if lines else 2]) + "".join("; " + p for p in parts[3 if lines else 2:])
+    n = 4 if lines else 2                      # the config.txt steps must all work; trip points are best effort
+    return " && ".join(parts[:n]) + "".join("; " + p for p in parts[n:])

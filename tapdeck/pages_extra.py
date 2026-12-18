@@ -119,8 +119,18 @@ class MonitorPage:
         if not script:
             app.toast("No config.txt found: fan profiles need a Raspberry Pi")
             return
-        app.as_root("change the fan profile", script,
-                    lambda rc, out: app.toast(f"Fan: {name} (fully after a restart)" if rc == 0 else out.strip()[-100:]))
+        def redraw():                          # back to what config.txt really says
+            if self.alive():
+                for w in self.fan_box.winfo_children():
+                    w.destroy()
+                self.fan_lbl = None
+                app.bg(self._fan_status, self._fan_show)
+
+        def done(rc, out):
+            app.toast(f"Fan: {name} (fully after a restart)" if rc == 0 else out.strip()[-100:])
+            if rc != 0:
+                redraw()
+        app.as_root("change the fan profile", script, done, on_cancel=redraw)
 
     def _started(self, res):
         if not self.alive():
@@ -293,7 +303,7 @@ class DisplayPage:
             from .screen import METHOD_LABELS
             app._section(body, "Brightness control")
             Segmented(body, p, METHOD_LABELS[:4], app.s["bright_method"] if app.s["bright_method"] in
-                      dict(METHOD_LABELS[:4]) else "auto", self._method, font=app.f_small, height=48).pack(fill="x")
+                      dict(METHOD_LABELS[:4]) else None, self._method, font=app.f_small, height=48).pack(fill="x")
             Segmented(body, p, METHOD_LABELS[4:], app.s["bright_method"] if app.s["bright_method"] in
                       dict(METHOD_LABELS[4:]) else None, self._method, font=app.f_small, height=48).pack(fill="x", pady=(4, 0))
             tk.Label(body, text="If the slider does nothing, pick the method your screen uses. "

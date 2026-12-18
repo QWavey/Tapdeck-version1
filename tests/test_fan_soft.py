@@ -93,5 +93,24 @@ class BrightnessMethodTests(unittest.TestCase):
             self.assertEqual(screen.status("kscreen")["mode"], "soft")   # falls back to the automatic order
 
 
+class ScreenshotTests(unittest.TestCase):
+    def test_portal_fallback_and_clear_message(self):
+        from tapdeck import session
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "shot.png")
+            with mock.patch.object(session, "screenshot_path", lambda: path), \
+                    mock.patch.object(session.shutil, "which", lambda n: None), \
+                    mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "GNOME", "XDG_SESSION_TYPE": "wayland"}):
+                with mock.patch.object(session, "_portal_screenshot", lambda p: (False, "no desktop screenshot service")):
+                    ok, msg = session.screenshot()
+                self.assertFalse(ok)
+                self.assertIn("gnome-screenshot", msg)
+                def fake_portal(p):
+                    open(p, "wb").close()
+                    return True, ""
+                with mock.patch.object(session, "_portal_screenshot", fake_portal):
+                    self.assertEqual(session.screenshot(), (True, path))
+
+
 if __name__ == "__main__":
     unittest.main()

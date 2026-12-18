@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.10.5
+- Fixed: Screenshot said "no suitable tool found": it now also uses the desktop's own screenshot service (GNOME/KDE Wayland; GNOME may ask once to allow it), and updates install the right screenshot tool.
+- Fixed: Wi-Fi plug-in notices show "monitor mode: yes/no" again.
+- Fixed: after Back, the marked tile is the one you tapped, even in a scrolled list.
+- Fixed: a fan profile is no longer added to the end of the last config.txt line.
+- Fixed: the volume chime stays silent when sounds are off.
+- Fixed: the fan buttons go back to the real profile when the change fails or is cancelled.
+- Fixed: plugging something in no longer closes a dialog you just opened.
+- Improved: "Try again" after a failed install retries the install; the download is removed after installing.
+
 ## 1.10.4
 - Added a brightness control chooser in Display → Advanced (Automatic, Soft Brightness Plus, backlight, xrandr, KDE, DDC/CI) for screens where the automatic pick has no effect.
 

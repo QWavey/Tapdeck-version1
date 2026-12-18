@@ -928,7 +928,7 @@ class UpdatePage:
             self.show_update_error("Can't check for Tapdeck updates", res)
         app.bg(work, done)
 
-    def show_update_error(self, title, err):
+    def show_update_error(self, title, err, retry=None):
         """One place that turns an update error into a clear sheet with the buttons that can fix it."""
         app = self.app
         kind = getattr(err, "kind", "other")
@@ -936,9 +936,10 @@ class UpdatePage:
         acts = []
         from .selfupdate import NET_KINDS
         net = kind in NET_KINDS
+        retry = retry or self._tapdeck_check
         if net:
             acts.append(("Open Wi-Fi", "primary", lambda: app.go("wifi")))
-            acts.append(("Try again", "normal", self._tapdeck_check))
+            acts.append(("Try again", "normal", retry))
         elif kind in ("auth", "rate", "notfound", "other"):
             acts.append(("Add GitHub token…", "normal", self._token))
             if shutil.which("gh") and not app.preview:
@@ -946,7 +947,7 @@ class UpdatePage:
                 acts.insert(0, ("Log in with gh (terminal)", "primary",
                                 lambda: terminal.open_in_terminal("GitHub login", "gh auth login", app.s["terminal"], "wait")))
         else:
-            acts.append(("Try again", "primary", self._tapdeck_check))
+            acts.append(("Try again", "primary", retry))
         app.sheet(title, msg, acts, close_label="Close", icon="wifi_off" if net else None)
 
     def _tapdeck_install(self, tag):
@@ -957,10 +958,12 @@ class UpdatePage:
             # sudo can ask for the password there when new system packages are needed
             def ready(src):
                 if not isinstance(src, str):
-                    self.show_update_error("Tapdeck update failed", src)
+                    self.show_update_error("Tapdeck update failed", src, retry=lambda: self._tapdeck_install(tag))
                     return
 
                 def finished(sess):
+                    if hasattr(su, "cleanup"):
+                        su.cleanup(src)                # the download is installed now: remove it
                     if sess.exit_code == 0:
                         app.confirm("Tapdeck updated", f"{tag} is installed. Restart Tapdeck to use it?", "Restart",
                                     lambda: self._restart_new(su))

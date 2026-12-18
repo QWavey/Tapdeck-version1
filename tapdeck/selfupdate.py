@@ -168,7 +168,10 @@ def _safe_extract(tar_path, into):
                     raise UpdateError(f"unsafe link in the release archive: {m.name}")
             if m.isdev():
                 raise UpdateError("device file in the release archive")
-        tf.extractall(into)
+        try:
+            tf.extractall(into, filter="data")      # Python 3.12+ (and patched 3.8+): the stdlib check too
+        except TypeError:
+            tf.extractall(into)
 
 
 def prepare_release(tag, token=None, log=print):
@@ -191,6 +194,13 @@ def prepare_release(tag, token=None, log=print):
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)     # nothing usable: don't leave the download behind
         raise
+
+
+def cleanup(src):
+    """Delete the download folder prepare_release made (src = <tmp>/tapdeck-update-*/src/<top>)."""
+    work = os.path.dirname(os.path.dirname(src or ""))
+    if os.path.basename(work).startswith("tapdeck-update-"):
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def install_release(tag, token=None, log=print):

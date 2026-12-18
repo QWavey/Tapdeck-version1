@@ -58,16 +58,68 @@ def screenshot_path():
     return os.path.join(base, time.strftime("tapdeck-%Y%m%d-%H%M%S.png"))
 
 
+# Asks the desktop's screenshot service (xdg-desktop-portal) for a full-screen picture.
+# Works on GNOME and KDE Wayland without extra tools; GNOME may ask once to allow it.
+PORTAL_SCRIPT = r"""
+import sys, shutil, urllib.parse
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+token = "tapdeck%d" % GLib.random_int_range(0, 1 << 30)
+sender = bus.get_unique_name()[1:].replace(".", "_")
+handle = "/org/freedesktop/portal/desktop/request/%s/%s" % (sender, token)
+loop, result = GLib.MainLoop(), {}
+def got(conn, snd, path, iface, sig, params):
+    code, res = params.unpack()
+    result["code"], result["uri"] = code, res.get("uri", "")
+    loop.quit()
+bus.signal_subscribe("org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response",
+                     handle, None, Gio.DBusSignalFlags.NONE, got)
+opts = {"handle_token": GLib.Variant("s", token), "interactive": GLib.Variant("b", False)}
+try:
+    bus.call_sync("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                  "org.freedesktop.portal.Screenshot", "Screenshot", GLib.Variant("(sa{sv})", ("", opts)),
+                  None, Gio.DBusCallFlags.NONE, 10000, None)
+except GLib.Error as e:
+    sys.exit("the desktop screenshot service is not available (" + e.message.split(":")[-1].strip() + ")")
+GLib.timeout_add_seconds(60, loop.quit)       # time for a first-use "Allow?" question
+loop.run()
+if result.get("code") != 0 or not result.get("uri", "").startswith("file://"):
+    sys.exit("the desktop refused the screenshot" if "code" in result else "the desktop did not answer")
+shutil.move(urllib.parse.unquote(result["uri"][7:]), sys.argv[1])
+"""
+
+
+def _portal_screenshot(path):
+    py = shutil.which("python3") or shutil.which("python")
+    if not py or not os.environ.get("DBUS_SESSION_BUS_ADDRESS", "unix") or os.name != "posix":
+        return False, "no desktop screenshot service"
+    rc, out = run_user([py, "-c", PORTAL_SCRIPT, path], timeout=75)
+    if rc == 0 and os.path.exists(path):
+        return True, ""
+    if "No module named 'gi'" in out:
+        return False, "python3-gi is missing (sudo apt install python3-gi)"
+    return False, (out.strip().splitlines() or ["screenshot service failed"])[-1]
+
+
 def screenshot():
     """Full-screen screenshot. Returns (ok, path_or_error)."""
     path = screenshot_path()
     wayland = os.environ.get("XDG_SESSION_TYPE") == "wayland"
+    d = _desktop()
     cmds = [["spectacle", "-b", "-n", "-f", "-o", path], ["gnome-screenshot", "-f", path],
             ["xfce4-screenshooter", "-f", "-s", path]]
+    if "KDE" not in d:
+        cmds = [c for c in cmds if c[0] != "spectacle"] + [c for c in cmds if c[0] == "spectacle"]
     cmds += [["grim", path]] if wayland else [["scrot", "-o", path], ["import", "-window", "root", path]]
     ok, msg = _try(cmds)
     if ok and os.path.exists(path):
         return True, path
+    pok, pmsg = _portal_screenshot(path)        # no tool (or it failed): the desktop's own service
+    if pok:
+        return True, path
+    if not ok and msg == "no suitable tool found":
+        return False, ("no screenshot tool found and " + pmsg + ". Install one: sudo apt install "
+                       + ("gnome-screenshot" if "GNOME" in d else "spectacle" if "KDE" in d else "scrot"))
     return False, msg if not ok else "the screenshot tool saved nothing"
 
 

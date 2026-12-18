@@ -51,6 +51,16 @@ if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
               aplay:alsa-utils powerprofilesctl:power-profiles-daemon; do
     command -v "${pair%%:*}" >/dev/null 2>&1 || WANT="$WANT ${pair#*:}"
   done
+  # screenshots (quick settings → Screenshot): the desktop's own tool, plus python3-gi for the
+  # desktop screenshot service fallback (GNOME/KDE Wayland)
+  python3 -c 'import gi' 2>/dev/null || WANT="$WANT python3-gi"
+  case "${XDG_CURRENT_DESKTOP:-}" in
+    *GNOME*) command -v gnome-screenshot >/dev/null || WANT="$WANT gnome-screenshot" ;;
+    *KDE*)   command -v spectacle >/dev/null || WANT="$WANT kde-spectacle" ;;
+    *XFCE*)  command -v xfce4-screenshooter >/dev/null || WANT="$WANT xfce4-screenshooter" ;;
+    *)       pgrep -x gnome-shell >/dev/null && ! command -v gnome-screenshot >/dev/null && WANT="$WANT gnome-screenshot"
+             command -v scrot >/dev/null || WANT="$WANT scrot" ;;
+  esac
   if [ -n "$WANT" ]; then
     info "installing:$WANT (asks for your sudo password)"
     if sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $WANT >/tmp/tapdeck-apt.log 2>&1; then

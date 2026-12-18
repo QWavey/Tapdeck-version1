@@ -141,7 +141,8 @@ def open_quick(app, drag=False):
         vstate["last"] = now
         # once the new volume is set, a short chime lets you hear how loud it is
         app.bg(lambda: app.audio.set_volume(vstate["tool"], v),
-               lambda r: not vstate["muted"] and sound.play("medium", "level"))
+               lambda r: (r is not False and not (isinstance(r, tuple) and r and r[0] is False)
+                          and not vstate["muted"] and app.s["tap_sound"] != "off" and sound.play(app.s["tap_sound"], "level")))
 
     def toggle_mute():
         if not vstate["tool"]:
