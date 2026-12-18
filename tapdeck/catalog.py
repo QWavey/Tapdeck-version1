@@ -171,7 +171,21 @@ def _pretty(slug):
     return " ".join(w if w in small else w.capitalize() for w in words)
 
 
-def build_categories(apps):
+DIR_DIRS = [os.path.expanduser("~/.local/share/desktop-directories"), "/usr/local/share/desktop-directories",
+            "/usr/share/desktop-directories"]
+
+
+def directory_name(key, dirs=None):
+    """Display name of a menu section from its .directory file (e.g. Kali's
+    06-wireless-attacks.directory -> 'Wireless Attacks'), or None."""
+    for d in dirs or DIR_DIRS:
+        e = _parse_desktop(os.path.join(d, key + ".directory"))
+        if e and e.get("Name"):
+            return e["Name"]
+    return None
+
+
+def build_categories(apps, dir_dirs=None):
     """Group apps into tiles. Numbered distro sections win over generic ones."""
     cats = {}
     for app in apps:
@@ -182,7 +196,7 @@ def build_categories(apps):
         if tops:
             for c in tops:
                 n, slug = NUMBERED.match(c).groups()
-                keys.append((c, _pretty(slug), NUMBERED_ICONS.get(n, "tool")))
+                keys.append((c, directory_name(c, dir_dirs) or _pretty(slug), NUMBERED_ICONS.get(n, "tool")))
         else:
             for c in app.categories:
                 if c in MAIN_CATEGORIES:

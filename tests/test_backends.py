@@ -376,3 +376,17 @@ class SavedNetworksTests(unittest.TestCase):
             s = net.saved_networks()
         self.assertEqual([(n["name"], n["autoconnect"], n["active"]) for n in s],
                          [("Home:Net", True, True), ("Cafe", False, False)])
+
+
+class CategoryNameTests(unittest.TestCase):
+    def test_directory_file_name_wins(self):
+        import tempfile
+        from tapdeck import catalog
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "09-sniffing-spoofing.directory"), "w", encoding="utf-8") as fh:
+                fh.write("[Desktop Entry]\nType=Directory\nName=Sniffing & Spoofing\n")
+            apps = [catalog.App("ws", "Wireshark", "", "wireshark", False, ["09-sniffing-spoofing"]),
+                    catalog.App("x", "Tool", "", "tool", True, ["06-wireless-attacks"])]
+            cats = {c.key: c.label for c in catalog.build_categories(apps, dir_dirs=[d])}
+        self.assertEqual(cats["09-sniffing-spoofing"], "Sniffing & Spoofing")
+        self.assertEqual(cats["06-wireless-attacks"], "Wireless Attacks")   # no file: made from the slug
