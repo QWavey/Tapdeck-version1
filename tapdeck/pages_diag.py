@@ -7,6 +7,28 @@ import tkinter as tk
 from .ui import Button
 
 
+def keyboards(path="/proc/bus/input/devices"):
+    """Names of input devices the kernel sees as keyboards (None when it can't be read)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            blocks = fh.read().split("\n\n")
+    except OSError:
+        return None
+    names = []
+    for b in blocks:
+        lines = b.splitlines()
+        name = next((l.split("=", 1)[1].strip().strip('"') for l in lines if l.startswith("N: Name=")), "")
+        handlers = next((l for l in lines if l.startswith("H: Handlers=")), "")
+        ev = next((l.split("=", 1)[1].strip() for l in lines if l.startswith("B: EV=")), "0")
+        try:
+            real = int(ev, 16) & 0x100002 == 0x100002          # EV_KEY + EV_REP: a real keyboard
+        except ValueError:
+            real = False
+        if "kbd" in handlers and real:
+            names.append(name or "(no name)")
+    return names
+
+
 class DiagPage:
     def __init__(self, app):
         self.app = app
@@ -34,6 +56,15 @@ class DiagPage:
         Button(row, p, "Show terminal log", icon="doc", font=app.f_small, height=50, width=200,
                command=self._log).pack(side="left", expand=True, fill="x")
         self.sound_text = "Sound: not tested yet"
+        kbs = ["PocketTerm keyboard (sample)"] if app.preview else keyboards()
+        if kbs is None:
+            self.sys_text = "Keyboards the system sees: can't tell"
+        elif not kbs:
+            self.sys_text = ("Keyboards the system sees: NONE. The keyboard isn't detected: press the reset "
+                             "button on the back of the PocketTerm keyboard, or reconnect it.")
+        else:
+            self.sys_text = "Keyboards the system sees: " + ", ".join(kbs) + \
+                            " (if keys still don't arrive anywhere: reset button on the back)"
         self._focus()
         self._tick()
 
@@ -75,6 +106,7 @@ class DiagPage:
             lines.append("Terminal: no session open")
         from . import term
         lines.append(f"Terminal engine: {'pyte ' + os.path.dirname(term.pyte.__file__) if term.pyte else 'missing'}")
+        lines.append(self.sys_text)
         lines.append(self.sound_text)
         self.info.configure(text="\n".join(lines))
         app.root.after(500, self._tick)

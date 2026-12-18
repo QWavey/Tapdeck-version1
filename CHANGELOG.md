@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.11.6
+- Changed: Check keys & sound lists the keyboards the system sees, and points to the reset button on the back of the PocketTerm keyboard when none is detected.
+
 ## 1.11.5
 - Added System → Check keys & sound: shows live whether Tapdeck receives your key presses and where they go, what the terminal is doing, and tests every sound player with its exact error.
 - Fixed: the terminal can no longer freeze Tapdeck: keys are sent to the shell in the background, and output the terminal engine can't show is skipped (and logged) instead of stopping the terminal.
