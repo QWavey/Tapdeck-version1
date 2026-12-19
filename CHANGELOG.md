@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.9
+- Added: when a newer Tapdeck is known, the Update page shows an "Install Tapdeck X" button right away.
+- Added: the setup wizard offers "Install Tapdeck updates automatically".
+- Changed: updates also install Pillow, so JPEG and WebP pictures open in the viewer.
+- Changed: tapdeck --doctor also reports the terminal engine, Pillow, mpv and screenshot tools.
+
 ## 1.12.8
 - Added: tap a picture in the viewer to see it at full size (drag to move), tap again to fit.
 
