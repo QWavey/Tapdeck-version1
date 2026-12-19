@@ -64,6 +64,9 @@ def run(app, i=0):
                   app._autostart_on() and app.s["on_top"],
                   lambda on: (app._autostart(on), app.s.set("on_top", on), app.apply_on_top()),
                   font=app.f_bold, small=app.f_small).pack(fill="x")
+        SwitchRow(body, p, "Install Tapdeck updates automatically", "in the background; you choose when to restart",
+                  app.s["auto_install"], lambda on: app.s.set("auto_install", on),
+                  font=app.f_bold, small=app.f_small).pack(fill="x", pady=(6, 0))
 
     dots = tk.Canvas(box, height=14, bg=p["tile"], highlightthickness=0)
     dots.pack(fill="x", pady=(12, 0))
