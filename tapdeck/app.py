@@ -892,7 +892,7 @@ class Tapdeck(MainPages):
             lines.append(hotplug.describe(info, True) + hints.get(info["name"], ""))
             if action is None:
                 action = {"wifi": ("Open", lambda: self.go("wifi")), "bluetooth": ("Open", lambda: self.go("bluetooth")),
-                          "drive": ("Open", lambda: self.root.after(1500, lambda: self.go("files")))}.get(info["kind"])
+                          "drive": ("Open", lambda dev=info.get("dev"): self._open_drive(dev))}.get(info["kind"])
         lines += [hotplug.describe(info, False) for info in removed.values()]
         # the page on screen shows that kind of device: refresh it so the new adapter/drive appears
         kinds = {i["kind"] for i in list(added.values()) + list(removed.values())}
@@ -978,6 +978,19 @@ class Tapdeck(MainPages):
             pass
         rescue.restart_running([a for a in sys.argv[1:] if a in ("--windowed", "--fullscreen")])
         os._exit(1)
+
+    def _open_drive(self, dev, tries=8):
+        """Open a just-plugged-in drive in Files once the desktop has mounted it (up to ~8 s)."""
+        from . import files
+        mount = files.mount_of(dev) if dev and not self.preview else None
+        if mount:
+            self.go("files", path=mount)
+        elif tries > 0 and dev and not self.preview:
+            self.root.after(1000, lambda: self._open_drive(dev, tries - 1))
+        else:
+            self.go("files")
+            if dev and not self.preview:
+                self.toast("The drive isn't mounted yet: open it from the places at the top")
 
     def _monitor_hint(self, iface):
         """' · monitor mode: yes/no' for a Wi-Fi adapter (runs iw/nmcli: call from a worker thread)."""

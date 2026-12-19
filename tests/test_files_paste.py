@@ -41,5 +41,13 @@ class PasteTests(unittest.TestCase):
         self.assertEqual(files.free_name(os.path.join(self.d, "b"), ".bashrc"), ".bashrc (2)")
 
 
+    def test_mount_of_plugged_drive(self):
+        m = os.path.join(self.d, "mounts")
+        with open(m, "w") as fh:
+            fh.write("/dev/mmcblk0p2 / ext4 rw 0 0\n/dev/sdb1 /media/kali/MY\\040STICK vfat rw 0 0\n")
+        self.assertEqual(files.mount_of("sdb", m), "/media/kali/MY STICK")
+        self.assertIsNone(files.mount_of("sdc", m))
+
+
 if __name__ == "__main__":
     unittest.main()

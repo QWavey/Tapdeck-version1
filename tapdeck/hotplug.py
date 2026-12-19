@@ -59,7 +59,7 @@ def scan(sysfs="/sys"):
                                          _read(os.path.join(base, "device", "model"))) if x)
             size = _read(os.path.join(base, "size"))
             gb = int(size) * 512 / 1e9 if size.isdigit() else 0
-            found[f"disk:{name}"] = {"kind": "drive", "name": model or name, "path": path,
+            found[f"disk:{name}"] = {"kind": "drive", "name": model or name, "path": path, "dev": name,
                                      "detail": f"{gb:.0f} GB" if gb >= 1 else ""}
     inp = os.path.join(sysfs, "class", "input")
     for name in sorted(os.listdir(inp)) if os.path.isdir(inp) else []:

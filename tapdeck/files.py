@@ -197,6 +197,19 @@ def kind(entry):
     return "file"
 
 
+def mount_of(dev, mounts="/proc/mounts"):
+    """Where /dev/<dev> (or one of its partitions, e.g. sdb1) is mounted, or None."""
+    try:
+        with open(mounts, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0].startswith("/dev/" + dev):
+                    return parts[1].replace("\\040", " ")
+    except OSError:
+        pass
+    return None
+
+
 def removable_mount(path):
     """The mount point of a removable drive that `path` is on, or None."""
     p = os.path.abspath(path)
