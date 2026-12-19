@@ -111,7 +111,13 @@ tapdeck --windowed
 - [ ] System → Recent notices lists the last banners.
 - [ ] Update → Advanced → Install Tapdeck updates automatically: after the next release a "installed, Restart" notice appears (only once).
 
-## 13. Each desktop
+## 13. New in 1.12.8 – 1.12.11
+- [ ] Picture viewer: tap → full size (drag to move), tap → fit; a 20+ MP photo opens without a long freeze.
+- [ ] Update page shows "Install Tapdeck X" after the background check found a new version.
+- [ ] `tapdeck --doctor` lists term engine, Pillow, mpv, screenshot tools.
+- [ ] System → Terminal → Keep the screen on while an app runs: start a long command in a tab, the screen doesn't blank; after it ends it blanks normally again.
+
+## 14. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal.
 
 | Desktop | Terminal it should pick | Rotation | Screen-off timer |
