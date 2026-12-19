@@ -61,6 +61,21 @@ def scan(sysfs="/sys"):
             gb = int(size) * 512 / 1e9 if size.isdigit() else 0
             found[f"disk:{name}"] = {"kind": "drive", "name": model or name, "path": path,
                                      "detail": f"{gb:.0f} GB" if gb >= 1 else ""}
+    inp = os.path.join(sysfs, "class", "input")
+    for name in sorted(os.listdir(inp)) if os.path.isdir(inp) else []:
+        if not name.startswith("input"):
+            continue
+        base = os.path.join(inp, name)
+        ev = _read(os.path.join(base, "capabilities", "ev"))
+        try:
+            real = int(ev.split()[-1], 16) & 0x100002 == 0x100002     # EV_KEY + EV_REP: a real keyboard
+        except (ValueError, IndexError):
+            real = False
+        title = _read(os.path.join(base, "name"))
+        if real and title:
+            # keyed by name: the inputN number changes when the keyboard comes back
+            found[f"kbd:{title}"] = {"kind": "keyboard", "name": title, "detail": "",
+                                     "path": _real(os.path.join(base, "device"))}
     usb = os.path.join(sysfs, "bus", "usb", "devices")
     claimed = [v["path"] for v in found.values()]
     for name in sorted(os.listdir(usb)) if os.path.isdir(usb) else []:
@@ -83,11 +98,14 @@ def scan(sysfs="/sys"):
     return found
 
 
-LABEL = {"wifi": "Wi-Fi adapter", "bluetooth": "Bluetooth adapter", "drive": "USB drive", "sdr": "SDR",
+LABEL = {"keyboard": "Keyboard", "wifi": "Wi-Fi adapter", "bluetooth": "Bluetooth adapter", "drive": "USB drive", "sdr": "SDR",
          "flipper": "Flipper Zero", "usb": "USB device"}
 
 
 def describe(info, added):
+    if info["kind"] == "keyboard" and not added:
+        return (f"Keyboard disconnected: {info['name']}. If typing stops, press the reset button on the back "
+                "of the keyboard.")
     what = LABEL.get(info["kind"], "Device")
     verb = "connected" if added else "removed"
     name = info["name"] if info["kind"] not in ("flipper",) else ""

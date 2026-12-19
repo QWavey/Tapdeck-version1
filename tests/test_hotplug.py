@@ -78,5 +78,25 @@ class HotplugTests(unittest.TestCase):
         self.assertEqual((list(a), r), (["disk:sda"], {}))
 
 
+    @unittest.skipUnless(os.name == "posix", "sysfs-style names with ':' (Linux)")
+    def test_keyboard_found_and_usb_not_doubled(self):
+        base = self.usb("1-4", "1234", "abcd", "PocketTerm Keyboard")
+        dev = os.path.join(base, "1-4:1.0", "0003:1234:ABCD.0001")
+        os.makedirs(dev)
+        inp = os.path.join(self.sys, "class", "input", "input7")
+        w(os.path.join(inp, "name"), "PocketTerm Keyboard")
+        w(os.path.join(inp, "capabilities", "ev"), "120013")
+        try:
+            os.symlink(dev, os.path.join(inp, "device"), target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("no symlinks here")
+        pwr = os.path.join(self.sys, "class", "input", "input0")
+        w(os.path.join(pwr, "name"), "pwr_button")
+        w(os.path.join(pwr, "capabilities", "ev"), "3")
+        found = hotplug.scan(self.sys)
+        self.assertEqual([v["kind"] for v in found.values()], ["keyboard"])
+        self.assertIn("reset button", hotplug.describe(found["kbd:PocketTerm Keyboard"], False))
+
+
 if __name__ == "__main__":
     unittest.main()

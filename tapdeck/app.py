@@ -854,7 +854,10 @@ class Tapdeck(MainPages):
             return
         if len(lines) > 3:
             lines = lines[:2] + [f"and {len(lines) - 2} more"]
-        self.notify("\n".join(lines), *(action or (None, None)))
+        kb_gone = any(i["kind"] == "keyboard" for i in removed.values())
+        if kb_gone:
+            action = ("Check", lambda: self.go("diag"))
+        self.notify("\n".join(lines), *(action or (None, None)), seconds=12 if kb_gone else 5.5)
 
     # ------------------------------------------------------------ hang rescue
     def _start_rescue(self):
@@ -914,7 +917,7 @@ class Tapdeck(MainPages):
             pass
         return ""
 
-    def notify(self, text, action_label=None, action=None):
+    def notify(self, text, action_label=None, action=None, seconds=5.5):
         """Banner under the status bar for a few seconds, with an optional button."""
         p = self.pal
         old = getattr(self, "_banner", None)
@@ -933,7 +936,7 @@ class Tapdeck(MainPages):
         top = 36 if (self.s["show_status"] or self.preview) else 4
         b.place(relx=0.5, y=-80, anchor="n", relwidth=0.94)
         anim.Animation(b, 220, lambda t: b.winfo_exists() and b.place_configure(y=-80 + (80 + top) * t))
-        self.root.after(5500, lambda: b.winfo_exists() and anim.Animation(
+        self.root.after(int(seconds * 1000), lambda: b.winfo_exists() and anim.Animation(
             b, 200, lambda t: b.winfo_exists() and b.place_configure(y=top - (80 + top) * t), done=b.destroy))
 
     def whats_new(self, since, title=None):
