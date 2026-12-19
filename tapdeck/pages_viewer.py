@@ -87,7 +87,7 @@ class ViewerPage:
         fams = set(tkfont.families(app.root))
         mono = next((f for f in ("DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "Consolas", "Courier New")
                      if f in fams), "TkFixedFont")
-        t = tk.Text(self.box, bg=p["tile"], fg=p["fg"], font=(mono, -max(12, app.s["term_font"] - 1)), relief="flat",
+        t = tk.Text(self.box, bg=p["tile"], fg=p["fg"], font=(mono, -app.s["viewer_font"]), relief="flat",
                     wrap="word", padx=10, pady=8, highlightthickness=0, insertwidth=0, cursor="")
         t.insert("1.0", text + ("\n\n… (only the first 256 KB are shown)" if cut else ""))
         t.configure(state="disabled")
@@ -161,6 +161,16 @@ class ViewerPage:
         lines = text.count("\n") + 1
         tk.Label(bar, text=f"{lines} lines · {human_bytes(_size(self.path))}", bg=p["bg"], fg=p["mut"],
                  font=app.f_small).pack(side="left")
+        self._mono = mono
+        for label, d in (("A+", 2), ("A−", -2)):
+            Button(bar, p, label, font=app.f_small, height=50, width=56,
+                   command=lambda d=d: self._size(d)).pack(side="right", padx=(0, 6))
+
+    def _size(self, d):
+        size = max(10, min(28, self.app.s["viewer_font"] + d))
+        self.app.s.set("viewer_font", size)
+        if getattr(self, "text", None) is not None:
+            self.text.configure(font=(self._mono, -size))
 
     def _copy(self):
         t = getattr(self, "text", None)

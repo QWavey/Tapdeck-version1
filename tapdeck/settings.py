@@ -36,7 +36,8 @@ DEFAULTS = {
     "tap_sound": "medium",      # off | low | medium | high
     "osk_asked": False,
     "auto_update": True,
-    "auto_install": False,      # install new Tapdeck versions in the background (then offer Restart)
+    "auto_install": False,
+    "viewer_font": 14,          # text viewer size (A- / A+)      # install new Tapdeck versions in the background (then offer Restart)
     "rescue_key": "",           # version that registered the Ctrl+Alt+R desktop shortcut
     "bright_method": "auto",    # Display → Advanced: which brightness control to use
     "seen_version": "",         # last version whose "What's new" was shown        # check for Tapdeck and system updates every 3 hours
