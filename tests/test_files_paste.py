@@ -49,5 +49,17 @@ class PasteTests(unittest.TestCase):
         self.assertIsNone(files.mount_of("sdc", m))
 
 
+    def test_file_search_index(self):
+        os.makedirs(os.path.join(self.d, ".hidden"))
+        open(os.path.join(self.d, ".hidden", "notes-secret.txt"), "w").close()
+        deep = os.path.join(self.d, "1", "2", "3", "4")
+        os.makedirs(deep)
+        open(os.path.join(deep, "notes-deep.txt"), "w").close()
+        idx = files.index_names(self.d)
+        names = [n for n, _ in files.find_names(idx, "notes")]
+        self.assertEqual(names, ["notes.txt"])                 # hidden folders and very deep ones skipped
+        self.assertEqual(files.find_names(idx, "n"), [])        # one letter: too vague
+
+
 if __name__ == "__main__":
     unittest.main()

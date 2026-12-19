@@ -4,6 +4,7 @@ import sys
 import tkinter as tk
 
 from . import anim, catalog, setupwrap, terminal
+from . import files as files_mod
 from .pages_conn import BluetoothPage, UpdatePage, WifiPage
 from .pages_extra import DisplayPage, MonitorPage
 from .pages_files import FilesPage
@@ -419,6 +420,15 @@ class MainPages:
         ("shortcuts keys keyboard combo ctrl alt", "Keyboard shortcuts", "all keys at a glance", "kbd", "keys", ()),
     ]
 
+    def _open_found(self, path):
+        from .pages_viewer import viewable
+        entry = {"name": os.path.basename(path), "path": path, "dir": False,
+                 "size": os.path.getsize(path) if os.path.exists(path) else 0}
+        if viewable(entry):
+            self.go("viewer", path=path)
+        else:
+            self.go("files", path=os.path.dirname(path))
+
     def search_actions(self, text):
         t = text.strip().lower()
         if len(t) < 2:
@@ -453,9 +463,16 @@ class MainPages:
         entry = tk.Entry(top, textvariable=var, font=self.f_title, bg=p["tile"], fg=p["fg"], insertbackground=p["acc"],
                          relief="flat", highlightthickness=2, highlightcolor=p["acc"], highlightbackground=p["line"])
         entry.pack(side="left", fill="x", expand=True, ipady=8)
-        state = {"kb": True}
+        state = {"kb": True, "files": None}
         pending = {"job": None}
         results = ScrollArea(self.body, bg=p["bg"])
+
+        def indexed(idx):                        # the file index arrives from a worker thread
+            if isinstance(idx, list):
+                state["files"] = idx
+                if results.inner.winfo_exists() and var.get().strip():
+                    render()
+        self.bg(lambda: files_mod.index_names(self.files_backend.home()), indexed)
 
         def render(*_):
             pending["job"] = None
@@ -484,6 +501,15 @@ class MainPages:
             if len(found) > 20:
                 tk.Label(results.inner, text=f"{len(found) - 20} more: keep typing to narrow it down", bg=p["bg"],
                          fg=p["mut"], font=self.f_small).pack(pady=6)
+            hits = files_mod.find_names(state["files"] or [], var.get())
+            if hits:
+                tk.Label(results.inner, text="Files", bg=p["bg"], fg=p["mut"], font=self.f_small,
+                         anchor="w").pack(fill="x", padx=4, pady=(8, 2))
+                home = self.files_backend.home()
+                for name, path in hits:
+                    where = os.path.dirname(path).replace(home, "~", 1)
+                    Row(results.inner, p, name, where, icon="doc", font=self.f_bold, small=self.f_small,
+                        command=lambda path=path: self._open_found(path), height=56, width=500).pack(fill="x")
             results.scroll_top()
 
         def key(k):

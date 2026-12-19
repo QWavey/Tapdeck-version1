@@ -197,6 +197,32 @@ def kind(entry):
     return "file"
 
 
+def index_names(root_dir, depth=3, limit=4000):
+    """[(name, path)] of files under root_dir, a few folder levels deep, hidden folders skipped.
+    For finding files by name in Search; stops at `limit` entries so it stays quick."""
+    out = []
+    base_depth = root_dir.rstrip(os.sep).count(os.sep)
+    for cur, dirs, names in os.walk(root_dir):
+        if cur.count(os.sep) - base_depth >= depth:
+            dirs[:] = []
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__"))
+        for n in names:
+            if not n.startswith("."):
+                out.append((n, os.path.join(cur, n)))
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+def find_names(index, query, n=5):
+    q = query.strip().lower()
+    if len(q) < 2:
+        return []
+    starts = [x for x in index if x[0].lower().startswith(q)]
+    inside = [x for x in index if q in x[0].lower() and not x[0].lower().startswith(q)]
+    return (starts + inside)[:n]
+
+
 def mount_of(dev, mounts="/proc/mounts"):
     """Where /dev/<dev> (or one of its partitions, e.g. sdb1) is mounted, or None."""
     try:
