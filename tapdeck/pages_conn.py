@@ -204,7 +204,7 @@ class WifiPage:
     # ---------------- actions
     def _pick_iface(self, name):
         self.iface = name
-        self.render()
+        self._rescan()                       # the list and "Connected" mark belong to the adapter shown
 
     def _rescan(self):
         self.scanning = True
@@ -308,7 +308,8 @@ class WifiPage:
 
         def done(res):
             ok, out, needs_root = res
-            if not ok and not needs_root and pw and ("secrets" in out.lower() or "password" in out.lower()):
+            # wrong password, or a saved network whose password changed: ask for the (new) password
+            if not ok and not needs_root and ("secrets" in out.lower() or "password" in out.lower()):
                 app.toast("Wrong password")
                 self._connect({"ssid": ssid, "known": False, "security": "WPA"}, hidden)
                 return
@@ -533,7 +534,8 @@ class WifiPage:
         app = self.app
 
         def dhcp():
-            self._modify(name, {"ipv4.method": "auto", "ipv4.addresses": "", "ipv4.gateway": "", "ipv4.dns": ""})
+            self._modify(name, {"ipv4.method": "auto", "ipv4.addresses": "", "ipv4.gateway": "", "ipv4.dns": "",
+                                "ipv4.ignore-auto-dns": "no"})     # DNS from the router again (after "DNS only")
 
         def static():
             vals = {}

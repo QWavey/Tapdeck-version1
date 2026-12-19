@@ -91,13 +91,70 @@ def _check(mac):
         raise ValueError("bad device address")
 
 
-def pair(mac):
+def pair(mac, timeout=40):
+    """Pair, trust and connect in ONE bluetoothctl session: it registers a pairing agent (without one,
+    phones and keyboards fail with AuthenticationFailed) and keeps scanning, so the device found by the
+    earlier scan doesn't vanish before pairing. Returns (ok, output, needs_root)."""
     _check(mac)
-    ok, out, root = _act(["bluetoothctl", "--timeout", "25", "pair", mac], timeout=35)
-    if not ok and "AlreadyExists" not in out:
-        return ok, out, root
-    _act(["bluetoothctl", "trust", mac])
-    return _act(["bluetoothctl", "--timeout", "20", "connect", mac], timeout=30)
+    import shutil
+    import subprocess
+    import threading
+    import time
+    if not shutil.which("bluetoothctl"):
+        return False, "bluetoothctl is not installed", False
+    try:
+        proc = subprocess.Popen(["bluetoothctl"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, bufsize=1,
+                                env=dict(__import__("os").environ, LC_ALL="C.UTF-8"))
+    except OSError as exc:
+        return False, str(exc), False
+    lines = []
+    threading.Thread(target=lambda: [lines.append(l) for l in proc.stdout], daemon=True).start()
+
+    def send(cmd):
+        try:
+            proc.stdin.write(cmd + "\n")
+            proc.stdin.flush()
+        except (OSError, ValueError):
+            pass
+
+    def wait_for(good, bad, seconds):
+        end = time.monotonic() + seconds
+        seen = 0
+        while time.monotonic() < end:
+            text = "".join(lines[seen:])
+            if any(g in text for g in good):
+                return True
+            if any(b in text for b in bad):
+                return False
+            time.sleep(0.2)
+        return None                                  # no answer in time
+
+    send("agent NoInputNoOutput")
+    send("default-agent")
+    send("scan on")
+    wait_for([mac.upper()], [], 6)                   # give the device a moment to be seen again
+    send(f"pair {mac}")
+    paired = wait_for(["Pairing successful", "AlreadyExists"],
+                      ["Failed to pair", "not available", "AuthenticationFailed", "AuthenticationCanceled",
+                       "ConnectionAttemptFailed"], timeout)
+    if paired:
+        send(f"trust {mac}")
+        send(f"connect {mac}")
+        connected = wait_for(["Connection successful"], ["Failed to connect"], 20)
+    else:
+        connected = False
+    send("scan off")
+    send("quit")
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    out = "".join(lines)
+    if paired is None:
+        out += "\nThe device didn't answer. Put it in pairing mode and try again."
+    ok = bool(paired) and connected is not False
+    return ok, out, (not ok) and looks_like_auth_error(out)
 
 
 def connect(mac):

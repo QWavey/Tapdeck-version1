@@ -238,8 +238,10 @@ def monitor_script(iface, on):
     """Root script that switches `iface` between monitor and managed (normal) mode."""
     if not IFACE_RE.match(iface):
         raise ValueError("bad interface name")
-    restore = (f"trap 'ip link set {iface} up 2>/dev/null; nmcli device set {iface} managed yes 2>/dev/null; "
-               f"echo \"could not switch {iface}; it was put back in normal mode\"' ERR\n")
+    # if any step fails: really go back to normal (managed) mode, interface up, NetworkManager in charge
+    restore = (f"trap 'iw dev {iface} set type managed 2>/dev/null; ip link set {iface} up 2>/dev/null; "
+               f"nmcli device set {iface} managed yes 2>/dev/null; "
+               f"echo \"could not switch {iface}; it was put back in normal mode (is Wi-Fi switched off?)\"' ERR\n")
     if on:
         return (f"set -e\n" + restore +
                 f"nmcli device set {iface} managed no 2>/dev/null || true\n"
@@ -248,7 +250,7 @@ def monitor_script(iface, on):
                 f"ip link set {iface} up\n"
                 f"iw dev {iface} info | grep -q 'type monitor'\n"
                 f"echo '{iface} is in monitor mode'\n")
-    return (f"set -e\n"
+    return (f"set -e\n" + restore +
             f"ip link set {iface} down\n"
             f"iw dev {iface} set type managed\n"
             f"ip link set {iface} up\n"

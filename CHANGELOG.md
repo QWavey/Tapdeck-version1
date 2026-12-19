@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.13
+- Fixed: Bluetooth pairing failed for phones and keyboards (no pairing agent), and devices found by a scan could vanish before Pair; pairing now runs as one session that scans, pairs, trusts and connects.
+- Fixed: switching an interface back to "Automatic (DHCP)" after "Custom DNS only" left it without DNS.
+- Fixed: a saved Wi-Fi network whose password changed now asks for the new password.
+- Fixed: choosing another Wi-Fi adapter now refreshes the list for that adapter.
+- Fixed: if switching monitor mode failed (e.g. Wi-Fi off), the adapter could stay down or ignored by NetworkManager; it is now always put back.
+
 ## 1.12.12
 - Added Terminal ⋯ → Saved commands: save commands you type often and tap one to type it into the shell (it isn't run until you press Enter).
 
