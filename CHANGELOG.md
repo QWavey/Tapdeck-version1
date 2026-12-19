@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.14
+- Fixed: Wi-Fi password entry refused 5- and 13-character WEP keys.
+- Changed: "Hotspot name & password" asks first when the hotspot is off, because saving starts it and stops the Wi-Fi connection.
+
 ## 1.12.13
 - Fixed: Bluetooth pairing failed for phones and keyboards (no pairing agent), and devices found by a scan could vanish before Pair; pairing now runs as one session that scans, pairs, trusts and connects.
 - Fixed: switching an interface back to "Automatic (DHCP)" after "Custom DNS only" left it without DNS.
