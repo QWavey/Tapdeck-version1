@@ -107,3 +107,26 @@ class RealShellTests(unittest.TestCase):
             self.assertTrue(any(line.strip() == "td-42" for line in sess.screen.display), sess.screen.display)
         finally:
             sess.close()
+
+
+@unittest.skipUnless(os.name == "posix" and term.pyte is not None, "needs a pty (Linux)")
+class HangupTests(unittest.TestCase):
+    def test_programs_in_tabs_react_to_hangup(self):
+        """Regression (1.12.3-1.12.5): taking over from an old Tapdeck ignored SIGHUP, and apps started in
+        tabs inherited that, so closing a tab left them running."""
+        import signal
+        import tempfile
+        import time
+        from unittest import mock
+        from tapdeck import rescue
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tempfile.mkdtemp()}):
+            rescue.claim_single_instance()
+        self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_DFL)
+        s = term.Session("App", "sleep 30", cols=40, rows=5)
+        try:
+            time.sleep(0.3)
+            with open(f"/proc/{s.pid}/status") as fh:
+                ign = int(next(l for l in fh if l.startswith("SigIgn")).split()[1], 16)
+            self.assertFalse(ign & 1, "the program ignores SIGHUP")
+        finally:
+            s.kill()
