@@ -880,6 +880,11 @@ class UpdatePage:
         if job is None or job.state != "running":
             from . import __version__
             app._section(self.box, f"Tapdeck app · version {__version__}")
+            latest = app.s["tapdeck_latest"]
+            from .selfupdate import is_newer
+            if latest and is_newer(latest, __version__) and latest != getattr(app, "_auto_installed", None):
+                Button(self.box, p, f"Install Tapdeck {latest}", icon="update", kind="primary", font=app.f_bold,
+                       height=56, width=400, command=lambda: self._tapdeck_install(latest)).pack(fill="x", pady=(0, 6))
             Button(self.box, p, "Check for new Tapdeck updates", icon="refresh", font=app.f_bold, height=56,
                    width=400, command=self._tapdeck_check).pack(fill="x")
             tk.Frame(self.box, bg=p["bg"], height=6).pack()
@@ -959,6 +964,7 @@ class UpdatePage:
 
         def done(res):
             if isinstance(res, dict):
+                app.s.set("tapdeck_latest", res["tag"])
                 if su.is_newer(res["tag"], __version__):
                     notes = "\n".join(l for l in res["notes"].splitlines() if l.strip())[:420]
                     app.sheet(f"{res['name']} is available", f"You have {__version__}. Released {res['published']}.\n{notes}",

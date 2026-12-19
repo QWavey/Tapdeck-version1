@@ -38,6 +38,7 @@ DEFAULTS = {
     "auto_update": True,
     "auto_install": False,
     "viewer_font": 14,
+    "tapdeck_latest": "",       # newest Tapdeck release the background check saw
     "term_logs": False,         # save each terminal tab's output to ~/Documents/terminal-logs when it closes          # text viewer size (A- / A+)      # install new Tapdeck versions in the background (then offer Restart)
     "rescue_key": "",           # version that registered the Ctrl+Alt+R desktop shortcut
     "bright_method": "auto",    # Display → Advanced: which brightness control to use

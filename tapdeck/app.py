@@ -1113,6 +1113,8 @@ class Tapdeck(MainPages):
                 return
             if "apt" in res:                      # 0 too: clears an old count on the home tile
                 self.s.set("updates_available", res["apt"])
+            if res.get("tapdeck"):
+                self.s.set("tapdeck_latest", res["tapdeck"])      # the Update page offers it directly
             if res.get("tapdeck") and res["tapdeck"] == getattr(self, "_auto_installed", None):
                 pass                                   # installed already, waiting for a restart
             elif res.get("tapdeck") and self.s["auto_install"] and not getattr(self, "_auto_installing", False):
