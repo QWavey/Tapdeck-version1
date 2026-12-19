@@ -1111,7 +1111,9 @@ class Tapdeck(MainPages):
                 return
             if "apt" in res:                      # 0 too: clears an old count on the home tile
                 self.s.set("updates_available", res["apt"])
-            if res.get("tapdeck") and self.s["auto_install"] and not getattr(self, "_auto_installing", False):
+            if res.get("tapdeck") and res["tapdeck"] == getattr(self, "_auto_installed", None):
+                pass                                   # installed already, waiting for a restart
+            elif res.get("tapdeck") and self.s["auto_install"] and not getattr(self, "_auto_installing", False):
                 self._auto_install(res["tapdeck"])
             elif res.get("tapdeck"):
                 self.notify(f"Tapdeck {res['tapdeck']} is available", "Update", lambda: self.go("update"))
@@ -1122,10 +1124,22 @@ class Tapdeck(MainPages):
     def _auto_install(self, tag):
         """Install a new Tapdeck release quietly; the running one keeps working until you restart."""
         self._auto_installing = True
+        # load every part of Tapdeck now: the install replaces the files this process would import
+        # later (viewer, wizard, …), and old code must not mix with new files until the restart
+        import importlib
+        import pkgutil
+        from . import __path__ as pkg_path
+        for mod in pkgutil.iter_modules(pkg_path):
+            if not mod.name.startswith("_") and mod.name != "__main__":
+                try:
+                    importlib.import_module(f"{__package__}.{mod.name}")
+                except Exception:
+                    pass
 
         def done(res):
             self._auto_installing = False
             if isinstance(res, str):
+                self._auto_installed = tag
                 self.notify(f"Tapdeck {tag} is installed. Restart to use it.", "Restart", self._restart, seconds=20)
             else:
                 self.notify(f"Tapdeck {tag} could not be installed automatically", "Update",

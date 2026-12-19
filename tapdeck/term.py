@@ -113,6 +113,9 @@ class Session:
             try:
                 self._proc = subprocess.Popen([setsid, "-c"] + argv, stdin=slave, stdout=slave, stderr=slave,
                                               env=env, cwd=cwd or None, close_fds=True)
+            except BaseException:
+                os.close(master)                  # e.g. the folder is gone (USB stick unplugged)
+                raise
             finally:
                 os.close(slave)
             pid, fd = self._proc.pid, master

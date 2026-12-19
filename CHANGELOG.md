@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.3
+- Fixed: with automatic updates on, the same update was installed again every 3 hours, and installing could disturb the running Tapdeck until its restart.
+- Fixed: Space on the Files page started a filter instead of pressing the marked row.
+- Fixed: Tapdeck started from a Tapdeck terminal ended together with the old one.
+- Fixed: Ctrl+Alt+R checks more strictly that it only ever ends Tapdeck itself.
+- Fixed: tapping Move twice could start two moves; a failed move can be tried again.
+- Fixed: a small leak when a terminal couldn't start (e.g. its folder was on an unplugged USB stick).
+
 ## 1.12.2
 - Added System → Recent notices: the last banners with their times, in case you missed one.
 - Added search in the text viewer: just type (Enter = next match, Esc clears), plus A− / A+ text size.

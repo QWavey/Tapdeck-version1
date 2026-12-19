@@ -182,7 +182,7 @@ class ViewerPage:
         elif e.keysym in ("Return", "KP_Enter") and q:
             self._next_match()
             return True
-        elif e.char and len(e.char) == 1 and e.char.isprintable() and not (e.state & 0x4):
+        elif e.char and len(e.char) == 1 and e.char.isprintable() and not (e.state & 0x4) and (q or e.char != " "):
             q += e.char
         else:
             return False

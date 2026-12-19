@@ -62,7 +62,8 @@ class FilesPage:
             self.filter = self.filter[:-1]
         elif e.keysym == "Escape" and self.filter:
             self.filter = ""
-        elif e.char and len(e.char) == 1 and e.char.isprintable() and not (e.state & 0x4):
+        elif e.char and len(e.char) == 1 and e.char.isprintable() and not (e.state & 0x4) \
+                and (self.filter or e.char != " "):            # Space alone still presses the marked row
             self.filter += e.char
         else:
             return False
@@ -80,13 +81,17 @@ class FilesPage:
         mode, src = app.file_clip
         folder = self.path
         app.toast("Moving…" if mode == "move" else "Copying…")
+        if mode == "move":
+            app.file_clip = None                  # a second tap can't start a second move
+            app.refresh()
 
         def done(res):
             ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
             if ok:
-                app.file_clip = None if mode == "move" else app.file_clip   # copy again elsewhere if you like
                 app.toast(("Moved here: " if mode == "move" else "Copied here: ") + os.path.basename(msg))
             else:
+                if mode == "move" and app.file_clip is None:
+                    app.file_clip = (mode, src)           # failed: keep it, so you can try again
                 app.toast(msg)
             if app.stack and app.stack[-1][0] == "files":
                 app.refresh()

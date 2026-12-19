@@ -35,6 +35,12 @@ def claim_single_instance():
     except ImportError:
         return
     os.makedirs(_runtime_dir(), exist_ok=True)
+    try:
+        # started from a Tapdeck terminal: when the old Tapdeck closes that terminal, its hang-up
+        # signal must not end this new one
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    except (ValueError, OSError):
+        pass
     fh = open(pid_file(), "a+")
     deadline = time.monotonic() + 6
     ended = False
@@ -81,13 +87,36 @@ def _read_pid():
 
 
 def _is_tapdeck(pid):
-    """True only for a running Tapdeck (pids get reused: never kill anything else)."""
+    """True only for a running Tapdeck (pids get reused: never kill anything else).
+    Matches `python -m tapdeck` or the `tapdeck` launcher, not any command that mentions the word."""
     try:
         with open(f"/proc/{pid}/cmdline", "rb") as fh:
-            cmd = fh.read().replace(b"\0", b" ")
+            argv = [a.decode("utf-8", "replace") for a in fh.read().split(b"\0") if a]
     except OSError:
         return False
-    return b"tapdeck" in cmd and b"--restart" not in cmd and b"--doctor" not in cmd
+    if "--restart" in argv or "--doctor" in argv:
+        return False
+    for i, a in enumerate(argv[:3]):
+        if a == "-m" and i + 1 < len(argv) and argv[i + 1] == "tapdeck":
+            return True
+        if os.path.basename(a) == "tapdeck":
+            return True
+    return False
+
+
+def _running_holder():
+    """The pid of a Tapdeck that really holds the instance lock, else 0 (stale pid file)."""
+    try:
+        import fcntl
+        with open(pid_file(), "a+") as fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fh, fcntl.LOCK_UN)
+                return 0                          # nobody holds it: no Tapdeck is running
+            except OSError:
+                return _read_pid()
+    except (ImportError, OSError):
+        return _read_pid()
 
 
 def _end(pid):
@@ -125,7 +154,11 @@ def restart_running(extra_args=None):
     """`tapdeck --restart`: stop the running Tapdeck (if any) and start a new one, detached."""
     if extra_args is None:
         extra_args = [a for a in sys.argv[1:] if a in ("--windowed", "--fullscreen")]
-    _end(_read_pid())
+    try:
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)       # typed in a Tapdeck terminal: survive its end
+    except (ValueError, OSError):
+        pass
+    _end(_running_holder())
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     subprocess.Popen(restart_command(extra_args), cwd=here, start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
