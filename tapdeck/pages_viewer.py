@@ -66,6 +66,7 @@ class ViewerPage:
             self._text(bar)
         elif kind == "image":
             self._image()
+            self._siblings(bar)
         elif kind == "media":
             self._media(bar)
         else:
@@ -252,6 +253,29 @@ class ViewerPage:
             return
         self.img = img                         # keep a reference, or Tk drops the picture
         tk.Label(self.box, image=img, bg=p["bg"]).pack(expand=True)
+
+    def _siblings(self, bar):
+        """‹ › to the previous / next picture in the same folder."""
+        app, p = self.app, self.app.pal
+        folder = os.path.dirname(self.path)
+        try:
+            names = sorted(n for n in os.listdir(folder)
+                           if files.kind({"name": n, "dir": False}) == "image" and os.path.isfile(os.path.join(folder, n)))
+        except OSError:
+            return
+        here = os.path.basename(self.path)
+        if here not in names or len(names) < 2:
+            return
+        i = names.index(here)
+
+        def show(j, direction):
+            path = os.path.join(folder, names[j % len(names)])
+            if app.stack:
+                app.stack[-1] = ("viewer", {"path": path})
+            app.go("viewer", push=False, direction=direction, path=path)
+        Button(bar, p, "‹", font=app.f_bold, height=50, width=56, command=lambda: show(i - 1, -1)).pack(side="left")
+        tk.Label(bar, text=f"{i + 1} / {len(names)}", bg=p["bg"], fg=p["mut"], font=app.f_small).pack(side="left", padx=6)
+        Button(bar, p, "›", font=app.f_bold, height=50, width=56, command=lambda: show(i + 1, 1)).pack(side="left")
 
     # ---------------- audio / video
     def _media(self, bar):
