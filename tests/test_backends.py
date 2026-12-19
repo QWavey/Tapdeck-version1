@@ -628,5 +628,13 @@ class SavedProfileTests(unittest.TestCase):
         self.assertEqual(calls[-1], ["nmcli", "connection", "up", "id", "MyNet 1", "ifname", "wlan1"])
 
 
+class IwUnescapeTests(unittest.TestCase):
+    def test_unicode_ssids(self):
+        from tapdeck.net import _iw_unescape as u
+        self.assertEqual(u(r"Caf\xc3\xa9 Gast"), "Caf\u00e9 Gast")
+        self.assertEqual(u("plain"), "plain")
+        self.assertEqual(u(r"bad\xff"), r"bad\xff")
+
+
 if __name__ == "__main__":
     unittest.main()

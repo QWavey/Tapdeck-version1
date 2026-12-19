@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.16
+- Fixed: Wi-Fi networks with umlauts or emoji in their name showed no signal strength for the connected adapter.
+
 ## 1.12.15
 - Fixed: a saved Wi-Fi network whose profile has a different name (e.g. "MyNet 1") wasn't recognised, so its password was asked again; saved networks now join on the adapter you chose.
 

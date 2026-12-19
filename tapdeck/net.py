@@ -54,10 +54,21 @@ def _iw_dev():
         elif cur and line.startswith("type "):
             res[cur]["mode"] = line.split()[1]
         elif cur and line.startswith("ssid "):
-            res[cur]["ssid"] = line[5:]
+            res[cur]["ssid"] = _iw_unescape(line[5:])
         elif cur and line.startswith("channel "):
             res[cur]["channel"] = line.split()[1]
     return res
+
+
+def _iw_unescape(text):
+    """iw writes non-ASCII SSID bytes as \\xNN ("Caf\\xc3\\xa9"): turn that back into the real name."""
+    if "\\x" not in text:
+        return text
+    raw = re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), text)
+    try:
+        return raw.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
 
 
 def _modes(phy):
