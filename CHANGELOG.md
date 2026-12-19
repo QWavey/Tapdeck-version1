@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.5
+- Added Terminal ⋯ → Save output to a file: the whole scrollback and screen as text in Documents.
+- Added System → Terminal → Save each tab's output when it closes (off by default): logs go to Documents/terminal-logs, also when Tapdeck restarts.
+
 ## 1.12.4
 - Added: Search also finds files in your home folder; tap one to open it in the viewer.
 - Added: the Monitor shows the battery with charging state and time left (when the battery reports it).

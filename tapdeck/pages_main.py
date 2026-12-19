@@ -188,6 +188,8 @@ class MainPages:
     def term_close(self, sess):
         if sess is None:
             return
+        if self.s["term_logs"] and hasattr(sess, "full_text"):
+            self._save_term_log(sess)
         sess.close()
         if sess in self.sessions:
             self.sessions.remove(sess)
@@ -197,6 +199,22 @@ class MainPages:
                 self.refresh()
             else:
                 self.back()
+
+    def _save_term_log(self, sess):
+        """System → Terminal → Save each tab's output: keep it in ~/Documents/terminal-logs."""
+        import time as _t
+        try:
+            text = sess.full_text()
+            if not text.strip():
+                return
+            folder = os.path.join(self.files_backend.home(), "Documents", "terminal-logs")
+            os.makedirs(folder, exist_ok=True)
+            safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in sess.title)[:24] or "terminal"
+            path = os.path.join(folder, f"{_t.strftime('%Y%m%d-%H%M%S')}-{safe}.txt")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        except OSError as exc:
+            self.toast(f"Could not save the terminal log: {exc.strerror or exc}")
 
     def term_kill(self, sess):
         """Kill button: force-stop the session; its tab stays so the output can be read."""
@@ -907,6 +925,9 @@ class MainPages:
         for t in found:
             Row(f, p, t, "", icon="term", font=self.f_bold, small=self.f_small, hot=self.s["terminal"] == t,
                 chevron=False, command=lambda t=t: self._set("terminal", t), height=56, width=500).pack(fill="x")
+        SwitchRow(f, p, "Save each tab's output when it closes", "into Documents/terminal-logs (e.g. scan results)",
+                  self.s["term_logs"], lambda v: self.s.set("term_logs", v),
+                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(6, 0))
         self._section(f, "Apps open in")
         Segmented(f, p, [("tapdeck", "Tapdeck terminal"), ("desktop", "Desktop terminal")], self.s["apps_in"],
                   lambda v: self._set("apps_in", v, rebuild=False), font=self.f_bold).pack(fill="x")

@@ -429,6 +429,8 @@ class Tapdeck(MainPages):
             rescue.remove_pid()
         for s in list(getattr(self, "sessions", [])):
             try:
+                if self.s["term_logs"] and hasattr(s, "full_text") and hasattr(self, "_save_term_log"):
+                    self._save_term_log(s)           # Tapdeck closing (restart, power off): keep the output
                 s.close()          # hang up programs running in Tapdeck terminals
             except Exception:
                 pass
