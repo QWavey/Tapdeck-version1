@@ -48,7 +48,8 @@ class Tapdeck(MainPages):
         root.minsize(480, 360)
         self._geometry()
         Pressable.gestures = Gestures(root)
-        root.bind("<Escape>", lambda e: self.back())
+        # Esc: a page may use it first (clear the Files filter / viewer search), otherwise Back
+        root.bind("<Escape>", lambda e: "break" if self.page_key(e) else self.back())
         root.bind("<Key>", self._key)
         root.bind_all("<FocusIn>", lambda e: setattr(self, "_last_focus", e.widget)
                       if isinstance(e.widget, tk.Widget) and e.widget is not self.root else None, add="+")

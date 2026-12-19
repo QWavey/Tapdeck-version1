@@ -166,6 +166,63 @@ class ViewerPage:
             Button(bar, p, label, font=app.f_small, height=50, width=56,
                    command=lambda d=d: self._size(d)).pack(side="right", padx=(0, 6))
 
+    def handle_key(self, e):
+        """Typing searches the text: matches are marked, Enter jumps to the next one, Esc clears."""
+        t = getattr(self, "text", None)
+        if t is None:
+            return False
+        q = getattr(self, "query", "")
+        if e.keysym == "BackSpace":
+            if not q:
+                return False                       # no search: Backspace is the normal Back
+            q = q[:-1]
+        elif e.keysym == "Escape" and q:
+            q = ""
+        elif e.keysym in ("Return", "KP_Enter") and q:
+            self._next_match()
+            return True
+        elif e.char and len(e.char) == 1 and e.char.isprintable() and not (e.state & 0x4):
+            q += e.char
+        else:
+            return False
+        self.query = q
+        self._mark_matches()
+        return True
+
+    def _mark_matches(self):
+        t, q, p = self.text, self.query, self.app.pal
+        t.tag_remove("hit", "1.0", "end")
+        t.tag_configure("hit", background=p["acc"], foreground=p["on_acc"])
+        self.hits = []
+        if q:
+            start = "1.0"
+            while len(self.hits) < 2000:
+                pos = t.search(q, start, stopindex="end", nocase=True)
+                if not pos:
+                    break
+                end = f"{pos}+{len(q)}c"
+                t.tag_add("hit", pos, end)
+                self.hits.append(pos)
+                start = end
+        self.hit_i = -1
+        lab = getattr(self, "find_lbl", None)
+        if lab is None:
+            lab = self.find_lbl = tk.Label(self.box, bg=p["bg"], fg=p["acc"], font=self.app.f_small, anchor="w")
+        if q:
+            lab.configure(text=f"Find “{q}”: {len(self.hits)} found" + (" · Enter = next" if self.hits else "")
+                          + " · Esc clears")
+            if not lab.winfo_ismapped():
+                lab.pack(fill="x", before=t)
+            self._next_match()
+        else:
+            lab.pack_forget()
+
+    def _next_match(self):
+        if not getattr(self, "hits", None):
+            return
+        self.hit_i = (self.hit_i + 1) % len(self.hits)
+        self.text.see(self.hits[self.hit_i])
+
     def _size(self, d):
         size = max(10, min(28, self.app.s["viewer_font"] + d))
         self.app.s.set("viewer_font", size)
