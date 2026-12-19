@@ -61,6 +61,18 @@ def report():
     add(f"  desktop     {os.environ.get('XDG_CURRENT_DESKTOP', '?')}  session {os.environ.get('XDG_SESSION_TYPE', '?')}")
     add(f"  settings    {config_file()}")
     add(f"  terminal    {terminal.pick_terminal('auto') or 'NONE FOUND'}  (installed: {', '.join(terminal.installed_terminals()) or '-'})")
+    from . import term as _term
+    engine = os.path.dirname(_term.pyte.__file__) if _term.pyte else "MISSING"
+    add(f"  term engine {'bundled' if '_vendor' in engine else 'system'} pyte ({engine}); "
+        f"shell start via {'setsid -c' if shutil.which('setsid') else 'pty.fork (setsid missing)'}")
+    try:
+        from PIL import ImageTk  # noqa: F401
+        pil = "yes"
+    except ImportError:
+        pil = "no (JPEG in the viewer: sudo apt install python3-pil python3-pil.imagetk)"
+    shots = [t for t in ("gnome-screenshot", "spectacle", "xfce4-screenshooter", "grim", "scrot", "import") if shutil.which(t)]
+    add(f"  viewer      Pillow {pil}; mpv {'yes' if shutil.which('mpv') else 'no'}")
+    add(f"  screenshot  tools: {', '.join(shots) or 'none (the desktop screenshot service is tried)'}")
     apps = _safe(catalog.load_apps, [])
     if isinstance(apps, list):
         cats = catalog.build_categories(apps)
