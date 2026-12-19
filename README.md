@@ -23,14 +23,15 @@ New users get a short **setup wizard**: look (theme, accent), tap sounds, the de
 Every page shows the one or two things you usually want, as big buttons and switches. The deeper options sit in a collapsed **Advanced** drawer at the bottom of the page (tap it to slide it open). **Hold** a tile or an app for extra actions.
 
 ### Physical keyboard
-**Ctrl+Alt+R** restarts Tapdeck, also when it hangs. **Arrow keys** move a white highlight between tiles, rows and buttons (lists scroll along), **Tab** / **Shift+Tab** step in reading order, **Enter** or **Space** presses, **Backspace** goes back, **Esc** closes dialogs. Typing letters anywhere jumps into search. **↑** on the top row opens quick settings, **↓** closes them. After **Back**, the tile you came from stays marked.
+**Ctrl+Alt+R** restarts Tapdeck, also when it hangs. **Arrow keys** move a white highlight between tiles, rows and buttons (lists scroll along), **Tab** / **Shift+Tab** step in reading order, **Enter** or **Space** presses, **Backspace** goes back, **Esc** closes dialogs. Typing letters anywhere jumps into search, which finds apps, settings **and files** in your home folder. In Files, typing filters the folder; in the text viewer it searches the text (Enter = next match). Esc clears a filter or search first, then goes back. **System → Keyboard shortcuts** lists them all. **↑** on the top row opens quick settings, **↓** closes them. After **Back**, the tile you came from stays marked.
 
 ### Sound, keyboard, power
 - **Sounds**: a soft click on every tap and on Enter, a lighter tick for the arrow keys, and a short chime while you move the volume slider so you hear the new level (Look & feel → Tap sound: off / soft / medium / loud).
 - The desktop's own **on-screen keyboard** can be turned off (wizard, or Look & feel) and back on.
 - **Power → Advanced → Really power off (Pi 5)**: if Power off only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown.
 - **Low battery**: a notice at 15 %, and at 5 % one with a Power off button (again after charging).
-- **Stuck?** Quick settings → **Restart Tapdeck**, or Ctrl+Alt+R. **System → Check keys & sound** shows whether key presses arrive, which keyboards the system sees, and tests the sound players.
+- **Missed a notice?** System → **Recent notices** lists the last ones with their times.
+- **Stuck?** Quick settings → **Restart Tapdeck**, or Ctrl+Alt+R. Only one Tapdeck runs at a time. **System → Check keys & sound** shows whether key presses arrive, which keyboards the system sees, and tests the sound players.
 - The mouse pointer is hidden in full screen, and full screen comes back by itself if a swipe drops it.
 
 ### Plug-in notices
@@ -46,6 +47,7 @@ Optional Tapdeck-styled login screen (SDDM, KDE's login screen): System → Star
 **Drag down from the status bar** (the panel follows your finger) or **tap the status bar** (the ▾ on the right) and a panel slides down: big **Wi-Fi** and **Bluetooth** toggles (hold one to open its full page), **brightness** and **volume** sliders (tap the speaker to mute), **Power saver / Balanced / Performance**, and shortcuts to Update, Terminal, Display and Power. Tap outside it, the grip, or Back to close it.
 
 ### Wi-Fi tile
+Hotel or café Wi-Fi with a login page is detected after you join it, with a **Log in** button that opens the network's login page.
 Status first: **connected network, mode (Normal / Monitor), signal, channel, IP**, per interface (switch between `wlan0`, `wlan1`, … when you have a USB adapter).
 - **Wi-Fi on/off** switch
 - **Monitor mode** switch. Tapdeck checks `iw phy` and greys the switch out when the adapter can't do it. (The Pi's built-in Wi-Fi usually can't; most USB adapters can.) Turning it off puts the interface back in normal mode and hands it back to NetworkManager.
@@ -68,6 +70,7 @@ One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt auto
 - **Advanced**: full upgrade or safe upgrade (never removes packages), autoremove on/off, cache cleaning on/off, and **Repair interrupted installs** (`dpkg --configure -a`, then `apt -f install`).
 
 ### Monitor tile
+With a battery that reports it: battery %, charging state and time left / until full under the cards.
 Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **storage**, coloured green / yellow / red. If a **fan** is found (Pi 5 fan): its speed and **Automatic / Quiet / Cool / Full speed** (written to `config.txt`, with a backup; fully active after a restart). Uptime and load underneath, and a warning when the Pi reports under-voltage or throttling (`vcgencmd`). **Advanced**: per-core load, network speed, and the busiest processes; tap one to end it (asks first; processes of other users need your password).
 
 ### Tapdeck terminal
