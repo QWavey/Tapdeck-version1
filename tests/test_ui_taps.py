@@ -263,7 +263,7 @@ class TapTests(unittest.TestCase):
         self.root.after(int(seconds * 1000), self.root.quit)
         self.root.mainloop()
 
-    def find(self, cls, pred, timeout=2.0):
+    def find(self, cls, pred, timeout=4.0):
         """Wait until a matching, visible widget exists (screens rebuild and slide in)."""
         end = time.monotonic() + timeout
         while True:

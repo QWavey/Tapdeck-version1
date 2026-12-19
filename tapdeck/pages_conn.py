@@ -294,7 +294,8 @@ class WifiPage:
             return
         self.app.ask_text(f"Password for {n['ssid']}", "Wi-Fi password", secret=True, ok_label="Connect",
                           on_submit=lambda pw, dlg: (dlg.close(), self._do_connect(n["ssid"], pw, hidden)),
-                          validate=lambda pw: None if len(pw) >= 8 or len(pw) == 0 else "WPA passwords have at least 8 characters")
+                          validate=lambda pw: None if len(pw) >= 8 or len(pw) in (0, 5, 13) else
+                          "WPA: at least 8 characters (old WEP keys: 5 or 13)")
 
     def _do_connect(self, ssid, pw, hidden=False):
         app = self.app
@@ -454,7 +455,17 @@ class WifiPage:
                     command=lambda: self._share(netmod.HOTSPOT, "WPA", ssid=hs.get("ssid"))).pack(fill="x")
             Row(holder, p, "Hotspot name & password", f"now: {hs['ssid']}" if hs.get("ssid") else "not set up yet",
                 icon="wifi", font=app.f_bold, small=app.f_small, height=62, width=500,
-                command=lambda: self._ask_hotspot(lambda ssid, pw: self._start_hotspot(ssid, pw))).pack(fill="x")
+                command=self._hotspot_settings).pack(fill="x")
+
+    def _hotspot_settings(self):
+        """Changing name/password (re)starts the hotspot: say so first when it is off (Wi-Fi stops)."""
+        hs = self.st.get("hotspot") or {}
+        go = lambda: self._ask_hotspot(lambda ssid, pw: self._start_hotspot(ssid, pw))
+        if hs.get("active"):
+            go()
+        else:
+            self.app.confirm("Start the hotspot?", "Saving a new name and password starts the hotspot now. "
+                             f"{self.iface} then stops being connected to Wi-Fi.", "Continue", go)
 
     def _share(self, conn_name, security, ssid=None):
         """Show a QR code phones can scan to join. Needs the saved password (may ask for sudo)."""
