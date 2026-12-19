@@ -532,5 +532,20 @@ class AptProblemTests(unittest.TestCase):
         self.assertEqual(updater.explain(["E: something new"]), (None, None))
 
 
+class SettingsRecoveryTests(unittest.TestCase):
+    def test_broken_file_falls_back_to_backup(self):
+        import tempfile
+        from tapdeck.settings import Settings
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "settings.json")
+        s = Settings(path)
+        s.set("theme", "light")
+        s.set("columns", 2)
+        with open(path, "w") as fh:
+            fh.write("{broken")
+        again = Settings(path)
+        self.assertEqual(again["theme"], "light")       # from the backup: only the last change is lost
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -87,15 +87,18 @@ class Settings:
     def __init__(self, path=None):
         self.path = path or config_file()
         self.data = dict(DEFAULTS)
-        try:
-            with open(self.path, encoding="utf-8") as fh:
-                loaded = json.load(fh)
+        # the main file, else the backup kept from the save before (power lost mid-write, broken file)
+        for candidate in (self.path, self.path + ".bak"):
+            try:
+                with open(candidate, encoding="utf-8") as fh:
+                    loaded = json.load(fh)
+            except (OSError, ValueError):
+                continue
             if isinstance(loaded, dict):
                 for k, v in loaded.items():
                     if k in DEFAULTS and type(v) is type(DEFAULTS[k]):
                         self.data[k] = v
-        except (OSError, ValueError):
-            pass
+                break
         if self.data["accent"] not in ACCENTS:
             self.data["accent"] = DEFAULTS["accent"]
         if self.data["theme"] not in THEMES:
@@ -127,6 +130,11 @@ class Settings:
                 os.chmod(tmp, 0o600)    # may hold a GitHub token: owner only
             except OSError:
                 pass
+            if os.path.exists(self.path):
+                try:
+                    os.replace(self.path, self.path + ".bak")     # the last good file, for the loader
+                except OSError:
+                    pass
             os.replace(tmp, self.path)
         except OSError:
             pass
