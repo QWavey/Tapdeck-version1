@@ -163,6 +163,33 @@ class TapTests(unittest.TestCase):
         app.sessions = []
         app.s.set("awake_apps", False)
 
+    def test_files_show_more_and_filter(self):
+        import os
+        from tapdeck.ui import Button, Row
+        app = self.app
+        big = os.path.join(app.files_backend.root, "many")
+        os.makedirs(big, exist_ok=True)
+        for i in range(120):
+            open(os.path.join(big, f"scan-{i:03d}.txt"), "w").close()
+        app.go("files", path=big, direction=0)
+        self.pump(0.4)
+        rows = lambda: [w for w in self._all(app.body) if isinstance(w, Row) and w.title.startswith("scan-")]
+        self.assertEqual(len(rows()), 80)
+        more = next(w for w in self._all(app.body) if isinstance(w, Button) and w.text.startswith("Show "))
+        self.assertEqual(more.text, "Show 40 more")
+        more._fire()
+        self.pump(0.3)
+        self.assertEqual(len(rows()), 120)
+        ev = lambda ch: type("E", (), {"widget": app.root, "keysym": ch, "char": ch, "state": 0})()
+        for ch in "11":
+            app._key(ev(ch))
+        self.pump(0.3)
+        self.assertEqual(sorted(w.title for w in rows()), ["scan-011.txt", "scan-110.txt", "scan-111.txt",
+                                                           "scan-112.txt", "scan-113.txt", "scan-114.txt",
+                                                           "scan-115.txt", "scan-116.txt", "scan-117.txt",
+                                                           "scan-118.txt", "scan-119.txt"])
+        self.assertEqual(self.errors, [])
+
     def test_wizard_next_back_theme_skip(self):
         from tapdeck import wizard
         self.app.s.set("welcomed", False)
