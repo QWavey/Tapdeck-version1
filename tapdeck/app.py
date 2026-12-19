@@ -346,6 +346,24 @@ class Tapdeck(MainPages):
     def _set_status(self, snap):
         self.status = snap
         self._draw_status()
+        self._battery_check(snap.get("battery"), snap.get("charging"))
+
+    def _battery_check(self, pct, charging):
+        """Warn once at 15 % and once at 5 % (with Power off), again only after it was charged."""
+        if pct is None:
+            return
+        warned = getattr(self, "_bat_warned", set())
+        self._bat_warned = warned
+        if charging or pct > 20:
+            warned.clear()                         # plugged in / charged: warn again next time
+            return
+        if pct <= 5 and 5 not in warned:
+            warned.update((5, 15))
+            self.notify(f"Battery {pct} %: the PocketTerm will switch off soon. Save your work or plug it in.",
+                        "Power off", lambda: self.go("sys_power"), seconds=15)
+        elif pct <= 15 and 15 not in warned:
+            warned.add(15)
+            self.notify(f"Battery low: {pct} %. Plug in the charger soon.", seconds=8)
 
     def _draw_status(self):
         c = getattr(self, "status_bar", None)

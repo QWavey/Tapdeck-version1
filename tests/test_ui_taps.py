@@ -113,6 +113,20 @@ class TapTests(unittest.TestCase):
         self.assertIn(b"l", got)
         self.assertIn(b"\x7f", got)
 
+    def test_low_battery_warns_once_until_charged(self):
+        app, shown = self.app, []
+        app.notify = lambda text, *a, **k: shown.append(text)
+        for pct in (40, 15, 14, 12):
+            app._battery_check(pct, False)
+        self.assertEqual(len(shown), 1, shown)                       # once at 15 %
+        app._battery_check(5, False)
+        app._battery_check(4, False)
+        self.assertEqual(len(shown), 2, shown)                       # once at 5 %
+        self.assertIn("switch off soon", shown[-1])
+        app._battery_check(30, True)                                 # charged
+        app._battery_check(14, False)
+        self.assertEqual(len(shown), 3, shown)                       # warns again after charging
+
     def test_wizard_next_back_theme_skip(self):
         from tapdeck import wizard
         self.app.s.set("welcomed", False)
