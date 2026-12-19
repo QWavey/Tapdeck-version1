@@ -152,14 +152,24 @@ def scan(iface=None, rescan=True):
     return res
 
 
-def known_networks():
+def saved_profiles():
+    """{ssid: profile name} for saved Wi-Fi profiles. The profile name often equals the SSID, but not
+    always ("MyNet 1"), so the SSID is read from each profile."""
     rc, out = run_user(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"])
-    names = set()
+    profiles = {}
     for line in out.splitlines() if rc == 0 else []:
         f = split_terse(line)
         if len(f) >= 2 and f[1] in ("802-11-wireless", "wifi"):
-            names.add(f[0])
-    return names
+            rc2, ssid = run_user(["nmcli", "-g", "802-11-wireless.ssid", "connection", "show", "id", f[0]], timeout=8)
+            ssid = ssid.strip().replace("\\:", ":") if rc2 == 0 and ssid.strip() else f[0]
+            profiles.setdefault(ssid, f[0])
+    return profiles
+
+
+def known_networks():
+    """SSIDs (and profile names) that have a saved profile."""
+    prof = saved_profiles()
+    return set(prof) | set(prof.values())
 
 
 # ------------------------------------------------------------ actions -> (ok, message, needs_root)
@@ -208,8 +218,12 @@ def explain_nmcli(out):
 
 
 def connect(ssid, password=None, iface=None, hidden=False):
-    if ssid in known_networks() and not password:
-        return _act(["nmcli", "connection", "up", "id", ssid], timeout=60)
+    prof = saved_profiles() if not password else {}
+    if not password and (ssid in prof or ssid in prof.values()):
+        argv = ["nmcli", "connection", "up", "id", prof.get(ssid, ssid)]
+        if iface:
+            argv += ["ifname", iface]                # the adapter you chose, not whichever NM picks
+        return _act(argv, timeout=60)
     argv = ["nmcli", "device", "wifi", "connect", ssid]
     if password:
         argv += ["password", password]

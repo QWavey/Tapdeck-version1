@@ -609,5 +609,24 @@ class RescueMatchTests(unittest.TestCase):
                 self.assertEqual(rescue._is_tapdeck(1234), want, cmd)
 
 
+class SavedProfileTests(unittest.TestCase):
+    def test_profile_found_by_ssid_and_joined_on_chosen_adapter(self):
+        from unittest import mock
+        from tapdeck import net
+
+        def fake(argv, timeout=None):
+            if argv[:4] == ["nmcli", "-t", "-f", "NAME,TYPE"]:
+                return 0, "MyNet 1:802-11-wireless\nWired:802-3-ethernet\n"
+            if "802-11-wireless.ssid" in argv:
+                return 0, "MyNet\n"
+            return 0, ""
+        calls = []
+        with mock.patch.object(net, "run_user", fake), \
+                mock.patch.object(net, "_act", lambda argv, timeout=45: (calls.append(argv), (True, "", False))[1]):
+            self.assertEqual(net.saved_profiles(), {"MyNet": "MyNet 1"})
+            net.connect("MyNet", None, "wlan1")
+        self.assertEqual(calls[-1], ["nmcli", "connection", "up", "id", "MyNet 1", "ifname", "wlan1"])
+
+
 if __name__ == "__main__":
     unittest.main()
