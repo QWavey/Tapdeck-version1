@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.15
+- Fixed: a saved Wi-Fi network whose profile has a different name (e.g. "MyNet 1") wasn't recognised, so its password was asked again; saved networks now join on the adapter you chose.
+
 ## 1.12.14
 - Fixed: Wi-Fi password entry refused 5- and 13-character WEP keys.
 - Changed: "Hotspot name & password" asks first when the hotspot is off, because saving starts it and stops the Wi-Fi connection.
