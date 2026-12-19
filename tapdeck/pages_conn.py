@@ -900,6 +900,10 @@ class UpdatePage:
         SwitchRow(body, p, "Check automatically", "every 3 hours: new Tapdeck version and system updates (shows a notice)",
                   app.s["auto_update"], lambda v: app.s.set("auto_update", v), font=app.f_bold,
                   small=app.f_small).pack(fill="x", pady=(4, 0))
+        SwitchRow(body, p, "Install Tapdeck updates automatically",
+                  "a new Tapdeck version is installed in the background; you choose when to restart",
+                  app.s["auto_install"], lambda v: app.s.set("auto_install", v), font=app.f_bold,
+                  small=app.f_small).pack(fill="x", pady=(4, 0))
         has = bool(app.s["github_token"])
         Row(body, p, "GitHub token for Tapdeck updates", ("token saved · tap to change or remove" if has else
             "only needed while the repository is private and gh isn't logged in"), icon="key",

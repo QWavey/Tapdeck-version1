@@ -1071,11 +1071,26 @@ class Tapdeck(MainPages):
                 return
             if "apt" in res:                      # 0 too: clears an old count on the home tile
                 self.s.set("updates_available", res["apt"])
-            if res.get("tapdeck"):
+            if res.get("tapdeck") and self.s["auto_install"] and not getattr(self, "_auto_installing", False):
+                self._auto_install(res["tapdeck"])
+            elif res.get("tapdeck"):
                 self.notify(f"Tapdeck {res['tapdeck']} is available", "Update", lambda: self.go("update"))
             elif res.get("apt"):
                 self.notify(f"{res['apt']} system updates available", "Update", lambda: self.go("update"))
         self.bg(work, done)
+
+    def _auto_install(self, tag):
+        """Install a new Tapdeck release quietly; the running one keeps working until you restart."""
+        self._auto_installing = True
+
+        def done(res):
+            self._auto_installing = False
+            if isinstance(res, str):
+                self.notify(f"Tapdeck {tag} is installed. Restart to use it.", "Restart", self._restart, seconds=20)
+            else:
+                self.notify(f"Tapdeck {tag} could not be installed automatically", "Update",
+                            lambda: self.go("update"))
+        self.bg(lambda: self.selfupdate.install_release(tag, self.s["github_token"] or None, lambda t: None), done)
 
     def reboot_required(self):
         if self.preview:

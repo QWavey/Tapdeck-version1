@@ -127,6 +127,21 @@ class TapTests(unittest.TestCase):
         app._battery_check(14, False)
         self.assertEqual(len(shown), 3, shown)                       # warns again after charging
 
+    def test_auto_install_notices(self):
+        app, shown = self.app, []
+        app.notify = lambda text, label=None, fn=None, **k: shown.append((text, label))
+        app.selfupdate.install_release = lambda tag, token=None, log=None: "/tmp/src"
+        app._auto_install("v9.9.9")
+        self.pump(0.5)
+        self.assertEqual(shown[-1], ("Tapdeck v9.9.9 is installed. Restart to use it.", "Restart"))
+        def fail(*a, **k):
+            raise RuntimeError("no network")
+        app.selfupdate.install_release = fail
+        app._auto_install("v9.9.10")
+        self.pump(0.5)
+        self.assertIn("could not be installed", shown[-1][0])
+        self.assertFalse(app._auto_installing)
+
     def test_wizard_next_back_theme_skip(self):
         from tapdeck import wizard
         self.app.s.set("welcomed", False)
