@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.1
+- Added: hold a terminal tab to rename it, kill or restart its program, or close it.
+- Added: in Files, typing filters the folder (Backspace deletes, Esc clears).
+- Added Update → Advanced → Install Tapdeck updates automatically (off by default): new versions install in the background, then Tapdeck offers Restart.
+
 ## 1.12.0
 - Added a notice when the keyboard disconnects, pointing to the reset button on its back.
 - Added Copy / Move and "Paste here" in Files (e.g. onto the USB stick); nothing is ever overwritten.

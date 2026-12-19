@@ -62,7 +62,7 @@ Power **on/off** switch (unblocks rfkill if needed), the connected device, paire
 ### Update tile
 One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt autoremove -y && apt clean` in the background with a progress bar (step 1–4 and percent from apt itself), the current package, a **Show details** log, and a summary at the end ("12 packages upgraded, 2 removed"). You can leave the page; the status bar shows "updating 45%". Configuration-file questions keep your current file, so nothing can hang waiting for input.
 - Offline? The page says **No internet connection** and offers Open Wi-Fi.
-- **Check automatically** (Advanced, on by default): every 3 hours a notice when a new Tapdeck version or system updates are available.
+- **Check automatically** (Advanced, on by default): every 3 hours a notice when a new Tapdeck version or system updates are available. **Install Tapdeck updates automatically** (Advanced, off by default) installs new versions in the background and offers Restart.
 - **Check for updates** only refreshes the package lists and shows what would be upgraded (old → new version).
 - When an update needs a restart, a banner with **Reboot** appears.
 - **Advanced**: full upgrade or safe upgrade (never removes packages), autoremove on/off, cache cleaning on/off, and **Repair interrupted installs** (`dpkg --configure -a`, then `apt -f install`).
@@ -71,7 +71,7 @@ One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt auto
 Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **storage**, coloured green / yellow / red. If a **fan** is found (Pi 5 fan): its speed and **Automatic / Quiet / Cool / Full speed** (written to `config.txt`, with a backup; fully active after a restart). Uptime and load underneath, and a warning when the Pi reports under-voltage or throttling (`vcgencmd`). **Advanced**: per-core load, network speed, and the busiest processes; tap one to end it (asks first; processes of other users need your password).
 
 ### Tapdeck terminal
-**Hold** on the text and drag to mark it, then tap **Copy** (also in the file viewer). Grey background and yellow text ("Graphite Gold", picked from [the palette concepts](concepts/terminal-palettes.html)); while you type, a command the shell knows turns **blue** and an unknown one **red** (zsh syntax highlighting, installed automatically). A root session (`sudo -i`) shows `root` in green and `#` on its tab; `exit` closes the tab. ⋯ also has **Paste** and **Copy visible text**.
+**Hold a tab** to rename it, kill or restart its program, or close it. **Hold** on the text and drag to mark it, then tap **Copy** (also in the file viewer). Grey background and yellow text ("Graphite Gold", picked from [the palette concepts](concepts/terminal-palettes.html)); while you type, a command the shell knows turns **blue** and an unknown one **red** (zsh syntax highlighting, installed automatically). A root session (`sudo -i`) shows `root` in green and `#` on its tab; `exit` closes the tab. ⋯ also has **Paste** and **Copy visible text**.
 Terminal apps open in Tapdeck's own terminal page (and the nav-bar **Terminal** button opens a shell there): colours, full-screen apps, tabs for several sessions, a touch key row (Esc, Tab, Ctrl, Alt, arrows), the on-screen keyboard (⌨), drag to scroll back. When a program ends: **Restart** or **Close**. ⋯ → **Open this in the desktop's terminal** for a normal one; System → Terminal → *Apps open in* switches all apps to the desktop's terminal.
 
 ### App page
