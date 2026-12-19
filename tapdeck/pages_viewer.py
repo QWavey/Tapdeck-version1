@@ -364,6 +364,10 @@ def load_image(path, max_w, max_h):
     try:
         from PIL import Image, ImageTk
         with Image.open(path) as im:
+            try:
+                im.draft("RGB", (max_w, max_h))     # JPEG: decode at reduced size (big photos open fast)
+            except Exception:
+                pass
             im.thumbnail((max_w, max_h))
             return ImageTk.PhotoImage(im.convert("RGBA") if im.mode not in ("RGB", "RGBA") else im.copy()), ""
     except ImportError:
