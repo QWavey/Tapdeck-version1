@@ -9,7 +9,8 @@ from .monitor import human_bytes
 from .ui import Button, Expander, Row, Segmented, SwitchRow
 
 KIND_ICON = {"folder": "folder", "text": "doc", "image": "image", "media": "media", "capture": "sniff", "file": "doc"}
-MAX_ROWS = 300
+MAX_ROWS = 300      # never more than this in one folder view
+FIRST_ROWS = 80     # drawn at once; "Show more" adds the rest (each row is a widget: slow on the Pi)
 
 
 def _short(path, home):
@@ -115,19 +116,43 @@ class FilesPage:
             entries = [e for e in entries if flt in e["name"].lower()]
             if not entries:
                 tk.Label(f, text="Nothing here matches the filter.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=12)
-        for e in (entries or [])[:MAX_ROWS]:
-            k = files.kind(e)
-            sub = "folder" if e["dir"] else f"{human_bytes(e['size'])} · {time.strftime('%d %b %H:%M', time.localtime(e['mtime']))}"
-            Row(f, p, e["name"], sub, icon=KIND_ICON[k], font=app.f_bold, small=app.f_small,
-                chevron=e["dir"], height=58, width=500,
-                command=(lambda e=e: app.go("files", path=e["path"])) if e["dir"] else (lambda e=e: self.tap(e)),
-                on_long=lambda e=e: self.menu(e)).pack(fill="x")
-        if entries and len(entries) > MAX_ROWS:
-            tk.Label(f, text=f"Showing the first {MAX_ROWS} of {len(entries)} items.", bg=p["bg"], fg=p["mut"],
-                     font=app.f_small).pack(pady=4)
-        tk.Frame(f, bg=p["bg"], height=8).pack()
+        self._rows_shown = 0
+        self._entries = entries or []
+        self._more_btn = None
+        self._tail = None
+        self._add_rows(FIRST_ROWS)
+        self._tail = tk.Frame(f, bg=p["bg"], height=8)
+        self._tail.pack()
         Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
                  sub="hidden files, sorting, new folder").pack(fill="x", pady=(4, 10))
+
+    def _add_rows(self, n):
+        app, p, f = self.app, self.app.pal, self.area.inner
+        if self._more_btn is not None and self._more_btn.winfo_exists():
+            self._more_btn.destroy()
+        start, end = self._rows_shown, min(len(self._entries), self._rows_shown + n, MAX_ROWS)
+        before = getattr(self, "_tail", None)
+        for e in self._entries[start:end]:
+            k = files.kind(e)
+            sub = "folder" if e["dir"] else f"{human_bytes(e['size'])} · {time.strftime('%d %b %H:%M', time.localtime(e['mtime']))}"
+            row = Row(f, p, e["name"], sub, icon=KIND_ICON[k], font=app.f_bold, small=app.f_small,
+                      chevron=e["dir"], height=58, width=500,
+                      command=(lambda e=e: app.go("files", path=e["path"])) if e["dir"] else (lambda e=e: self.tap(e)),
+                      on_long=lambda e=e: self.menu(e))
+            row.pack(fill="x", before=before) if before is not None and before.winfo_exists() else row.pack(fill="x")
+        self._rows_shown = end
+        rest = min(len(self._entries), MAX_ROWS) - end
+        if rest > 0:
+            self._more_btn = Button(f, p, f"Show {rest} more", font=app.f_small, height=50, width=300,
+                                    command=lambda: self._add_rows(MAX_ROWS))
+            if before is not None and before.winfo_exists():
+                self._more_btn.pack(fill="x", pady=4, before=before)
+            else:
+                self._more_btn.pack(fill="x", pady=4)
+        elif len(self._entries) > MAX_ROWS:
+            tk.Label(f, text=f"Showing the first {MAX_ROWS} of {len(self._entries)} items: type to filter.",
+                     bg=p["bg"], fg=p["mut"], font=app.f_small).pack(pady=4, before=before) if before is not None \
+                else None
 
     def _advanced(self, body):
         app, p = self.app, self.app.pal

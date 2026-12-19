@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.7
+- Improved: big folders open about 4× faster in Files (the first 80 items, then "Show more").
+- Improved: large photos open faster in the picture viewer.
+
 ## 1.12.6
 - Fixed: since 1.12.3, programs started in a terminal tab (apps, scans) could keep running after the tab was closed, because they ignored the hang-up signal Tapdeck sends.
 
