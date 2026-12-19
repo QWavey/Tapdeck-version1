@@ -593,5 +593,21 @@ class SoundRetryTests(unittest.TestCase):
         self.assertEqual(sound._player["retry_at"], 0)                 # the Check page's test: try again now
 
 
+class RescueMatchTests(unittest.TestCase):
+    def test_only_tapdeck_itself_counts(self):
+        from unittest import mock
+        from tapdeck import rescue
+        cases = {b"python3\0-m\0tapdeck\0--windowed\0": True,
+                 b"/home/kali/.local/bin/tapdeck\0": True,
+                 b"/usr/bin/python3\0/home/kali/.local/bin/tapdeck\0": True,
+                 b"nano\0tapdeck-notes.txt\0": False,
+                 b"less\0/home/kali/.cache/tapdeck/hang.log\0": False,
+                 b"python3\0-m\0tapdeck\0--restart\0": False,
+                 b"bash\0-c\0cd tapdeck && make\0": False}
+        for cmd, want in cases.items():
+            with mock.patch("builtins.open", mock.mock_open(read_data=cmd)):
+                self.assertEqual(rescue._is_tapdeck(1234), want, cmd)
+
+
 if __name__ == "__main__":
     unittest.main()
