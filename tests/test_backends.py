@@ -572,5 +572,26 @@ class BatteryDetailTests(unittest.TestCase):
         self.assertIsNone(battery_details(tempfile.mkdtemp()))
 
 
+class SoundRetryTests(unittest.TestCase):
+    def test_no_player_retries_later_and_test_resets(self):
+        import time
+        from unittest import mock
+        from tapdeck import sound
+        sound._player.update(argv=None, checked=False, busy=False, retry_at=0)
+        with mock.patch.object(sound.shutil, "which", lambda n: None), \
+                mock.patch.object(sound.os, "name", "posix"):
+            sound._last[0] = 0
+            sound.play("medium")
+            for _ in range(50):                    # the check runs in a thread
+                if not sound._player["busy"]:
+                    break
+                time.sleep(0.02)
+            self.assertFalse(sound._player["checked"])                 # nothing worked: not given up for good
+            self.assertGreater(sound._player["retry_at"], time.monotonic())
+            res = sound.test()
+            self.assertTrue(all(not ok for _, ok, _ in res))
+        self.assertEqual(sound._player["retry_at"], 0)                 # the Check page's test: try again now
+
+
 if __name__ == "__main__":
     unittest.main()
