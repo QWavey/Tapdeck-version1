@@ -565,9 +565,20 @@ class Tapdeck(MainPages):
             return False
         return True
 
+    def page_key(self, e):
+        """A page that handles typing itself (Files filter) gets the key first."""
+        page = getattr(self, "current_page", None)
+        if self.overlay is None and page is not None and hasattr(page, "handle_key") and \
+                not isinstance(e.widget, (tk.Entry, tk.Text)):
+            try:
+                return bool(page.handle_key(e))
+            except tk.TclError:
+                return False
+        return False
+
     def _key(self, e):
         # typing a letter anywhere outside a text field starts a search
-        if self.terminal_key(e):
+        if self.terminal_key(e) or self.page_key(e):
             return "break"
         if isinstance(e.widget, (tk.Entry, tk.Text)) or self.overlay:
             return

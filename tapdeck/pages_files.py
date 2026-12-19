@@ -49,8 +49,31 @@ class FilesPage:
                    font=app.f_small, height=46, width=380, command=self._paste).pack(side="left", expand=True, fill="x")
             Button(bar, p, "Cancel", font=app.f_small, height=46, width=110,
                    command=lambda: (setattr(app, "file_clip", None), app.refresh())).pack(side="left", padx=(6, 0))
+        self.filter = ""
+        self.filter_lbl = tk.Label(app.body, text="", bg=p["bg"], fg=p["acc"], font=app.f_bold, anchor="w")
         self.area = app.scroll()
         self.render()
+
+    def handle_key(self, e):
+        """Typing filters this folder; Backspace deletes, Esc clears. False = not handled."""
+        if e.keysym == "BackSpace":
+            if not self.filter:
+                return False                     # Backspace with no filter: normal Back
+            self.filter = self.filter[:-1]
+        elif e.keysym == "Escape" and self.filter:
+            self.filter = ""
+        elif e.char and len(e.char) == 1 and e.char.isprintable() and not (e.state & 0x4):
+            self.filter += e.char
+        else:
+            return False
+        if self.filter:
+            self.filter_lbl.configure(text=f"Filter: {self.filter}   (Backspace deletes · Esc clears)")
+            if not self.filter_lbl.winfo_ismapped():
+                self.filter_lbl.pack(fill="x", padx=14, before=self.area)
+        else:
+            self.filter_lbl.pack_forget()
+        self.render()
+        return True
 
     def _paste(self):
         app = self.app
@@ -82,6 +105,11 @@ class FilesPage:
             entries = None
         if entries is not None and not entries:
             tk.Label(f, text="This folder is empty.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=12)
+        flt = getattr(self, "filter", "").lower()
+        if flt and entries:
+            entries = [e for e in entries if flt in e["name"].lower()]
+            if not entries:
+                tk.Label(f, text="Nothing here matches the filter.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=12)
         for e in (entries or [])[:MAX_ROWS]:
             k = files.kind(e)
             sub = "folder" if e["dir"] else f"{human_bytes(e['size'])} · {time.strftime('%d %b %H:%M', time.localtime(e['mtime']))}"

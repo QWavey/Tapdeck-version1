@@ -27,6 +27,8 @@ class KeyNav:
                 return None          # let text fields handle their own keys
             if getattr(self.app, "terminal_key", None) and self.app.terminal_key(e):
                 return "break"       # the Terminal page: arrows, Enter, Backspace go to the shell
+            if getattr(self.app, "page_key", None) and self.app.page_key(e):
+                return "break"       # e.g. Backspace edits the Files filter
             fn()
             return "break"
         return handler
