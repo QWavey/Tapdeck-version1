@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.17
+- Changed: while pairing, Tapdeck reminds you to confirm on the device if it asks.
+
 ## 1.12.16
 - Fixed: Wi-Fi networks with umlauts or emoji in their name showed no signal strength for the connected adapter.
 
