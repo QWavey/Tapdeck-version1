@@ -61,6 +61,12 @@ def claim_single_instance():
     fh.write(str(os.getpid()))
     fh.flush()
     _lock_fh.append(fh)                           # keep it open (and locked) for the whole run
+    try:
+        # back to normal: ignoring SIGHUP was only needed while the old Tapdeck closed; programs
+        # started from now on (shells in terminal tabs) inherit this and must be hang-up-able
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+    except (ValueError, OSError):
+        pass
 
 
 def write_pid():

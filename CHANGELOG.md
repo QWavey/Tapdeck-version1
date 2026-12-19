@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.6
+- Fixed: since 1.12.3, programs started in a terminal tab (apps, scans) could keep running after the tab was closed, because they ignored the hang-up signal Tapdeck sends.
+
 ## 1.12.5
 - Added Terminal ⋯ → Save output to a file: the whole scrollback and screen as text in Documents.
 - Added System → Terminal → Save each tab's output when it closes (off by default): logs go to Documents/terminal-logs, also when Tapdeck restarts.
