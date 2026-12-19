@@ -566,6 +566,12 @@ class MainPages:
         ("Terminal", "every key goes to the shell; hold text to copy"),
     ]
 
+    def show_notices(self):
+        log = getattr(self, "notice_log", [])
+        text = "\n".join(f"{t}  {msg.replace(chr(10), ' · ')}"[:110] for t, msg in log[:12]) or \
+            "No notices since Tapdeck started."
+        self.sheet("Recent notices", text, [], close_label="Close")
+
     def show_shortcuts(self):
         self.sheet("Keyboard shortcuts", "\n".join(f"{k}:  {v}" for k, v in self.SHORTCUTS), [], close_label="Close")
 
@@ -604,6 +610,7 @@ class MainPages:
             ("refresh", "Reload app list", f"{len(self.apps)} apps from the desktop menu", self._reload),
             ("power", "Power", "reboot, power off, lock, log out", lambda: self.go("sys_power")),
             ("door", "Startup", "boot straight into Tapdeck, stay on top", lambda: self.go("sys_startup")),
+            ("info", "Recent notices", "devices, battery, updates you may have missed", self.show_notices),
             ("kbd", "Keyboard shortcuts", "Ctrl+Alt+R, arrows, type to search…", self.show_shortcuts),
             ("kbd", "Check keys & sound", "if typing or sound doesn't work: shows why", lambda: self.go("diag")),
             ("info", "About", "version, desktop, settings file", lambda: self.go("sys_about")),

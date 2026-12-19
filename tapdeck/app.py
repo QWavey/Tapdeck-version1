@@ -990,7 +990,13 @@ class Tapdeck(MainPages):
         return ""
 
     def notify(self, text, action_label=None, action=None, seconds=5.5):
-        """Banner under the status bar for a few seconds, with an optional button."""
+        """Banner under the status bar for a few seconds, with an optional button.
+        Also kept in System → Recent notices (banners are easy to miss)."""
+        log = getattr(self, "notice_log", None)
+        if log is None:
+            log = self.notice_log = []
+        log.insert(0, (time.strftime("%H:%M"), text))
+        del log[30:]
         p = self.pal
         old = getattr(self, "_banner", None)
         if old is not None and old.winfo_exists():
