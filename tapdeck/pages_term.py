@@ -161,6 +161,7 @@ class TerminalPage:
             acts.append(("Open this in the desktop's terminal", "normal", lambda: a.open_external(s.title, s.command)))
         acts += [("Paste", "normal", self._paste), ("Copy visible text", "normal", self._copy),
                  ("Save output to a file", "normal", self._save),
+                 ("Saved commands", "normal", self._snippets),
                  ("Bigger text", "normal", lambda: self._font(+2)), ("Smaller text", "normal", lambda: self._font(-2))]
         if s is not None:
             acts.append(("Close this session" if s.alive else "Remove this tab", "danger", lambda: a.term_close(s)))
@@ -208,6 +209,41 @@ class TerminalPage:
             else:
                 s.write(data.replace("\n", "\r").encode("utf-8"))
         self._grab_keys()
+
+    def _snippets(self):
+        """Your own saved commands: tap one to type it (no Enter, so you can still edit it)."""
+        a = self.app
+        snips = list(a.s["snippets"])
+        acts = [(c if len(c) <= 34 else c[:33] + "…", "normal", lambda c=c: self._type(c)) for c in snips[:8]]
+        acts.append(("Save a new command…", "primary", self._add_snippet))
+        if snips:
+            acts.append(("Remove one…", "normal", self._remove_snippet))
+        a.sheet("Saved commands", "Tap one to type it into the terminal (then edit or press Enter)." if snips else
+                "Save commands you type often, e.g. long ones with options.", acts, close_label="Close")
+
+    def _type(self, text):
+        s = self.session()
+        if s is not None and s.alive:
+            s.write(text.encode("utf-8"))
+        self._grab_keys()
+
+    def _add_snippet(self):
+        a = self.app
+
+        def done(text, dlg):
+            text = text.strip()
+            dlg.close()
+            if text:
+                a.s.set("snippets", ([text] + [x for x in a.s["snippets"] if x != text])[:20])
+                a.toast("Saved: Terminal ⋯ → Saved commands")
+        a.ask_text("Save a command", "The command, exactly as you would type it", on_submit=done, ok_label="Save")
+
+    def _remove_snippet(self):
+        a = self.app
+        acts = [(c if len(c) <= 34 else c[:33] + "…", "danger",
+                 lambda c=c: (a.s.set("snippets", [x for x in a.s["snippets"] if x != c]), a.toast("Removed")))
+                for c in a.s["snippets"][:8]]
+        a.sheet("Remove a saved command", "", acts, close_label="Cancel")
 
     def _save(self):
         """Scrollback + screen into ~/Documents (or home) as a text file, e.g. to keep a scan's output."""

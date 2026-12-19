@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.12
+- Added Terminal ⋯ → Saved commands: save commands you type often and tap one to type it into the shell (it isn't run until you press Enter).
+
 ## 1.12.11
 - Added System → Terminal → Keep the screen on while an app runs (off by default): the screen doesn't blank during a long scan in a terminal tab.
 

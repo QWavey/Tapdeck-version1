@@ -40,6 +40,7 @@ DEFAULTS = {
     "viewer_font": 14,
     "tapdeck_latest": "",       # newest Tapdeck release the background check saw
     "term_logs": False,
+    "snippets": [],             # your saved terminal commands (Terminal ⋯ → Saved commands)
     "awake_apps": False,        # keep the screen on while an app runs in a terminal tab         # save each terminal tab's output to ~/Documents/terminal-logs when it closes          # text viewer size (A- / A+)      # install new Tapdeck versions in the background (then offer Restart)
     "rescue_key": "",           # version that registered the Ctrl+Alt+R desktop shortcut
     "bright_method": "auto",    # Display → Advanced: which brightness control to use
