@@ -294,7 +294,11 @@ class ViewerPage:
         """Fit to the screen ↔ the picture's real pixels (bigger pictures only)."""
         w, h = self.fit_size
         if not self.zoomed:
-            full, why = load_image(self.path, 10 ** 5, 10 ** 5)
+            # at most 4096 px a side: a 100 MP photo at full size would freeze the Pi or run it out of memory
+            full = getattr(self, "full_img", None)
+            if full is None:
+                full, why = load_image(self.path, 4096, 4096)
+                self.full_img = full
             if full is None or (full.width() <= self.img.width() and full.height() <= self.img.height()):
                 return                         # already shown at full size
             self.fit_img, self.img, self.zoomed = self.img, full, True

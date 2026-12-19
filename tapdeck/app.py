@@ -981,14 +981,20 @@ class Tapdeck(MainPages):
         rescue.restart_running([a for a in sys.argv[1:] if a in ("--windowed", "--fullscreen")])
         os._exit(1)
 
-    def _open_drive(self, dev, tries=8):
-        """Open a just-plugged-in drive in Files once the desktop has mounted it (up to ~8 s)."""
+    def _open_drive(self, dev, tries=8, body=None):
+        """Open a just-plugged-in drive in Files once the desktop has mounted it (up to ~8 s).
+        Stops waiting if you went somewhere else meanwhile."""
         from . import files
+        if body is None:
+            body = self.body
+            self._drive_wait = body                    # a second tap replaces the first wait
+        elif body is not self.body or getattr(self, "_drive_wait", None) is not body:
+            return
         mount = files.mount_of(dev) if dev and not self.preview else None
         if mount:
             self.go("files", path=mount)
         elif tries > 0 and dev and not self.preview:
-            self.root.after(1000, lambda: self._open_drive(dev, tries - 1))
+            self.root.after(1000, lambda: self._open_drive(dev, tries - 1, body))
         else:
             self.go("files")
             if dev and not self.preview:

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.10
+- Fixed: tapping a very large photo to zoom could freeze the Pi or run out of memory: full size is capped at 4096 px and kept after the first tap.
+- Fixed: two terminal logs saved in the same second could overwrite each other; a tab dropped when more than 6 were open is now logged too.
+- Fixed: saved terminal text kept only part of older wide lines after the terminal got narrower.
+- Fixed: one big folder could keep Search from finding files elsewhere in your home folder.
+- Fixed: "Open" on a plug-in notice could jump to Files seconds later even after you went elsewhere.
+- Fixed: Search results jumped to the top when the file list finished loading.
+
 ## 1.12.9
 - Added: when a newer Tapdeck is known, the Update page shows an "Install Tapdeck X" button right away.
 - Added: the setup wizard offers "Install Tapdeck updates automatically".

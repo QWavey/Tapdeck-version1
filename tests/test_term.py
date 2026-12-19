@@ -72,6 +72,13 @@ class ScreenTests(unittest.TestCase):
         s.prev_page()                                                  # scrolled back: nothing is lost either
         self.assertEqual(term.screen_text(s), text)
 
+    def test_full_text_keeps_wide_old_lines(self):
+        s = term._screen(60, 4)
+        st = term.pyte.ByteStream(s)
+        st.feed(b"PORT     STATE SERVICE  VERSION 22/tcp open ssh OpenSSH 9.6\r\n" + b"x\r\n" * 6)
+        term.resize_screen(s, 4, 30)                 # bigger text / rotation: fewer columns
+        self.assertIn("OpenSSH 9.6", term.screen_text(s))
+
     def test_demo_session_echo(self):
         d = term.DemoSession("Shell", cols=40, rows=8)
         d.write(b"ls\r")

@@ -74,7 +74,9 @@ def screen_text(screen, lock=None):
         newer = list(hist.bottom) if hist is not None else []    # when scrolled back: lines below the view
 
         def row(line):
-            return "".join(line[x].data for x in range(cols)).rstrip()
+            # history lines keep their old width when the terminal got narrower: use all their cells
+            width = max(cols, max(line.keys(), default=-1) + 1) if hasattr(line, "keys") else cols
+            return "".join(line[x].data for x in range(width)).rstrip()
         lines = [row(l) for l in older] + [l.rstrip() for l in screen.display] + [row(l) for l in newer]
     while lines and not lines[-1]:
         lines.pop()

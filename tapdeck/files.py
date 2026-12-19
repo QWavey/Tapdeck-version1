@@ -200,17 +200,30 @@ def kind(entry):
 def index_names(root_dir, depth=3, limit=4000):
     """[(name, path)] of files under root_dir, a few folder levels deep, hidden folders skipped.
     For finding files by name in Search; stops at `limit` entries so it stays quick."""
-    out = []
-    base_depth = root_dir.rstrip(os.sep).count(os.sep)
-    for cur, dirs, names in os.walk(root_dir):
-        if cur.count(os.sep) - base_depth >= depth:
-            dirs[:] = []
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__"))
-        for n in names:
-            if not n.startswith("."):
-                out.append((n, os.path.join(cur, n)))
-                if len(out) >= limit:
-                    return out
+    out, level = [], [root_dir]
+    # breadth-first: every folder's top level first, so one huge folder can't use up the whole limit
+    for _ in range(depth):
+        nxt = []
+        for cur in level:
+            try:
+                entries = sorted(os.scandir(cur), key=lambda e: e.name)
+            except OSError:
+                continue
+            for e in entries:
+                if e.name.startswith("."):
+                    continue
+                try:
+                    is_dir = e.is_dir(follow_symlinks=False)
+                except OSError:
+                    continue
+                if is_dir:
+                    if e.name not in ("node_modules", "__pycache__"):
+                        nxt.append(e.path)
+                else:
+                    out.append((e.name, e.path))
+                    if len(out) >= limit:
+                        return out
+        level = nxt
     return out
 
 

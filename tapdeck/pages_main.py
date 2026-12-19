@@ -167,7 +167,7 @@ class MainPages:
         if len(self.sessions) > 6:                 # keep the tab row short: drop the oldest finished one
             done = [x for x in self.sessions if not x.alive]
             if done:
-                self.sessions.remove(done[0])
+                self.term_close(done[0])          # closes it properly (and keeps its log, if wanted)
         self.term_cur = self.sessions.index(sess)
         if show:
             self.go("terminal")
@@ -210,8 +210,9 @@ class MainPages:
             folder = os.path.join(self.files_backend.home(), "Documents", "terminal-logs")
             os.makedirs(folder, exist_ok=True)
             safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in sess.title)[:24] or "terminal"
-            path = os.path.join(folder, f"{_t.strftime('%Y%m%d-%H%M%S')}-{safe}.txt")
-            with open(path, "w", encoding="utf-8") as fh:
+            name = f"{_t.strftime('%Y%m%d-%H%M%S')}-{safe}.txt"
+            path = os.path.join(folder, files_mod.free_name(folder, name))   # two tabs saved in the same second
+            with open(path, "x", encoding="utf-8") as fh:
                 fh.write(text)
         except OSError as exc:
             self.toast(f"Could not save the terminal log: {exc.strerror or exc}")
@@ -440,8 +441,11 @@ class MainPages:
 
     def _open_found(self, path):
         from .pages_viewer import viewable
-        entry = {"name": os.path.basename(path), "path": path, "dir": False,
-                 "size": os.path.getsize(path) if os.path.exists(path) else 0}
+        from .pages_viewer import _size
+        if not os.path.exists(path):
+            self.toast("That file is gone")
+            return
+        entry = {"name": os.path.basename(path), "path": path, "dir": False, "size": _size(path)}
         if viewable(entry):
             self.go("viewer", path=path)
         else:
@@ -488,7 +492,8 @@ class MainPages:
         def indexed(idx):                        # the file index arrives from a worker thread
             if isinstance(idx, list):
                 state["files"] = idx
-                if results.inner.winfo_exists() and var.get().strip():
+                # redraw only when it adds something to what you see (keeps your scroll position)
+                if results.inner.winfo_exists() and files_mod.find_names(idx, var.get()):
                     render()
         self.bg(lambda: files_mod.index_names(self.files_backend.home()), indexed)
 
