@@ -252,7 +252,56 @@ class ViewerPage:
             self._message(why)
             return
         self.img = img                         # keep a reference, or Tk drops the picture
-        tk.Label(self.box, image=img, bg=p["bg"]).pack(expand=True)
+        self.fit_size = (w, h)
+        cv = tk.Canvas(self.box, bg=p["bg"], highlightthickness=0)
+        cv.pack(fill="both", expand=True)
+        self.img_cv, self.zoomed = cv, False
+        cv.bind("<Configure>", lambda e: self._place_image())
+        # tap: full size / fit; drag (when full size): move the picture around
+        drag = {"x": 0, "y": 0, "moved": False}
+
+        def down(e):
+            drag.update(x=e.x, y=e.y, moved=False)
+            cv.scan_mark(e.x, e.y)
+
+        def move(e):
+            if abs(e.x - drag["x"]) + abs(e.y - drag["y"]) > 12:
+                drag["moved"] = True
+            if self.zoomed:
+                cv.scan_dragto(e.x, e.y, gain=1)
+
+        def up(e):
+            if not drag["moved"]:
+                self._toggle_zoom()
+        cv.bind("<ButtonPress-1>", down)
+        cv.bind("<B1-Motion>", move)
+        cv.bind("<ButtonRelease-1>", up)
+
+    def _place_image(self):
+        cv = self.img_cv
+        cv.delete("all")
+        cw, ch = cv.winfo_width(), cv.winfo_height()
+        if self.zoomed:
+            cv.create_image(0, 0, image=self.img, anchor="nw")
+            cv.configure(scrollregion=(0, 0, self.img.width(), self.img.height()))
+        else:
+            cv.configure(scrollregion=(0, 0, cw, ch))
+            cv.xview_moveto(0)
+            cv.yview_moveto(0)
+            cv.create_image(cw // 2, ch // 2, image=self.img, anchor="center")
+
+    def _toggle_zoom(self):
+        """Fit to the screen ↔ the picture's real pixels (bigger pictures only)."""
+        w, h = self.fit_size
+        if not self.zoomed:
+            full, why = load_image(self.path, 10 ** 5, 10 ** 5)
+            if full is None or (full.width() <= self.img.width() and full.height() <= self.img.height()):
+                return                         # already shown at full size
+            self.fit_img, self.img, self.zoomed = self.img, full, True
+            self.app.toast("Full size: drag to move · tap to fit")
+        else:
+            self.img, self.zoomed = getattr(self, "fit_img", self.img), False
+        self._place_image()
 
     def _siblings(self, bar):
         """‹ › to the previous / next picture in the same folder."""
