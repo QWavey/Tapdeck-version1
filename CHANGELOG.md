@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.4
+- Added: Search also finds files in your home folder; tap one to open it in the viewer.
+- Added: the Monitor shows the battery with charging state and time left (when the battery reports it).
+
 ## 1.12.3
 - Fixed: with automatic updates on, the same update was installed again every 3 hours, and installing could disturb the running Tapdeck until its restart.
 - Fixed: Space on the Files page started a filter instead of pressing the marked row.
