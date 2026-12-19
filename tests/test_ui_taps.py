@@ -190,6 +190,23 @@ class TapTests(unittest.TestCase):
                                                            "scan-118.txt", "scan-119.txt"])
         self.assertEqual(self.errors, [])
 
+    def test_viewer_search_keys(self):
+        import os
+        app = self.app
+        app.go("viewer", path=os.path.join(app.files_backend.root, "Downloads", "notes.txt"), direction=0)
+        self.pump(0.4)
+        ev = lambda ks, ch="": type("E", (), {"widget": app.root, "keysym": ks, "char": ch, "state": 0})()
+        for ch in "busy":
+            self.assertEqual(app._key(ev(ch, ch)), "break")
+        pg = app.current_page
+        self.assertEqual(len(pg.hits), 13)
+        self.assertTrue(app.page_key(ev("Return")))
+        self.assertEqual(pg.hit_i, 1)
+        self.assertTrue(app.page_key(ev("Escape")))          # Esc clears the search first …
+        self.assertEqual(pg.query, "")
+        self.assertFalse(app.page_key(ev("Escape")))         # … then it is the normal Back again
+        self.assertEqual(app.stack[-1][0], "viewer")
+
     def test_wizard_next_back_theme_skip(self):
         from tapdeck import wizard
         self.app.s.set("welcomed", False)
