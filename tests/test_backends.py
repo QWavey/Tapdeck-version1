@@ -557,5 +557,20 @@ class ConnectivityTests(unittest.TestCase):
                     self.assertEqual(net.connectivity(), want)
 
 
+class BatteryDetailTests(unittest.TestCase):
+    def test_time_left_and_to_full(self):
+        import tempfile
+        from tapdeck.sysinfo import battery_details
+        d = tempfile.mkdtemp()
+        b = os.path.join(d, "BAT0")
+        os.makedirs(b)
+        for f, v in (("type", "Battery"), ("capacity", "64"), ("status", "Discharging"),
+                     ("energy_now", "12000000"), ("power_now", "4000000")):
+            with open(os.path.join(b, f), "w") as fh:
+                fh.write(v)
+        self.assertEqual(battery_details(d), {"percent": 64, "status": "Discharging", "minutes": 180})
+        self.assertIsNone(battery_details(tempfile.mkdtemp()))
+
+
 if __name__ == "__main__":
     unittest.main()

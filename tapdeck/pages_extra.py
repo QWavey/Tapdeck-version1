@@ -73,6 +73,16 @@ class MonitorPage:
     def alive(self):
         return self.app._page_token is self.token and self.area.winfo_exists()
 
+    def _battery(self):
+        """Battery line for the info text (read at most every 10 s; it changes slowly)."""
+        import time as _t
+        if self.app.preview:
+            return {"percent": 76, "status": "Discharging", "minutes": 142}
+        if _t.monotonic() - getattr(self, "_bat_at", 0) > 10:
+            from .sysinfo import battery_details
+            self._bat_at, self._bat = _t.monotonic(), battery_details()
+        return getattr(self, "_bat", None)
+
     # ---------------- fan
     def _fan_status(self):
         from . import fan
@@ -171,8 +181,14 @@ class MonitorPage:
         df = d["used"] / d["total"] if d["total"] else 0
         c["disk"].update(f"{df * 100:.0f} %", f"{human_bytes(d['total'] - d['used'])} free", df, _level(df * 100, 85, 95))
         load = s.get("load")
-        self.info.configure(text=f"Up {human_duration(s.get('uptime'))}" +
-                            (f" · load {load[0]:.2f} {load[1]:.2f} {load[2]:.2f}" if load else ""))
+        text = f"Up {human_duration(s.get('uptime'))}" + (f" · load {load[0]:.2f} {load[1]:.2f} {load[2]:.2f}" if load else "")
+        bat = self._battery()
+        if bat and bat.get("percent") is not None:
+            text += f"\nBattery {bat['percent']} % · {bat['status'].lower()}"
+            if bat.get("minutes"):
+                h, m = divmod(bat["minutes"], 60)
+                text += f" · about {h} h {m:02d} min " + ("until full" if bat["status"] == "Charging" else "left")
+        self.info.configure(text=text)
         if self.adv and self.adv["frame"].winfo_exists():
             self._adv_update(s)
         self.app.root.after(self.INTERVAL, self._tick)

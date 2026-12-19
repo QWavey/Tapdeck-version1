@@ -61,6 +61,33 @@ def wifi_ssid():
     return None
 
 
+def battery_details(base="/sys/class/power_supply"):
+    """{"percent", "status", "minutes"} for the first battery, or None. minutes = time left
+    (discharging) or until full (charging), when the battery reports its power or current."""
+    for node in sorted(glob.glob(os.path.join(base, "*"))):
+        if _read(os.path.join(node, "type")) != "Battery":
+            continue
+        cap = _read(os.path.join(node, "capacity")) or ""
+        status = _read(os.path.join(node, "status")) or "Unknown"
+
+        def n(f):
+            v = (_read(os.path.join(node, f)) or "").strip()
+            return int(v) if v.lstrip("-").isdigit() else None
+        now, full, rate = n("energy_now"), n("energy_full"), n("power_now")
+        if now is None or rate in (None, 0):
+            now, full, rate = n("charge_now"), n("charge_full"), n("current_now")
+        minutes = None
+        if now is not None and rate:
+            rate = abs(rate)
+            if status == "Discharging":
+                minutes = int(now / rate * 60)
+            elif status == "Charging" and full:
+                minutes = int(max(0, full - now) / rate * 60)
+        return {"percent": int(cap) if cap.isdigit() else None, "status": status,
+                "minutes": minutes if minutes is not None and 0 < minutes < 48 * 60 else None}
+    return None
+
+
 def charging():
     for node in glob.glob("/sys/class/power_supply/*"):
         if _read(os.path.join(node, "type")) == "Battery":
