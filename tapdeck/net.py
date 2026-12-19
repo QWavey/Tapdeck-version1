@@ -163,6 +163,16 @@ def known_networks():
 
 
 # ------------------------------------------------------------ actions -> (ok, message, needs_root)
+def connectivity():
+    """NetworkManager's own check: "full", "portal" (a login page is in the way), "limited",
+    "none" or None when it can't tell."""
+    if not shutil.which("nmcli"):
+        return None
+    rc, out = run_user(["nmcli", "networking", "connectivity", "check"], timeout=20)
+    word = out.strip().splitlines()[-1].strip().lower() if rc == 0 and out.strip() else ""
+    return word if word in ("full", "portal", "limited", "none") else None
+
+
 def _act(argv, timeout=45):
     rc, out = run_user(argv, timeout=timeout)
     if rc == 0:

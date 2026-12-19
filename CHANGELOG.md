@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.2
+- Added System → Recent notices: the last banners with their times, in case you missed one.
+- Added search in the text viewer: just type (Enter = next match, Esc clears), plus A− / A+ text size.
+- Added ‹ › in the picture viewer to go through the pictures in the folder.
+- Added: hotel / café Wi-Fi with a login page is detected after joining, with a Log in button (also on the Update page).
+- Changed: Open on a "USB drive connected" notice goes straight to the drive's folder.
+- Changed: Esc first clears a filter or search on the page, then goes back.
+
 ## 1.12.1
 - Added: hold a terminal tab to rename it, kill or restart its program, or close it.
 - Added: in Files, typing filters the folder (Backspace deletes, Esc clears).

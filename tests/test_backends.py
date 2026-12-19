@@ -547,5 +547,15 @@ class SettingsRecoveryTests(unittest.TestCase):
         self.assertEqual(again["theme"], "light")       # from the backup: only the last change is lost
 
 
+class ConnectivityTests(unittest.TestCase):
+    def test_portal_detected(self):
+        from unittest import mock
+        from tapdeck import net
+        with mock.patch.object(net.shutil, "which", lambda n: "/usr/bin/nmcli"):
+            for out, want in (("portal\n", "portal"), ("full\n", "full"), ("weird", None)):
+                with mock.patch.object(net, "run_user", lambda argv, timeout=None, o=out: (0, o)):
+                    self.assertEqual(net.connectivity(), want)
+
+
 if __name__ == "__main__":
     unittest.main()

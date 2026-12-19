@@ -992,6 +992,26 @@ class Tapdeck(MainPages):
             if dev and not self.preview:
                 self.toast("The drive isn't mounted yet: open it from the places at the top")
 
+    def portal_check(self, state):
+        if state == "portal":
+            self.notify("This Wi-Fi wants you to log in first (hotel, café, guest network).", "Log in",
+                        self.open_portal, seconds=15)
+
+    def open_portal(self):
+        """Open a plain http page: the network redirects it to its login page."""
+        if self.preview:
+            self.toast("Preview: the Wi-Fi login page would open in the browser")
+            return
+        from . import terminal
+        try:
+            import subprocess
+            subprocess.Popen(["xdg-open", "http://neverssl.com"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            for hook in terminal.LAUNCH_HOOKS:
+                hook()                               # let the browser window come to the front
+        except OSError as exc:
+            self.toast(f"Could not open the browser: {exc}")
+
     def _monitor_hint(self, iface):
         """' · monitor mode: yes/no' for a Wi-Fi adapter (runs iw/nmcli: call from a worker thread)."""
         try:
