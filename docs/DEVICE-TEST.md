@@ -117,7 +117,15 @@ tapdeck --windowed
 - [ ] `tapdeck --doctor` lists term engine, Pillow, mpv, screenshot tools.
 - [ ] System → Terminal → Keep the screen on while an app runs: start a long command in a tab, the screen doesn't blank; after it ends it blanks normally again.
 
-## 14. Each desktop
+## 14. New in 1.12.12 – 1.12.16
+- [ ] Bluetooth: pair a phone and a BT keyboard (put them in pairing mode first): "Paired with …" and connected; a wrong PIN shows a clear failure.
+- [ ] Wi-Fi Advanced: "Custom DNS only…" then "Automatic (DHCP)": web pages load again (DNS works).
+- [ ] A saved network whose router password changed asks for the new password.
+- [ ] With a second adapter (wlan1): pick it, the list refreshes for wlan1; joining a saved network uses wlan1.
+- [ ] Monitor mode with Wi-Fi switched off: a clear message, and the adapter works normally afterwards.
+- [ ] Terminal ⋯ → Saved commands: save one, tap it: it's typed, not run.
+
+## 15. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal.
 
 | Desktop | Terminal it should pick | Rotation | Screen-off timer |
