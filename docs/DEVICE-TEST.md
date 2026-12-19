@@ -92,7 +92,15 @@ tapdeck --windowed
 - [ ] On-top mode: if the desktop bar appears, it disappears again within a moment.
 - [ ] Update with Wi-Fi off: the system update says "No internet connection" with Open Wi-Fi.
 
-## 11. Each desktop
+## 11. New in 1.12
+- [ ] Ctrl+Alt+R restarts Tapdeck (also when it hangs); quick settings → Restart Tapdeck asks first, then restarts.
+- [ ] Unplug / reset the keyboard: a notice "Keyboard disconnected … reset button" appears within ~4 s, with Check.
+- [ ] Files: hold a file → Copy → open USB-STICK → Paste here; a second paste gives "name (2)". Move removes the original.
+- [ ] Battery under 15 % (unplugged): one notice; under 5 %: notice with Power off.
+- [ ] System → Check keys & sound: keys you type appear; Test sound shows which player works.
+- [ ] Terminal: hold on a word → it's marked, drag to extend, Copy.
+
+## 12. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal.
 
 | Desktop | Terminal it should pick | Rotation | Screen-off timer |
