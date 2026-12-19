@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.8
+- Added: tap a picture in the viewer to see it at full size (drag to move), tap again to fit.
+
 ## 1.12.7
 - Improved: big folders open about 4× faster in Files (the first 80 items, then "Show more").
 - Improved: large photos open faster in the picture viewer.
