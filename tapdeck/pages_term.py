@@ -94,7 +94,8 @@ class TerminalPage:
             elif getattr(s, "is_root", False):
                 title = "# " + title            # running as root
             Button(self.top, p, title, kind="primary" if i == a.term_cur else "normal", font=a.f_small,
-                   height=36, width=92, bg=CHROME, command=lambda i=i: self._switch(i)).pack(side="left", padx=(4, 0), pady=3)
+                   height=36, width=92, bg=CHROME, command=lambda i=i: self._switch(i),
+                   on_long=lambda s=s: self._tab_menu(s)).pack(side="left", padx=(4, 0), pady=3)
         Button(self.top, p, "+", font=a.f_bold, height=36, width=40, bg=CHROME,
                command=lambda: (a.term_new("Shell", None, show=False), self._switch(len(a.sessions) - 1))).pack(side="left", padx=4)
         Button(self.top, p, "⋯", font=a.f_bold, height=36, width=44, bg=CHROME, command=self._more).pack(side="right", padx=(0, 4))
@@ -125,6 +126,21 @@ class TerminalPage:
             self.kb.pack_forget()
         self._tabs()
         self._grab_keys()
+
+    def _tab_menu(self, sess):
+        """Hold a tab: manage it without switching to it."""
+        a = self.app
+        if sess not in a.sessions:
+            return
+        acts = [("Rename…", "normal", lambda: a.ask_text(
+            "Tab name", "A short name for this tab", initial=sess.title, ok_label="Rename",
+            on_submit=lambda t, d: (d.close(), setattr(sess, "title", t.strip()[:24] or sess.title), self._tabs())))]
+        if sess.alive:
+            acts.append(("Kill (force-stop)", "danger", lambda: a.term_kill(sess)))
+        else:
+            acts.append(("Restart", "primary", lambda: a.term_restart(sess)))
+        acts.append(("Close tab", "normal", lambda: a.term_close(sess)))
+        a.sheet(sess.title, "running" if sess.alive else "ended", acts)
 
     def _switch(self, i):
         self._sel = None                         # a marking belongs to the tab it was made in
