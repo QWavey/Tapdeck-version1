@@ -100,7 +100,18 @@ tapdeck --windowed
 - [ ] System → Check keys & sound: keys you type appear; Test sound shows which player works.
 - [ ] Terminal: hold on a word → it's marked, drag to extend, Copy.
 
-## 12. Each desktop
+## 12. New in 1.12.1 – 1.12.7
+- [ ] Hold a terminal tab: Rename / Kill / Restart / Close work.
+- [ ] Files: typing filters the folder; Backspace / Esc clear it; Space still presses the marked row.
+- [ ] Text viewer: typing searches (Enter = next), A− / A+ change the size; picture viewer: ‹ › go through the folder.
+- [ ] Search "notes" finds a file in your home folder and opens it.
+- [ ] Join a hotel/café Wi-Fi with a login page: a notice offers Log in.
+- [ ] Terminal ⋯ → Save output to a file; System → Terminal → Save each tab's output: closing a tab writes Documents/terminal-logs/….
+- [ ] Start an app in a tab (e.g. a scan), close the tab: the program stops.
+- [ ] System → Recent notices lists the last banners.
+- [ ] Update → Advanced → Install Tapdeck updates automatically: after the next release a "installed, Restart" notice appears (only once).
+
+## 13. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal.
 
 | Desktop | Terminal it should pick | Rotation | Screen-off timer |
