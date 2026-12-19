@@ -417,6 +417,9 @@ class PreviewFiles:
     def open_default(self, path):
         return True, ""
 
+    def paste(self, mode, src, folder):
+        return self.real.paste(mode, src, folder)
+
     def removable_mount(self, path):
         usb = os.path.join(self.root, "USB-STICK")
         return usb if os.path.abspath(path).startswith(usb) else None

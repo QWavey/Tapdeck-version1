@@ -101,6 +101,42 @@ def rename(path, new_name):
         return False, exc.strerror or str(exc)
 
 
+def free_name(folder, name):
+    """'name', or 'name (2)', 'name (3)'… so nothing in `folder` is overwritten."""
+    if not os.path.exists(os.path.join(folder, name)):
+        return name
+    stem, ext = os.path.splitext(name)
+    if name.startswith(".") and not ext:
+        stem, ext = name, ""
+    n = 2
+    while os.path.exists(os.path.join(folder, f"{stem} ({n}){ext}")):
+        n += 1
+    return f"{stem} ({n}){ext}"
+
+
+def paste(mode, src, folder):
+    """Copy or move `src` into `folder` (never overwrites). Returns (ok, new_path_or_message)."""
+    src = os.path.abspath(src)
+    folder = os.path.abspath(folder)
+    if not os.path.exists(src):
+        return False, "The file is gone"
+    if os.path.isdir(src) and (folder == src or folder.startswith(src + os.sep)):
+        return False, "A folder can't go inside itself"
+    if mode == "move" and os.path.dirname(src) == folder:
+        return False, "It is already here"
+    target = os.path.join(folder, free_name(folder, os.path.basename(src)))
+    try:
+        if mode == "move":
+            shutil.move(src, target)
+        elif os.path.isdir(src):
+            shutil.copytree(src, target, symlinks=True)
+        else:
+            shutil.copy2(src, target)
+        return True, target
+    except (OSError, shutil.Error) as exc:
+        return False, getattr(exc, "strerror", None) or str(exc)[:120]
+
+
 def mkdir(parent, name):
     err = valid_name(name)
     if err:

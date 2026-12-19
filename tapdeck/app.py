@@ -717,9 +717,19 @@ class Tapdeck(MainPages):
         if sub:
             tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small if (actions and "\n" not in sub) else self.f_body, anchor="w",
                      justify="left", wraplength=600).pack(fill="x", pady=(0, 8))
-        for label, kind, fn in actions:
-            Button(box, p, label, command=lambda fn=fn: (self.close_overlay(), fn()), kind=kind, font=self.f_bold,
-                   height=60, width=400, bg=p["tile"]).pack(fill="x", pady=3)
+        if len(actions) > 4:
+            # many actions (e.g. the file menu): two columns so the sheet fits the 480 px screen
+            grid = tk.Frame(box, bg=p["tile"])
+            grid.pack(fill="x")
+            for i, (label, kind, fn) in enumerate(actions):
+                Button(grid, p, label, command=lambda fn=fn: (self.close_overlay(), fn()), kind=kind, font=self.f_bold,
+                       height=52, width=200, bg=p["tile"]).grid(row=i // 2, column=i % 2, sticky="ew", padx=3, pady=3)
+            grid.columnconfigure(0, weight=1, uniform="a")
+            grid.columnconfigure(1, weight=1, uniform="a")
+        else:
+            for label, kind, fn in actions:
+                Button(box, p, label, command=lambda fn=fn: (self.close_overlay(), fn()), kind=kind, font=self.f_bold,
+                       height=60, width=400, bg=p["tile"]).pack(fill="x", pady=3)
         Button(box, p, close_label, command=self.close_overlay, font=self.f_bold, height=56, width=400,
                bg=p["tile"]).pack(fill="x", pady=(8, 0))
         box.update_idletasks()

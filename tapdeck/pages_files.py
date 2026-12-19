@@ -40,8 +40,34 @@ class FilesPage:
             Button(pl, p, label, command=lambda pp=ppath: app.go("files", path=pp),
                    kind="primary" if os.path.normpath(ppath) == os.path.normpath(self.path) else "normal",
                    font=app.f_small, height=40, width=90).pack(side="left", expand=True, fill="x", padx=(0 if i == 0 else 4, 0))
+        clip = getattr(app, "file_clip", None)
+        if clip and os.path.exists(clip[1]):
+            bar = tk.Frame(app.body, bg=p["bg"])
+            bar.pack(fill="x", padx=10, pady=(4, 2))
+            verb = "Move" if clip[0] == "move" else "Paste"
+            Button(bar, p, f"{verb} “{os.path.basename(clip[1])[:22]}” here", icon="folder", kind="primary",
+                   font=app.f_small, height=46, width=380, command=self._paste).pack(side="left", expand=True, fill="x")
+            Button(bar, p, "Cancel", font=app.f_small, height=46, width=110,
+                   command=lambda: (setattr(app, "file_clip", None), app.refresh())).pack(side="left", padx=(6, 0))
         self.area = app.scroll()
         self.render()
+
+    def _paste(self):
+        app = self.app
+        mode, src = app.file_clip
+        folder = self.path
+        app.toast("Moving…" if mode == "move" else "Copying…")
+
+        def done(res):
+            ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
+            if ok:
+                app.file_clip = None if mode == "move" else app.file_clip   # copy again elsewhere if you like
+                app.toast(("Moved here: " if mode == "move" else "Copied here: ") + os.path.basename(msg))
+            else:
+                app.toast(msg)
+            if app.stack and app.stack[-1][0] == "files":
+                app.refresh()
+        app.bg(lambda: app.files_backend.paste(mode, src, folder), done)
 
     def render(self):
         app, p, s = self.app, self.app.pal, self.app.s
@@ -108,6 +134,8 @@ class FilesPage:
             acts.append(("Open with app", "normal" if viewable(e) else "primary", lambda: self._open(e)))
             if k == "text":
                 acts.append(("Edit in terminal (nano)", "normal", lambda: self._edit(e)))
+        acts.append(("Copy", "normal", lambda: self._clip("copy", e)))
+        acts.append(("Move", "normal", lambda: self._clip("move", e)))
         acts.append(("Rename…", "normal", lambda: self._rename(e)))
         acts.append(("Details", "normal", lambda: app.sheet(e["name"], "\n".join([
             f"Where: {_short(os.path.dirname(e['path']), self.home)}",
@@ -117,6 +145,11 @@ class FilesPage:
             f"Move {e['name']} to the trash?", "You can restore it from the desktop's Trash.", "Move to trash",
             lambda: self._trash(e), danger=True)))
         app.sheet(e["name"], "folder" if e["dir"] else human_bytes(e["size"]), acts)
+
+    def _clip(self, mode, e):
+        self.app.file_clip = (mode, e["path"])
+        self.app.toast("Open the folder you want, then tap " + ("Move" if mode == "move" else "Paste") + " here")
+        self.app.refresh()
 
     def _open(self, e):
         ok, msg = self.app.files_backend.open_default(e["path"])
