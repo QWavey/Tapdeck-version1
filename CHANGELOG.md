@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.11
+- Added System → Terminal → Keep the screen on while an app runs (off by default): the screen doesn't blank during a long scan in a terminal tab.
+
 ## 1.12.10
 - Fixed: tapping a very large photo to zoom could freeze the Pi or run out of memory: full size is capped at 4096 px and kept after the first tap.
 - Fixed: two terminal logs saved in the same second could overwrite each other; a tab dropped when more than 6 were open is now logged too.

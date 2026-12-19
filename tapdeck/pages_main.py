@@ -151,6 +151,7 @@ class MainPages:
             return None
 
         def exited(sess):
+            self.call_soon(self.update_awake)
             if on_done:
                 self.call_soon(on_done, sess)
             if sess.command is None and not getattr(sess, "killed", False):
@@ -169,6 +170,7 @@ class MainPages:
             if done:
                 self.term_close(done[0])          # closes it properly (and keeps its log, if wanted)
         self.term_cur = self.sessions.index(sess)
+        self.update_awake()
         if show:
             self.go("terminal")
         return sess
@@ -193,6 +195,7 @@ class MainPages:
         sess.close()
         if sess in self.sessions:
             self.sessions.remove(sess)
+        self.update_awake()
         self.term_cur = max(0, min(self.term_cur, len(self.sessions) - 1))
         if self.stack and self.stack[-1][0] == "terminal":
             if self.sessions:
@@ -216,6 +219,27 @@ class MainPages:
                 fh.write(text)
         except OSError as exc:
             self.toast(f"Could not save the terminal log: {exc.strerror or exc}")
+
+    def update_awake(self):
+        """Pause screen blanking while an app (not a plain shell) runs in a Tapdeck terminal tab, if wanted.
+        Uses xdg-screensaver suspend/resume on Tapdeck's window (GNOME, KDE, XFCE understand it)."""
+        if self.preview or os.name != "posix":
+            return
+        want = self.s["awake_apps"] and any(s.alive and s.command for s in self.sessions)
+        if want == getattr(self, "_awake_on", False):
+            return
+        import shutil
+        import subprocess
+        tool = shutil.which("xdg-screensaver")
+        if not tool:
+            return
+        try:
+            wid = str(int(self.root.wm_frame(), 16))
+            subprocess.Popen([tool, "suspend" if want else "resume", wid], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            self._awake_on = want
+        except (ValueError, OSError, tk.TclError):
+            pass
 
     def term_kill(self, sess):
         """Kill button: force-stop the session; its tab stays so the output can be read."""
@@ -930,6 +954,9 @@ class MainPages:
         for t in found:
             Row(f, p, t, "", icon="term", font=self.f_bold, small=self.f_small, hot=self.s["terminal"] == t,
                 chevron=False, command=lambda t=t: self._set("terminal", t), height=56, width=500).pack(fill="x")
+        SwitchRow(f, p, "Keep the screen on while an app runs", "e.g. during a long scan in a terminal tab",
+                  self.s["awake_apps"], lambda v: (self.s.set("awake_apps", v), self.update_awake()),
+                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(6, 0))
         SwitchRow(f, p, "Save each tab's output when it closes", "into Documents/terminal-logs (e.g. scan results)",
                   self.s["term_logs"], lambda v: self.s.set("term_logs", v),
                   font=self.f_bold, small=self.f_small).pack(fill="x", pady=(6, 0))

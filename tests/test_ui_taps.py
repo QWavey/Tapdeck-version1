@@ -142,6 +142,27 @@ class TapTests(unittest.TestCase):
         self.assertIn("could not be installed", shown[-1][0])
         self.assertFalse(app._auto_installing)
 
+    def test_keep_screen_on_while_an_app_runs(self):
+        import subprocess
+        from unittest import mock
+        app, calls = self.app, []
+        fake = lambda cmd, alive=True: type("S", (), {"command": cmd, "alive": alive})()
+        app.s.set("awake_apps", True)
+        with mock.patch.object(app, "preview", False), mock.patch("os.name", "posix"), \
+                mock.patch("shutil.which", lambda n: "/usr/bin/" + n), \
+                mock.patch.object(subprocess, "Popen", lambda argv, **k: calls.append(argv[1])), \
+                mock.patch.object(app.root, "wm_frame", lambda: "0x1a"):
+            app.sessions = [fake(None)]                 # a plain shell: no need
+            app.update_awake()
+            app.sessions = [fake(None), fake("nmap -sV 10.0.0.1")]
+            app.update_awake()
+            app.update_awake()                          # no repeat
+            app.sessions[1].alive = False
+            app.update_awake()
+        self.assertEqual(calls, ["suspend", "resume"])
+        app.sessions = []
+        app.s.set("awake_apps", False)
+
     def test_wizard_next_back_theme_skip(self):
         from tapdeck import wizard
         self.app.s.set("welcomed", False)
