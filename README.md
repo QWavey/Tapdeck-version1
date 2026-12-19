@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.11)
+# Tapdeck version 1 (1.12)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -29,10 +29,12 @@ Every page shows the one or two things you usually want, as big buttons and swit
 - **Sounds**: a soft click on every tap and on Enter, a lighter tick for the arrow keys, and a short chime while you move the volume slider so you hear the new level (Look & feel → Tap sound: off / soft / medium / loud).
 - The desktop's own **on-screen keyboard** can be turned off (wizard, or Look & feel) and back on.
 - **Power → Advanced → Really power off (Pi 5)**: if Power off only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown.
+- **Low battery**: a notice at 15 %, and at 5 % one with a Power off button (again after charging).
+- **Stuck?** Quick settings → **Restart Tapdeck**, or Ctrl+Alt+R. **System → Check keys & sound** shows whether key presses arrive, which keyboards the system sees, and tests the sound players.
 - The mouse pointer is hidden in full screen, and full screen comes back by itself if a swipe drops it.
 
 ### Plug-in notices
-Plug in a USB drive, a Wi-Fi or Bluetooth adapter, an SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), a Flipper Zero or a serial/GPS adapter and a banner says what it is (Wi-Fi adapters: monitor mode yes/no), with a button to the matching page. Removing it shows a short notice too.
+If the **keyboard** disconnects, a notice says so right away and points to the reset button on its back. Plug in a USB drive, a Wi-Fi or Bluetooth adapter, an SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), a Flipper Zero or a serial/GPS adapter and a banner says what it is (Wi-Fi adapters: monitor mode yes/no), with a button to the matching page. Removing it shows a short notice too.
 
 ### Desktop edge swipes
 System → Startup → Advanced → **Block the desktop's edge swipes**: pulling down from the top then opens Tapdeck's panel instead of the desktop's bar. GNOME: installs a tiny bundled extension (*Tapdeck kiosk*, active after you log out and in); KDE: clears the top screen-edge action. Off again with the same switch.
@@ -79,7 +81,7 @@ Terminal apps open in Tapdeck's own terminal page (and the nav-bar **Terminal** 
 **Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use. **Hold a home tile** to move it (to the front, left, right) or hide it.
 
 ### Files tile
-Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures and USB drives. **Tap a file to look at it inside Tapdeck**: text files (also logs and configs without an extension) scroll with your finger, pictures fit the screen (JPEG needs `python3-pil`), songs and videos play with **mpv** inside Tapdeck's window (an Install mpv button appears if it's missing). **Hold** a file for the menu: **Open with app** (default app), **Edit in terminal** (nano, for text files), **Rename**, **Details**, **Move to trash** (the desktop's Trash, so you can restore it). **Advanced**: hidden files, sort by name / newest / largest, new folder, terminal here. On a USB drive an **Eject** button unmounts it and powers it down so it can be pulled safely.
+Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures and USB drives. **Tap a file to look at it inside Tapdeck**: text files (also logs and configs without an extension) scroll with your finger, pictures fit the screen (JPEG needs `python3-pil`), songs and videos play with **mpv** inside Tapdeck's window (an Install mpv button appears if it's missing). **Hold** a file for the menu: **Copy** / **Move** (then open another folder, e.g. the USB stick, and tap **Paste here**; nothing is ever overwritten), **Open with app** (default app), **Edit in terminal** (nano, for text files), **Rename**, **Details**, **Move to trash** (the desktop's Trash, so you can restore it). **Advanced**: hidden files, sort by name / newest / largest, new folder, terminal here. On a USB drive an **Eject** button unmounts it and powers it down so it can be pulled safely.
 
 ### Quick extras
 Quick settings has a **Screenshot** button (saved to `~/Pictures/Screenshots`). Wi-Fi → Advanced has **Test connection** (router, DNS, internet). The first start shows a short welcome tour; Look & feel → Advanced brings it back and has **Reset all settings**.
