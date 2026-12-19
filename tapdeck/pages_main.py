@@ -395,7 +395,6 @@ class MainPages:
     # settings and actions that search can find: (words, title, where, icon, action-name, args)
     ACTIONS = [
         ("check keys keyboard typing sound debug diagnose problem", "Check keys & sound", "System", "kbd", "go", ("diag",)),
-        ("shortcuts keys hotkeys keyboard combo ctrl alt", "Keyboard shortcuts", "all keys at a glance", "kbd", "keys", ()),
         ("fan cooling cool quiet temperature heat", "Fan", "System monitor: speed and profile", "fan", "go", ("monitor",)),
         ("wizard setup first start welcome tour", "Setup wizard", "look, sounds, keyboard, startup", "star", "wizard", ()),
         ("sound click tap beep volume mute", "Tap sounds", "Look & feel", "speaker", "go", ("sys_look",)),
@@ -417,6 +416,7 @@ class MainPages:
         ("screenshot screen shot capture picture", "Take a screenshot", "saved to Pictures", "image", "shot", ()),
         ("favourites favorites star", "Favourites", "starred and recent apps", "star", "go", ("favourites",)),
         ("autostart login startup boot", "Start Tapdeck at login", "System page switch", "sys", "go", ("system",)),
+        ("shortcuts keys keyboard combo ctrl alt", "Keyboard shortcuts", "all keys at a glance", "kbd", "keys", ()),
     ]
 
     def search_actions(self, text):

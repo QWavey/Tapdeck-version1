@@ -73,6 +73,7 @@ def test(level="medium"):
             res.append((cand[0], r.returncode == 0, msg or f"exit {r.returncode}"))
         except (OSError, subprocess.TimeoutExpired) as exc:
             res.append((cand[0], False, str(exc)[:160]))
+    _player.update(checked=False, argv=None, retry_at=0)     # the next tap looks for a player again
     return res
 
 
@@ -89,7 +90,10 @@ def _pick(path):
                         break
                 except (OSError, subprocess.TimeoutExpired):
                     continue
-        _player["checked"], _player["busy"] = True, False
+        # nothing worked (e.g. the sound server isn't up yet right after login): try again in 30 s
+        _player["checked"] = _player["argv"] is not None
+        _player["retry_at"] = time.monotonic() + 30
+        _player["busy"] = False
     _player["busy"] = True
     threading.Thread(target=run, daemon=True).start()
 
@@ -108,8 +112,8 @@ def play(level="medium", kind="tap"):
         winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
         return
     if not _player["checked"]:
-        if not _player["busy"]:
-            _pick(path)                       # first sound: find a player that works (and play it)
+        if not _player["busy"] and time.monotonic() >= _player.get("retry_at", 0):
+            _pick(path)                       # find a player that works (and play this sound with it)
         return
     if _player["argv"]:
         try:

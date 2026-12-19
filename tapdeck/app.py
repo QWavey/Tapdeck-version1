@@ -25,6 +25,13 @@ class Tapdeck(MainPages):
         self.root = root
         self.args = args
         self.preview = bool(getattr(args, "preview", False))
+        if not self.preview and os.name == "posix":
+            # first thing: only one Tapdeck at a time (an older one is ended); before the slow loading
+            from . import rescue
+            try:
+                rescue.claim_single_instance()
+            except Exception:
+                pass
         self.s = Settings()
         anim.ENABLED = self.s["animations"]
         self.stack = []          # navigation history: list of (page_name, kwargs)
@@ -410,6 +417,15 @@ class Tapdeck(MainPages):
 
     def shutdown(self):
         """Stop the repeating timers and close the window (Quit, tests)."""
+        page = getattr(self, "current_page", None)
+        if page is not None and hasattr(page, "stop"):
+            try:
+                page.stop()                       # e.g. a song playing in the file viewer
+            except Exception:
+                pass
+        if not self.preview and os.name == "posix":
+            from . import rescue
+            rescue.remove_pid()
         for s in list(getattr(self, "sessions", [])):
             try:
                 s.close()          # hang up programs running in Tapdeck terminals
@@ -899,7 +915,20 @@ class Tapdeck(MainPages):
         if self.preview or os.name != "posix":
             return
         from . import __version__, rescue
-        rescue.write_pid()
+        import signal as _signal
+        # SIGTERM (Ctrl+Alt+R, a second Tapdeck, logout): close properly, so shells and a playing song stop
+        def on_term(*_a):
+            # a clean quit through Tk when it is running, and a hard exit in 3 s no matter what
+            # (Tk may be busy or already gone: SIGTERM must always end Tapdeck)
+            threading.Timer(3.0, lambda: os._exit(0)).start()
+            try:
+                self.root.after(0, self._term_quit)
+            except Exception:
+                os._exit(0)
+        try:
+            _signal.signal(_signal.SIGTERM, on_term)
+        except (ValueError, OSError):
+            pass
         if self.s["rescue_key"] != __version__:
             def done(res):
                 if isinstance(res, tuple) and res[0]:
@@ -908,6 +937,10 @@ class Tapdeck(MainPages):
         self._dog = rescue.Watchdog(self._hung)
         self._dog.start()
         self._beat()
+
+    def _term_quit(self):
+        self.shutdown()
+        os._exit(0)
 
     def _beat(self):
         if getattr(self, "_closing", False):
@@ -931,7 +964,7 @@ class Tapdeck(MainPages):
                     fh.write(f"--- thread {tid}\n" + "".join(traceback.format_stack(fr)))
         except Exception:
             pass
-        rescue.restart_running()
+        rescue.restart_running([a for a in sys.argv[1:] if a in ("--windowed", "--fullscreen")])
         os._exit(1)
 
     def _monitor_hint(self, iface):

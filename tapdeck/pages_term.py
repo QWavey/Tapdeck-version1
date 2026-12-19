@@ -127,6 +127,8 @@ class TerminalPage:
         self._grab_keys()
 
     def _switch(self, i):
+        self._sel = None                         # a marking belongs to the tab it was made in
+        self._show_mark()
         self.app.term_cur = i
         s = self.session()
         if s:
@@ -426,6 +428,9 @@ class TerminalPage:
         w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
         if s and w > 20 and h > 20:
             size = (max(20, (w - 8) // self.cw), max(5, (h - 6) // self.ch))
+            if size != (s.cols, s.rows) and getattr(self, "_sel", None):
+                self._sel = None                 # rows moved (keyboard opened/closed): drop the marking
+                self._show_mark()
             if not self.kb_on:
                 self.app._term_size = size      # new sessions start at this size
             s.resize(*size)

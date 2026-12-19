@@ -61,15 +61,24 @@ def resize_screen(screen, rows, cols):
     screen.resize(rows, cols)
 
 
-def _log_error(what, data=b""):
-    """Terminal problems go to ~/.cache/tapdeck/terminal.log (with the bytes that caused them)."""
-    import traceback
+_LOG_MAX = 1024 * 1024
+
+
+def _which(name):
+    import shutil
+    return shutil.which(name)
+
+
+def _log_error(what, data=b"", tb=""):
+    """Terminal problems go to ~/.cache/tapdeck/terminal.log (with the bytes that caused them).
+    Kept under 1 MB: an endless stream of odd output must not fill the SD card."""
     try:
         path = os.path.join(os.path.expanduser("~"), ".cache", "tapdeck", "terminal.log")
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.exists(path) and os.path.getsize(path) > _LOG_MAX:
+            os.replace(path, path + ".old")
         with open(path, "a", encoding="utf-8") as fh:
-            fh.write(time.strftime("\n=== %Y-%m-%d %H:%M:%S ") + what + "\n" + traceback.format_exc()
-                     + "bytes: " + repr(data[:400]) + "\n")
+            fh.write(time.strftime("\n=== %Y-%m-%d %H:%M:%S ") + what + "\n" + tb + "bytes: " + repr(data[:400]) + "\n")
     except OSError:
         pass
 
@@ -93,14 +102,29 @@ class Session:
         env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor", TAPDECK_TERMINAL="1")
         shell = env.get("SHELL") or "/bin/bash"
         argv = [shell, "-l"] if command is None else ["/bin/bash", "-c", command]
-        pid, fd = pty.fork()
-        if pid == 0:                        # child: becomes the program
+        self._proc = None
+        setsid = _which("setsid")
+        if setsid:
+            # Spawn from C (subprocess), not with pty.fork(): Tapdeck runs several threads, and a fork
+            # that runs Python code in the child can deadlock there (the shell then never starts).
+            # `setsid -c` gives the shell its own session with this pty as controlling terminal.
+            import subprocess
+            master, slave = os.openpty()
             try:
-                if cwd:
-                    os.chdir(cwd)
-                os.execvpe(argv[0], argv, env)
+                self._proc = subprocess.Popen([setsid, "-c"] + argv, stdin=slave, stdout=slave, stderr=slave,
+                                              env=env, cwd=cwd or None, close_fds=True)
             finally:
-                os._exit(127)
+                os.close(slave)
+            pid, fd = self._proc.pid, master
+        else:
+            pid, fd = pty.fork()
+            if pid == 0:                        # child: becomes the program
+                try:
+                    if cwd:
+                        os.chdir(cwd)
+                    os.execvpe(argv[0], argv, env)
+                finally:
+                    os._exit(127)
         self.pid, self.fd = pid, fd
         self._winsize = lambda c, r: fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r, c, 0, 0))
         self._winsize(cols, rows)
@@ -118,32 +142,34 @@ class Session:
                 break
             if not data:
                 break
+            failed = None
             with self.lock:
                 try:
                     self.stream.feed(data)
                 except Exception:
                     # never let one odd escape sequence kill the reader: the shell would block
                     # on its output, and then on our keys (the terminal looked dead / Tapdeck hung)
+                    import traceback
                     self.errors += 1
-                    _log_error("pyte could not show some output", data)
+                    failed = traceback.format_exc()
                     try:
                         self.stream = pyte.ByteStream(self.screen)     # fresh parser state
                     except Exception:
                         pass
                 self.dirty = True
+            if failed:
+                _log_error("pyte could not show some output", data, failed)     # disk I/O outside the lock
         try:
             _, status = os.waitpid(self.pid, 0)
             self.exit_code = os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") \
                 else (status >> 8)
         except ChildProcessError:
             self.exit_code = None
+        if self._proc is not None:
+            self._proc.returncode = self.exit_code if self.exit_code is not None else -1   # reaped above
         self.alive = False
         self.dirty = True
-        self._out.put(None)                      # stop the writer
-        try:
-            os.close(self.fd)
-        except OSError:
-            pass
+        self._out.put(None)                      # the writer closes the pty when it stops
         if self.on_exit:
             self.on_exit(self)
 
@@ -153,19 +179,27 @@ class Session:
             self._out.put(data if isinstance(data, bytes) else data.encode("utf-8"))
 
     def _writer(self):
-        while True:
-            data = self._out.get()
-            if data is None or not self.alive:
-                return
-            view = memoryview(data)
-            while view and self.alive:
-                try:
-                    n = os.write(self.fd, view)
-                    view = view[n:]
-                except InterruptedError:
-                    continue
-                except OSError:
+        """The only place that writes to (and finally closes) the pty: the fd number can't be reused
+        by another file while keys are still queued for it."""
+        try:
+            while True:
+                data = self._out.get()
+                if data is None:
                     return
+                view = memoryview(data)
+                while view and self.alive:
+                    try:
+                        n = os.write(self.fd, view)
+                        view = view[n:]
+                    except InterruptedError:
+                        continue
+                    except OSError:
+                        break
+        finally:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
 
     def resize(self, cols, rows):
         if (cols, rows) == (self.cols, self.rows) or cols < 10 or rows < 3:

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.12.0
+- Added a notice when the keyboard disconnects, pointing to the reset button on its back.
+- Added Copy / Move and "Paste here" in Files (e.g. onto the USB stick); nothing is ever overwritten.
+- Added low-battery warnings at 15 % and 5 % (with Power off).
+- Added Restart Tapdeck in quick settings, and System → Keyboard shortcuts.
+- Changed: only one Tapdeck runs at a time; a new start replaces an older one.
+- Changed: Ctrl+Alt+R only ever ends Tapdeck itself (never another program), and works from any folder; KDE gets a real global shortcut.
+- Fixed: the terminal starts shells in a safer way that can't get stuck before the shell starts.
+- Fixed: the text viewer could keep scrolling and marking by itself after a drag slid off its edge.
+- Fixed: tap sounds stayed off for good if the sound server wasn't ready at start; they now try again.
+- Fixed: a terminal marking is cleared when you switch tabs; the terminal log can't grow past 1 MB.
+- Improved: a damaged settings file falls back to a backup instead of resetting everything.
+
 ## 1.11.6
 - Changed: Check keys & sound lists the keyboards the system sees, and points to the reset button on the back of the PocketTerm keyboard when none is detected.
 

@@ -139,6 +139,10 @@ class ViewerPage:
             return "break"
 
         def up(e):
+            try:
+                t.tk.call("tk::CancelRepeat")             # stop Tk's own drag-to-scroll timer
+            except tk.TclError:
+                pass
             if st["job"]:
                 app.root.after_cancel(st["job"])
                 st["job"] = None
@@ -151,6 +155,8 @@ class ViewerPage:
         t.bind("<B1-Motion>", move)
         t.bind("<ButtonRelease-1>", up)
         t.bind("<Double-Button-1>", lambda e: "break")
+        t.bind("<B1-Leave>", lambda e: "break")           # no auto-scroll when the finger slides off
+        t.bind("<B1-Enter>", lambda e: "break")
         t.bind("<Triple-Button-1>", lambda e: "break")
         lines = text.count("\n") + 1
         tk.Label(bar, text=f"{lines} lines · {human_bytes(_size(self.path))}", bg=p["bg"], fg=p["mut"],
