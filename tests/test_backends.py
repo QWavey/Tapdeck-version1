@@ -636,5 +636,15 @@ class IwUnescapeTests(unittest.TestCase):
         self.assertEqual(u(r"bad\xff"), r"bad\xff")
 
 
+class VersionCompareTests(unittest.TestCase):
+    def test_numeric_not_alphabetical(self):
+        from tapdeck.selfupdate import is_newer
+        self.assertTrue(is_newer("v1.12.10", "1.12.9"))
+        self.assertFalse(is_newer("v1.12.9", "1.12.10"))
+        self.assertTrue(is_newer("v1.13.0", "1.12.17"))
+        self.assertFalse(is_newer("v1.12.17", "1.12.17"))
+        self.assertTrue(is_newer("v2.0", "1.12.17"))
+
+
 if __name__ == "__main__":
     unittest.main()
