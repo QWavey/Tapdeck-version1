@@ -54,6 +54,8 @@ if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
   # screenshots (quick settings → Screenshot): the desktop's own tool, plus python3-gi for the
   # desktop screenshot service fallback (GNOME/KDE Wayland)
   python3 -c 'import gi' 2>/dev/null || WANT="$WANT python3-gi"
+  # pictures in the file viewer: JPEG, WebP… need Pillow with its Tk bridge
+  python3 -c 'from PIL import ImageTk' 2>/dev/null || WANT="$WANT python3-pil python3-pil.imagetk"
   case "${XDG_CURRENT_DESKTOP:-}" in
     *GNOME*) command -v gnome-screenshot >/dev/null || WANT="$WANT gnome-screenshot" ;;
     *KDE*)   command -v spectacle >/dev/null || WANT="$WANT kde-spectacle" ;;
