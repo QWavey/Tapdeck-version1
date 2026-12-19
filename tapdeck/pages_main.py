@@ -395,6 +395,7 @@ class MainPages:
     # settings and actions that search can find: (words, title, where, icon, action-name, args)
     ACTIONS = [
         ("check keys keyboard typing sound debug diagnose problem", "Check keys & sound", "System", "kbd", "go", ("diag",)),
+        ("shortcuts keys hotkeys keyboard combo ctrl alt", "Keyboard shortcuts", "all keys at a glance", "kbd", "keys", ()),
         ("fan cooling cool quiet temperature heat", "Fan", "System monitor: speed and profile", "fan", "go", ("monitor",)),
         ("wizard setup first start welcome tour", "Setup wizard", "look, sounds, keyboard, startup", "star", "wizard", ()),
         ("sound click tap beep volume mute", "Tap sounds", "Look & feel", "speaker", "go", ("sys_look",)),
@@ -436,6 +437,8 @@ class MainPages:
             self.take_screenshot()
         elif kind == "wizard":
             self.welcome()
+        elif kind == "keys":
+            self.show_shortcuts()
         elif kind == "news":
             from . import __version__
             major, minor = (int(x) for x in __version__.split(".")[:2])
@@ -552,6 +555,20 @@ class MainPages:
     def page_files(self, path=None):
         self.current_page = FilesPage(self, path)
 
+    SHORTCUTS = [
+        ("Ctrl+Alt+R", "restart Tapdeck (also when it hangs)"),
+        ("Arrow keys", "move between tiles and buttons"),
+        ("↑ on the top row / ↓", "open / close quick settings"),
+        ("Enter or Space", "press the marked tile or button"),
+        ("Backspace", "back · Esc closes dialogs"),
+        ("Tab / Shift+Tab", "next / previous item"),
+        ("Type letters", "search apps and settings"),
+        ("Terminal", "every key goes to the shell; hold text to copy"),
+    ]
+
+    def show_shortcuts(self):
+        self.sheet("Keyboard shortcuts", "\n".join(f"{k}:  {v}" for k, v in self.SHORTCUTS), [], close_label="Close")
+
     def page_diag(self):
         from .pages_diag import DiagPage
         self.current_page = DiagPage(self)
@@ -587,6 +604,7 @@ class MainPages:
             ("refresh", "Reload app list", f"{len(self.apps)} apps from the desktop menu", self._reload),
             ("power", "Power", "reboot, power off, lock, log out", lambda: self.go("sys_power")),
             ("door", "Startup", "boot straight into Tapdeck, stay on top", lambda: self.go("sys_startup")),
+            ("kbd", "Keyboard shortcuts", "Ctrl+Alt+R, arrows, type to search…", self.show_shortcuts),
             ("kbd", "Check keys & sound", "if typing or sound doesn't work: shows why", lambda: self.go("diag")),
             ("info", "About", "version, desktop, settings file", lambda: self.go("sys_about")),
         ]
