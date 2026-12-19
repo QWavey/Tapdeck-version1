@@ -64,6 +64,23 @@ def resize_screen(screen, rows, cols):
 _LOG_MAX = 1024 * 1024
 
 
+def screen_text(screen, lock=None):
+    """Plain text of a pyte HistoryScreen: history above the screen, then the screen, trailing blanks cut."""
+    import contextlib
+    with (lock or contextlib.nullcontext()):
+        cols = screen.columns
+        hist = getattr(screen, "history", None)
+        older = list(hist.top) if hist is not None else []
+        newer = list(hist.bottom) if hist is not None else []    # when scrolled back: lines below the view
+
+        def row(line):
+            return "".join(line[x].data for x in range(cols)).rstrip()
+        lines = [row(l) for l in older] + [l.rstrip() for l in screen.display] + [row(l) for l in newer]
+    while lines and not lines[-1]:
+        lines.pop()
+    return "\n".join(lines) + "\n"
+
+
 def _which(name):
     import shutil
     return shutil.which(name)
@@ -218,6 +235,10 @@ class Session:
             except OSError:
                 pass
 
+    def full_text(self):
+        """Everything still in this terminal: the scrollback history and the screen, as plain text."""
+        return screen_text(self.screen, self.lock)
+
     def bracketed_paste(self):
         """True when the program turned on bracketed paste (mode 2004)."""
         return (2004 << 5) in self.screen.mode
@@ -323,6 +344,9 @@ class DemoSession:
             with self.lock:
                 resize_screen(self.screen, rows, cols)
                 self.dirty = True
+
+    def full_text(self):
+        return screen_text(self.screen, getattr(self, "lock", None))
 
     def bracketed_paste(self):
         return False

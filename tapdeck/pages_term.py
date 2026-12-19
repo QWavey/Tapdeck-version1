@@ -160,6 +160,7 @@ class TerminalPage:
         if s is not None:
             acts.append(("Open this in the desktop's terminal", "normal", lambda: a.open_external(s.title, s.command)))
         acts += [("Paste", "normal", self._paste), ("Copy visible text", "normal", self._copy),
+                 ("Save output to a file", "normal", self._save),
                  ("Bigger text", "normal", lambda: self._font(+2)), ("Smaller text", "normal", lambda: self._font(-2))]
         if s is not None:
             acts.append(("Close this session" if s.alive else "Remove this tab", "danger", lambda: a.term_close(s)))
@@ -207,6 +208,28 @@ class TerminalPage:
             else:
                 s.write(data.replace("\n", "\r").encode("utf-8"))
         self._grab_keys()
+
+    def _save(self):
+        """Scrollback + screen into ~/Documents (or home) as a text file, e.g. to keep a scan's output."""
+        import os
+        import time as _t
+        a, s = self.app, self.session()
+        if s is None:
+            return
+        text = s.full_text() if hasattr(s, "full_text") else "\n".join(l.rstrip() for l in s.screen.display)
+        folder = os.path.join(a.files_backend.home(), "Documents")
+        if not os.path.isdir(folder):
+            folder = a.files_backend.home()
+        safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in s.title)[:24] or "terminal"
+        path = os.path.join(folder, f"tapdeck-{safe}-{_t.strftime('%Y%m%d-%H%M%S')}.txt")
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        except OSError as exc:
+            a.toast(f"Could not save: {exc.strerror or exc}")
+            return
+        a.notify(f"Saved {text.count(chr(10))} lines to {path.replace(a.files_backend.home(), '~', 1)}", "Open",
+                 lambda: a.go("viewer", path=path), seconds=8)
 
     def _copy(self):
         s = self.session()

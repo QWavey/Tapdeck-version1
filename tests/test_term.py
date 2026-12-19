@@ -63,6 +63,15 @@ class ScreenTests(unittest.TestCase):
         term.pyte.ByteStream(fake.screen).feed(b"\x1b[?1h")      # vim / less turn it on
         self.assertTrue(term.Session.app_cursor(fake))
 
+    def test_full_text_includes_scrollback(self):
+        s = term._screen(30, 5)
+        term.pyte.ByteStream(s).feed(b"".join(b"line %d\r\n" % i for i in range(40)) + b"$ ")
+        text = term.screen_text(s)
+        self.assertTrue(text.startswith("line 0\n"), text[:40])     # the first line scrolled out long ago
+        self.assertIn("line 39\n$", text)
+        s.prev_page()                                                  # scrolled back: nothing is lost either
+        self.assertEqual(term.screen_text(s), text)
+
     def test_demo_session_echo(self):
         d = term.DemoSession("Shell", cols=40, rows=8)
         d.write(b"ls\r")
