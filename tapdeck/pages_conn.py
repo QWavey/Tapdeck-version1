@@ -749,7 +749,7 @@ class BluetoothPage:
             acts.append(("Connect", "primary", lambda: (self.app.toast(f"Connecting to {d['name']}…"),
                                                         self._act(bt.connect, (d["mac"],), f"{d['name']} connected"))))
         else:
-            acts.append(("Pair and connect", "primary", lambda: (self.app.toast(f"Pairing with {d['name']}…"),
+            acts.append(("Pair and connect", "primary", lambda: (self.app.toast(f"Pairing with {d['name']}… confirm on the device if it asks"),
                                                                  self._act(bt.pair, (d["mac"],), f"Paired with {d['name']}"))))
         acts.append(("Details", "normal", lambda: self._dev_info(d)))
         if d["paired"]:
