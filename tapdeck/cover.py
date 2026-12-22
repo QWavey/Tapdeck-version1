@@ -393,7 +393,7 @@ class Cover:
         if self.prompt is not None:
             return
         what = self.app.s["power_button"]
-        if what in ("poweroff", "reboot", "sleep"):
+        if what in ("poweroff", "reboot", "sleep") and not (what != "sleep" and self.app.update_running()):
             self.do(what)
         else:
             self.show_prompt()
@@ -427,6 +427,10 @@ class Cover:
             BigChoice(row, p, icon, text, pick, app.f_bold, danger=what == "poweroff").grid(
                 row=0, column=i, sticky="ew", padx=(0 if i == 0 else 5, 0 if i == 2 else 5))
             row.columnconfigure(i, weight=1, uniform="c")
+        if app.update_running():
+            tk.Label(box, text="A system update is running. Shutting down now can damage the system: wait until it is done.",
+                     bg=p["tile"], fg="#f2a200", font=app.f_small, wraplength=540, justify="left", anchor="w").pack(
+                         fill="x", pady=(10, 0))
         remember = CheckRow(box, p, "Remember my decision", app.f_body)
         remember.pack(fill="x", pady=(12, 6))
         Button(box, p, "Cancel", command=self.close_prompt, font=app.f_bold, height=56, width=400, bg=p["tile"]).pack(fill="x")

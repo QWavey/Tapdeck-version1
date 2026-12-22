@@ -82,6 +82,7 @@ class Tapdeck(MainPages):
         self._start_hotplug()
         self._start_rescue()
         self._start_cover()
+        root.after(1500, self.restore_rotation)
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
         self.go("home", reset=True)
         self._tick_status()
@@ -589,6 +590,7 @@ class Tapdeck(MainPages):
         if slide:                       # a slide still running: end it now, drop its old page
             slide_anim, slide_old = slide
             slide_anim.cancel()
+            Pressable.leaving = None
             if slide_old.winfo_exists():
                 slide_old.destroy()
             self._slide = None
@@ -615,9 +617,10 @@ class Tapdeck(MainPages):
             old.place_configure(relx=-direction * 0.35 * t)
 
         def done():
-            self._slide = None
+            self._slide, Pressable.leaving = None, None
             if old.winfo_exists():
                 old.destroy()
+        Pressable.leaving = str(old)          # its buttons don't act any more (a double tap)
         self._slide = (anim.Animation(new, SLIDE_MS, step, done=lambda: (done(), self.repaint()),
                                       ease=anim.ease_out), old)
 
