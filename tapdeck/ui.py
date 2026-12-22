@@ -342,13 +342,22 @@ class Tile(Pressable):
 
 
 class Row(Pressable):
-    """Full-width list row: optional letter gutter, icon, title, subtitle, chevron."""
+    """Full-width list row: optional letter gutter, icon or picture, title, subtitle, chevron."""
+
+    PICTURE = 36          # px; a bit larger than the line icons, which fill their box
 
     def __init__(self, master, pal, title, sub="", icon="term", command=None, font=None, small=None,
                  hot=False, chevron=True, right_text="", **kw):
         self.pal, self.title, self.sub, self.icon = pal, title, sub, icon
         self.font, self.small, self.hot, self.chevron, self.right_text = font, small, hot, chevron, right_text
+        self.picture = None
         super().__init__(master, command=command, bg=kw.pop("bg", pal["bg"]), **kw)
+
+    def set_picture(self, img):
+        """Show this Tk image instead of the line icon (an app's own icon, see appicons.py)."""
+        self.picture = img
+        if self.winfo_width() > 1:           # not laid out yet: it is drawn then anyway
+            self.redraw()
 
     def draw(self, pressed):
         p = self.pal
@@ -361,12 +370,16 @@ class Row(Pressable):
         round_rect(self, 0, 3, w, h - 3, 12, fill=fill, outline="")
         isz = min(30, h * 0.5)
         x = 14
-        if self.icon:
+        if self.picture:
+            self.create_image(x + isz / 2, h / 2, image=self.picture)
+            x += isz + 14
+        elif self.icon:
             draw_icon(self, self.icon, x, (h - isz) / 2, isz, p["on_acc"] if (self.hot or pressed) else p["acc"])
             x += isz + 14
         if self.sub:
             self.create_text(x, h * 0.38, text=self.title, anchor="w", fill=fg, font=self.font)
-            self.create_text(x, h * 0.70, text=self.sub, anchor="w", fill=mut, font=self.small, width=max(10, w - x - 40))
+            self.create_text(x, h * 0.70, text=self.sub, anchor="w", fill=mut, font=self.small,
+                             width=max(10, w - x - (56 if self.right_text else 40)))
         else:
             self.create_text(x, h / 2, text=self.title, anchor="w", fill=fg, font=self.font)
         if self.right_text:

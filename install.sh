@@ -56,6 +56,8 @@ if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
   python3 -c 'import gi' 2>/dev/null || WANT="$WANT python3-gi"
   # pictures in the file viewer: JPEG, WebP… need Pillow with its Tk bridge
   python3 -c 'from PIL import ImageTk' 2>/dev/null || WANT="$WANT python3-pil python3-pil.imagetk"
+  # app pictures beside the app names: most icon themes are SVG files
+  command -v rsvg-convert >/dev/null || WANT="$WANT librsvg2-bin"
   case "${XDG_CURRENT_DESKTOP:-}" in
     *GNOME*) command -v gnome-screenshot >/dev/null || WANT="$WANT gnome-screenshot" ;;
     *KDE*)   command -v spectacle >/dev/null || WANT="$WANT kde-spectacle" ;;

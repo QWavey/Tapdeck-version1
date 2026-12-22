@@ -77,6 +77,9 @@ def report():
     if isinstance(apps, list):
         cats = catalog.build_categories(apps)
         add(f"  apps        {len(apps)} in {len(cats)} tiles: {', '.join(c.label for c in cats[:8])}{' …' if len(cats) > 8 else ''}")
+    from . import appicons
+    svg = "rsvg-convert" if shutil.which("rsvg-convert") else "python3-gi if there (better: sudo apt install librsvg2-bin)"
+    add(f"  app icons   themes {_safe(lambda: ' > '.join(appicons.Loader([]).chain()))}; SVG through {svg}")
     have = [t for t in TOOLS if shutil.which(t)]
     missing = [t for t in TOOLS if t not in have]
     add(f"  tools       {', '.join(have) or '-'}")

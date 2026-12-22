@@ -3,5 +3,6 @@ Type=Application
 Name=VLC
 Comment=Media player
 Exec=vlc %U
+Icon=tapdeck-play
 Terminal=false
 Categories=AudioVideo;Player;
