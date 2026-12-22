@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Install Tapdeck for the current user. Everything it needs is installed automatically.
-#   ./install.sh                 install, app menu, Desktop icon, start after login
+#   ./install.sh                 install, app menu, Desktop icon, start after login (an update keeps your choice)
 #   ./install.sh --boot          also keep Tapdeck full screen on top (login still asks for your password)
 #   ./install.sh --no-autostart  don't start Tapdeck after login
 #   ./install.sh --login-theme   also give the login screen Tapdeck's look
 #   ./install.sh --no-deps       don't install system packages (no sudo)
 set -uo pipefail
 
-AUTOSTART=1; DEPS=1; BOOT=0; FAILS=0; LOGIN_THEME=0
+AUTOSTART=; DEPS=1; BOOT=0; FAILS=0; LOGIN_THEME=0
 for a in "$@"; do
   case "$a" in
     --autostart) AUTOSTART=1 ;;
@@ -92,21 +92,46 @@ fc-list 2>/dev/null | grep -i "DejaVu Sans" >/dev/null && ok "font DejaVu Sans" 
 
 # ---------------------------------------------------------------- files
 mkdir -p "$DEST" "$BIN" "$APPS" "$ICONS"
-rm -rf "$DEST/tapdeck"
-if cp -r "$SRC/tapdeck" "$DEST/" && find "$DEST/tapdeck" -name '__pycache__' -prune -exec rm -rf {} +; then
+# the power went off between the two moves below: the old version is still there
+[ -e "$DEST/tapdeck" ] || [ ! -d "$DEST/tapdeck.old" ] || mv "$DEST/tapdeck.old" "$DEST/tapdeck"
+
+# Start after login: on for a first install. An update keeps what is set now (the switch in Tapdeck deletes
+# the file, a desktop's own tool writes "off" into it).
+if [ -z "$AUTOSTART" ]; then
+  if [ ! -e "$DEST/tapdeck" ]; then AUTOSTART=1
+  elif [ -f "$AUTO/tapdeck.desktop" ] && ! grep -qiE '^(Hidden=true|X-GNOME-Autostart-enabled=false)' "$AUTO/tapdeck.desktop"; then AUTOSTART=1
+  else AUTOSTART=keep; fi
+fi
+
+# Everything is copied next to the old version first. Only a complete copy takes its place, so a full
+# storage or a power cut never leaves half a Tapdeck behind.
+NEW="$DEST/new"
+rm -rf "$NEW" "$DEST/tapdeck.old"
+if mkdir -p "$NEW/data" && cp -r "$SRC/tapdeck" "$NEW/" && find "$NEW/tapdeck" -name '__pycache__' -prune -exec rm -rf {} + &&
+   cp -r "$SRC/data/sddm-tapdeck" "$SRC/data/lightdm-tapdeck" "$SRC/data/plymouth-tapdeck" "$SRC/data/gnome-tapdeck-kiosk" "$NEW/data/" &&
+   sync &&
+   { [ ! -e "$DEST/tapdeck" ] || mv "$DEST/tapdeck" "$DEST/tapdeck.old"; } && mv "$NEW/tapdeck" "$DEST/tapdeck"; then
+  rm -rf "$DEST/data" && mv "$NEW/data" "$DEST/data" || fail "could not renew $DEST/data"
+  sync
+  rm -rf "$NEW" "$DEST/tapdeck.old"
   ok "app files in $DEST"
 else
-  fail "could not copy the app to $DEST"
+  rm -rf "$NEW"
+  [ -e "$DEST/tapdeck" ] || [ ! -d "$DEST/tapdeck.old" ] || mv "$DEST/tapdeck.old" "$DEST/tapdeck"
+  fail "could not copy the app to $DEST (is the storage full?)"
+  [ -e "$DEST/tapdeck" ] && info "nothing was changed: the version you had is still installed"
+  exit 1
 fi
 install -m 644 "$SRC/data/tapdeck.svg" "$ICONS/tapdeck.svg" && ok "icon"
-mkdir -p "$DEST/data" && rm -rf "$DEST/data/sddm-tapdeck" && cp -r "$SRC/data/sddm-tapdeck" "$SRC/data/lightdm-tapdeck" "$SRC/data/plymouth-tapdeck" "$SRC/data/gnome-tapdeck-kiosk" "$DEST/data/" 2>/dev/null || true
 cp "$SRC/CHANGELOG.md" "$DEST/" 2>/dev/null || true      # for "What's new" after an update
 
-cat > "$BIN/tapdeck" <<EOF
+# (written beside it and then moved: a full storage must not leave an empty launcher)
+if cat > "$BIN/tapdeck.new" <<EOF && chmod 755 "$BIN/tapdeck.new" && mv -f "$BIN/tapdeck.new" "$BIN/tapdeck"
 #!/bin/sh
 cd "$DEST" && exec python3 -m tapdeck "\$@"
 EOF
-chmod 755 "$BIN/tapdeck" && ok "launcher $BIN/tapdeck"
+then ok "launcher $BIN/tapdeck"
+else rm -f "$BIN/tapdeck.new"; fail "could not write the launcher $BIN/tapdeck"; fi
 
 sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$APPS/tapdeck.desktop" && ok "app menu entry"
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
@@ -141,6 +166,8 @@ if [ "$AUTOSTART" = 1 ]; then
   sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$AUTO/tapdeck.desktop"
   printf 'X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=3\nX-KDE-autostart-phase=2\nX-KDE-autostart-after=panel\n' >> "$AUTO/tapdeck.desktop"
   ok "starts after login"
+elif [ "$AUTOSTART" = keep ]; then
+  ok "start after login stays off, as you chose"
 elif [ -f "$AUTO/tapdeck.desktop" ]; then
   rm -f "$AUTO/tapdeck.desktop" && ok "start after login turned off"
 fi

@@ -58,6 +58,17 @@ class FanTests(unittest.TestCase):
         self.assertNotIn("trip_point_0_temp", s)          # critical trip untouched
         self.assertIn("sed -i", s)
 
+    def test_unwritable_config_is_reported(self):
+        """The live trip points always "work"; a config.txt that was not written must still be a failure."""
+        import subprocess
+        bash = "/bin/bash" if os.name == "posix" else r"C:\Program Files\Git\bin\bash.exe"
+        if not os.path.exists(bash):
+            self.skipTest("no bash")
+        run = lambda s: subprocess.run([bash, "-c", s.replace("\\", "/")], capture_output=True).returncode
+        self.assertNotEqual(run(fan.profile_script("quiet", self.cfg + "/missing/config.txt", self.sys)), 0)
+        self.assertEqual(run(fan.profile_script("quiet", self.cfg, self.sys)), 0)
+        self.assertEqual(fan.current_profile(self.cfg), "quiet")
+
 
 class SoftBrightnessTests(unittest.TestCase):
     def test_found_and_set(self):

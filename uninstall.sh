@@ -13,6 +13,18 @@ fi
 if [ -d /usr/share/plymouth/themes/tapdeck ]; then           # the boot picture
   (cd "$SRC" && python3 -c 'from tapdeck.bootsplash import disable_script as s; print(s())') | sudo sh || true
 fi
+# automatic login, if Tapdeck turned it on: without Tapdeck there is no switch for it any more
+for f in /etc/sddm.conf.d/zz-tapdeck-autologin.conf /etc/lightdm/lightdm.conf.d/50-tapdeck-autologin.conf; do
+  if [ -e "$f" ]; then sudo rm -f "$f" || echo "Could not remove $f: automatic login is still on."; fi
+done
+GDM=/etc/gdm3/daemon.conf
+if [ -e "$GDM.tapdeck-bak" ]; then        # Tapdeck wrote into this file; the copy can be older than your own changes
+  sudo sh -c "sed -i -E '/^#?\s*AutomaticLogin(Enable)?\s*=/d' $GDM && rm -f $GDM.tapdeck-bak" \
+    || echo "Could not change $GDM: automatic login may still be on."
+fi
+if grep -qs 'made by Tapdeck' /usr/sbin/policy-rc.d; then sudo rm -f /usr/sbin/policy-rc.d || true; fi
+# the desktop's edge swipes and the key Ctrl+Alt+R
+(cd "$SRC" && python3 -c 'from tapdeck.startup import leave_desktop as f; f()') >/dev/null 2>&1 || true
 rm -rf "$DATA/tapdeck"
 if command -v gnome-extensions >/dev/null; then gnome-extensions disable tapdeck-kiosk@tapdeck 2>/dev/null || true; fi
 rm -rf "$HOME/.local/share/gnome-shell/extensions/tapdeck-kiosk@tapdeck"
@@ -20,6 +32,9 @@ BARS="${XDG_STATE_HOME:-$HOME/.local/state}/tapdeck/bars-restore.sh"     # KDE/X
 if [ -f "$BARS" ]; then sh "$BARS" || true; fi
 rm -f "$HOME/.local/bin/tapdeck" "$DATA/applications/tapdeck.desktop" \
       "$DATA/icons/hicolor/scalable/apps/tapdeck.svg" "$CONF/autostart/tapdeck.desktop"
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
+[ "$DESK" = "$HOME" ] && DESK="$HOME/Desktop"
+rm -f "$DESK/tapdeck.desktop"
 if [ -e /etc/systemd/system/tapdeck-power.service ]; then       # the processor mode Tapdeck sets at startup
   sudo sh -c 'systemctl disable tapdeck-power.service; rm -f /etc/systemd/system/tapdeck-power.service; systemctl daemon-reload' >/dev/null 2>&1 || true
 fi

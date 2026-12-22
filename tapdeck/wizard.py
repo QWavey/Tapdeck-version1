@@ -12,6 +12,11 @@ STEPS = ("hello", "look", "sound", "keyboard", "startup", "done")
 def run(app, i=0):
     p = app.pal
     ov = app._open_overlay()
+
+    def seen():
+        app.s.set("welcomed", True)
+        app.s.set("osk_asked", True)
+    app.overlay_cancel = seen             # Esc or Backspace closes the wizard for good, like "Skip wizard"
     key = STEPS[i]
     box = tk.Frame(ov, bg=p["tile"], padx=20, pady=16)
     head = tk.Frame(box, bg=p["tile"])
@@ -23,7 +28,7 @@ def run(app, i=0):
         "sound": ("speaker", "Sounds", "A soft click when you tap or use the arrow keys."),
         "keyboard": ("kbd", "On-screen keyboard", "Tapdeck has its own keyboard. The desktop's keyboard can pop up "
                                                   "over Tapdeck: keep it or turn it off?"),
-        "startup": ("power", "Startup", "Open Tapdeck after you log in? You still log in with user and password."),
+        "startup": ("power", "Startup", "You still log in with user and password."),
         "done": ("star", "All set", "Drag down from the top (or press ↑ on the top row) for quick settings. Hold an "
                                     "app to favourite it. If Tapdeck ever hangs, press Ctrl+Alt+R: it restarts."),
     }[key]
@@ -60,13 +65,14 @@ def run(app, i=0):
                   "off" if app.s["osk_disabled"] else "keep",
                   lambda v: app.set_system_osk(v == "keep"), font=app.f_bold, height=52).pack(fill="x")
     elif key == "startup":
-        SwitchRow(body, p, "Open Tapdeck after login", "full screen, on top; steps aside for apps you open",
-                  app._autostart_on() and app.s["on_top"],
-                  lambda on: (app._autostart(on), app.s.set("on_top", on), app.apply_on_top()),
-                  font=app.f_bold, small=app.f_small).pack(fill="x")
+        SwitchRow(body, p, "Open Tapdeck after login", "starts by itself once you are logged in",
+                  app._autostart_on(), app._autostart, font=app.f_bold, small=app.f_small, height=58).pack(fill="x")
+        SwitchRow(body, p, "Stay on top of everything", "full screen; steps aside for apps you open",
+                  app.s["on_top"], lambda on: (app.s.set("on_top", on), app.apply_on_top()),
+                  font=app.f_bold, small=app.f_small, height=58).pack(fill="x", pady=(4, 0))
         SwitchRow(body, p, "Install Tapdeck updates automatically", "in the background; you choose when to restart",
                   app.s["auto_install"], lambda on: app.s.set("auto_install", on),
-                  font=app.f_bold, small=app.f_small).pack(fill="x", pady=(6, 0))
+                  font=app.f_bold, small=app.f_small, height=58).pack(fill="x", pady=(4, 0))
 
     dots = tk.Canvas(box, height=14, bg=p["tile"], highlightthickness=0)
     dots.pack(fill="x", pady=(12, 0))
@@ -77,8 +83,7 @@ def run(app, i=0):
     last = i == len(STEPS) - 1
 
     def finish():
-        app.s.set("welcomed", True)
-        app.s.set("osk_asked", True)
+        seen()
         app.close_overlay()
     if not last:
         Button(row, p, "Skip wizard", command=finish, font=app.f_bold, height=58, width=150,

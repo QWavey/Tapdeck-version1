@@ -26,7 +26,8 @@ export LC_ALL=C.UTF-8 LANG=C.UTF-8
 O="-o APT::Status-Fd=1 -o DPkg::Lock::Timeout=300 -o Acquire::Retries=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 D=${TAPDECK_RUN_DIR:-/run/tapdeck}
 OUT="$D/step.out"
-POLICY=/usr/sbin/policy-rc.d
+POLICY=${TAPDECK_POLICY:-/usr/sbin/policy-rc.d}     # (the variables are for the tests)
+LISTS=${TAPDECK_LISTS:-/var/lib/apt/lists}
 MADE_POLICY=
 say() { echo "@@HEAL $*"; }
 has() { grep -qiE "$1" "$OUT" 2>/dev/null; }
@@ -36,16 +37,56 @@ more() { "$@" 2>&1 | tee -a "$OUT"; return "${PIPESTATUS[0]}"; }
 broken() { dpkg-query -W -f='${db:Status-Abbrev}|${binary:Package}\n' 2>/dev/null | awk -F'|' 'substr($1,2,1) ~ /[UFHWt]/ || substr($1,3,1)=="R" {print $2}'; }
 no_services() {   # let packages finish even when their service cannot start right now
     [ -e "$POLICY" ] && return
-    printf '#!/bin/sh\nexit 101\n' > "$POLICY" && chmod 755 "$POLICY" && MADE_POLICY=1
+    # it says "no" only while this very run lives: after a power cut the file is left, but does nothing
+    printf '#!/bin/sh\n# made by Tapdeck\ngrep -qa tapdeck-run /proc/%s/cmdline 2>/dev/null && exit 101\nexit 0\n' $$ > "$POLICY" &&
+        chmod 755 "$POLICY" && MADE_POLICY=1
 }
 services_again() { [ -n "$MADE_POLICY" ] && rm -f "$POLICY"; MADE_POLICY=; }
 trap services_again EXIT
 online() { getent hosts http.kali.org >/dev/null 2>&1 || getent hosts deb.debian.org >/dev/null 2>&1; }
+# The package lists are never deleted before new ones are there: without them apt finds "nothing to upgrade"
+lists_aside() {
+    mkdir -p "$LISTS.tapdeck" || return
+    for f in "$LISTS"/*; do
+        case "$f" in */lock|*/partial) ;; *) mv -f "$f" "$LISTS.tapdeck/" 2>/dev/null ;; esac
+    done
+    return 0
+}
+lists_back() {
+    [ -d "$LISTS.tapdeck" ] || return 0
+    for f in "$LISTS.tapdeck"/*; do [ -e "$f" ] && mv -f "$f" "$LISTS/" 2>/dev/null; done
+    rm -rf "$LISTS.tapdeck"
+}
+# left over from a run that lost its power (only one run is active at a time)
+grep -qs 'made by Tapdeck' "$POLICY" && rm -f "$POLICY"
+lists_back
 
-heal() {   # $1 = attempt number
+# apt-get update also ends with 0 when a server could not be reached and it kept the old lists: not a success
+apt_update() {
+    apt-get $O update 2>&1 | tee "$D/lists.out"
+    set -- "${PIPESTATUS[0]}"
+    [ "$1" = 0 ] && grep -qE '^(E: |W: Failed to fetch|W: Some index files failed)' "$D/lists.out" && return 100
+    return "$1"
+}
+# Did only extra sources fail in the last apt_update? Kali's (or Debian's) own ones, also on a mirror, must work.
+only_extra_failed() {
+    grep -qE '^(Hit|Get):' "$D/lists.out" || return 1            # nothing at all answered
+    grep -qiE '^E: (could not get lock|unable to (lock|acquire))|no space left|enough free space' "$D/lists.out" && return 1
+    ! grep -E '^(E:|Err:|W: Failed to fetch|W: GPG error)' "$D/lists.out" |
+        grep -qiE "[/.](kali\.org|kali\.download|debian\.org)([/:_ ']|$)|/kali/? |/kali/dists/"
+}
+refresh_lists() {
+    try_apt apt_update && return 0
+    set -- $?
+    only_extra_failed || return "$1"
+    echo "@@WARN One of your extra package sources does not answer; the others were updated."
+}
+
+heal() {   # $1 = attempt number; 1 = no use in trying again
     if has 'temporary failure resolving|could not resolve|connection timed out|connection failed|unable to connect|could not connect|network is unreachable'; then
         say "Waiting for the internet connection"
         for _ in 1 2 3 4 5 6 7 8 9 10; do online && break; sleep 5; done
+        online || return 1
     fi
     if has 'could not get lock|unable to acquire the dpkg|is another process using it'; then
         say "Waiting for another installer to finish"
@@ -56,9 +97,9 @@ heal() {   # $1 = attempt number
         timedatectl set-ntp true >/dev/null 2>&1; systemctl restart systemd-timesyncd >/dev/null 2>&1; sleep 12
     fi
     if has 'no space left on device|enough free space|disk quota exceeded'; then
-        say "Storage is full: clearing downloaded packages and old logs"
+        say "Storage is full: clearing downloaded packages${AUTOREMOVE:+, unused packages} and old logs"
         apt-get clean; journalctl --vacuum-size=40M >/dev/null 2>&1
-        more apt-get $O -y autoremove >/dev/null
+        [ -n "${AUTOREMOVE:-}" ] && more apt-get $O -y autoremove >/dev/null      # only when you chose that
     fi
     bad=$(grep -iE 'unexpected end of file|corrupt|not a debian format|lzma error|unable to decompress|cannot access archive|unexpected size|dpkg-deb: error' "$OUT" 2>/dev/null | grep -oE '/var/cache/apt/archives/[^ :'"'"'"]+\.deb' | sort -u)
     if [ -n "$bad" ] || has 'dpkg-deb: error|not a debian format archive|corrupted filesystem tarfile|unexpected end of file or stream'; then
@@ -68,9 +109,13 @@ heal() {   # $1 = attempt number
     fi
     if has 'hash sum mismatch|unexpected size|mirror sync in progress|404 +not found|failed to fetch|unable to fetch'; then
         say "The package lists are out of date: loading them again"
-        rm -rf /var/lib/apt/lists/partial/*
-        [ "$1" -ge 2 ] && rm -rf /var/lib/apt/lists/* && apt-get clean
-        more apt-get $O update >/dev/null || sleep 10
+        rm -rf "$LISTS"/partial/*
+        [ "$1" -ge 2 ] && online && lists_aside && apt-get clean
+        if more apt_update >/dev/null || only_extra_failed; then
+            rm -rf "$LISTS.tapdeck"
+        else                           # the connection broke off: the old lists are better than none
+            lists_back; sleep 10
+        fi
     fi
     if has 'trying to overwrite'; then
         say "Two packages share a file: letting the newer one have it"
@@ -107,7 +152,8 @@ try_apt() {   # try_apt CMD…: 0 = done (maybe after repairs), otherwise apt's 
         run "$@" $extra; rc=$?
         [ "$rc" = 0 ] && return 0
         [ "$n" -ge 4 ] && return "$rc"
-        heal "$n"
+        [ "$1" = apt_update ] && [ "$n" -ge 2 ] && only_extra_failed && return "$rc"   # goes on without it
+        heal "$n" || return "$rc"
         n=$((n + 1))
     done
 }
@@ -131,7 +177,7 @@ if ! alive; then
     rm -f "$D/rc" "$D/pid"
     cat > "$D/tapdeck-run.sh" <<'TAPDECK_INNER_END'
 echo $$ > "$TAPDECK_RUN_DIR/pid"
-finish() { rc=$?; services_again; echo "$rc" > "$TAPDECK_RUN_DIR/rc"; rm -f "$TAPDECK_RUN_DIR/pid" "$TAPDECK_RUN_DIR/step.out"; }
+finish() { rc=$?; services_again; echo "$rc" > "$TAPDECK_RUN_DIR/rc"; rm -f "$TAPDECK_RUN_DIR/pid" "$TAPDECK_RUN_DIR/step.out" "$TAPDECK_RUN_DIR/lists.out"; }
 __INNER__
 TAPDECK_INNER_END
     echo "__KIND__" > "$D/kind"
@@ -159,12 +205,7 @@ def build_script(full=True, autoremove=True, clean=True, run_dir=RUN_DIR):
     """The update as a root script. Defaults = apt update && apt full-upgrade -y &&
     apt autoremove -y && apt clean. Every step repairs what it can and goes on."""
     mode = "full-upgrade" if full else "upgrade"
-    steps = [("Refreshing package lists", r"""try_apt apt-get $O update || {
-    rc=$?
-    # a broken extra repository must not block the system's own updates; Kali's own one must work
-    grep -E '^(E|W|Err)' "$OUT" | grep -qiE 'kali\.org|debian\.org|resolv|lock|space' && exit $rc
-    echo "@@WARN One of your extra package sources does not answer; the others were updated."
-}"""),
+    steps = [("Refreshing package lists", "refresh_lists || exit $?     # apt-get update"),
              ("Upgrading packages" if full else "Upgrading packages (safe mode)",
               f"try_apt apt-get $O -y {mode} || {{ rc=$?; only_stuck {mode} || exit $rc; }}")]
     if autoremove:
@@ -172,14 +213,15 @@ def build_script(full=True, autoremove=True, clean=True, run_dir=RUN_DIR):
                       'try_apt apt-get $O -y autoremove || { rc=$?; [ -n "$(broken)" ] || exit $rc; }'))
     if clean:
         steps.append(("Cleaning the package cache", "try_apt apt-get $O clean || exit $?"))
-    body = "".join(f"echo '@@STEP {i} {len(steps)} {label}'\n{cmd}\n" for i, (label, cmd) in enumerate(steps, 1))
+    body = "AUTOREMOVE=1\n" if autoremove else ""
+    body += "".join(f"echo '@@STEP {i} {len(steps)} {label}'\n{cmd}\n" for i, (label, cmd) in enumerate(steps, 1))
     return detached(body + "echo '@@DONE'\nexit 0\n", "update", run_dir)
 
 
 SCRIPT = build_script()
 
 CHECK_SCRIPT = detached(r"""echo '@@STEP 1 1 Refreshing package lists'
-try_apt apt-get $O update || exit $?
+refresh_lists || exit $?
 echo '@@UPGRADABLE'
 apt list --upgradable 2>/dev/null | tail -n +2
 echo '@@DONE'
@@ -247,7 +289,10 @@ UPGRADABLE_RE = re.compile(r"^(\S+?)/\S+\s+(\S+)\s+\S+(?:\s+\[upgradable from: (
 APT_PROBLEMS = [
     (("temporary failure resolving", "could not resolve"), "offline",
      "No internet connection: the package servers could not be found. Connect to Wi-Fi and try again."),
-    (("connection timed out", "connection failed", "unable to connect"), "offline",
+    (("does the network require authentication",), "offline",
+     "This network shows a login page instead of the internet. Log in to it first, then try again."),
+    (("connection timed out", "connection failed", "unable to connect", "could not connect", "cannot initiate the connection",
+      "connection refused", "connection reset", "network is unreachable", "no route to host"), "offline",
      "The package servers did not answer. The connection is slow or blocked; try again or use another network."),
     (("could not get lock", "unable to acquire the dpkg frontend lock", "is another process using it"), "lock",
      "Another installer is running (maybe automatic updates). Wait a few minutes, then try again."),
