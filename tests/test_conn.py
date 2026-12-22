@@ -3,6 +3,8 @@ the app are faked. The windows at the end are tested in preview mode (skipped wh
 import argparse
 import os
 import shlex
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -11,7 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from tapdeck import net, pages_conn, privileged  # noqa: E402
+from tapdeck import bt, net, pages_conn, privileged  # noqa: E402
 
 try:
     import tkinter as tk
@@ -50,7 +52,7 @@ class FakeNmcli:
             keep = (lambda s: s) if "--escape" in argv else esc
             vals = {"802-11-wireless.ssid": keep(ssid), "802-11-wireless-security.key-mgmt": key,
                     "802-11-wireless-security.psk": keep(psk)}
-            return 0, "\n".join(vals.get(f, "") for f in fields.split(",")).strip()
+            return 0, "\n".join(vals.get(f, "") for f in fields.split(",")) + "\n"
         return 0, ""
 
     def acts(self):
@@ -77,7 +79,7 @@ class FakeApp:
         self.qr.append((title, payload, lines[0]))
 
     def ask_text(self, title, prompt, on_submit, **kw):
-        self.asked.append(SimpleNamespace(title=title, submit=on_submit, **kw))
+        self.asked.append(SimpleNamespace(title=title, prompt=prompt, submit=on_submit, **kw))
 
     def as_root(self, reason, script, on_done, stdin_text=None, on_cancel=None):
         self.roots.append(SimpleNamespace(script=script, done=on_done, stdin=stdin_text, cancel=on_cancel))
@@ -114,9 +116,10 @@ class IwTests(unittest.TestCase):
 
 class NmcliCase(unittest.TestCase):
     def use(self, fake):
-        p = mock.patch.object(net, "run_user", fake)
-        p.start()
-        self.addCleanup(p.stop)
+        for name in ("run_user", "read_nm"):
+            p = mock.patch.object(net, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
         return fake
 
 
@@ -175,7 +178,7 @@ class ProfileTests(NmcliCase):
         self.assertEqual(fake.acts(), [net.hotspot_argv("wlan0", "New", "12345678")])
 
     def test_hotspot_script_quotes_and_has_no_password(self):
-        self.assertEqual(words(net.hotspot_script("wlan0")), net.up_argv(net.HOTSPOT, "wlan0"))
+        self.assertEqual(net.hotspot_script("wlan0"), net.up_script(net.HOTSPOT, "wlan0"))
         for name in ODD:
             w = words(net.hotspot_script("wlan0", name))
             self.assertEqual(w.count(name), 2)
@@ -240,6 +243,8 @@ class WifiPageTests(NmcliCase):
         fake = self.use(FakeNmcli({"MyNet 1": ("MyNet", "wpa-psk", "x")}, fail=fails))
         self.page._saved_menu({"name": "MyNet 1", "active": False, "autoconnect": True})
         self.app.actions["Connect"]()
+        self.assertEqual((self.app.asked[0].prompt[:14], self.app.toasts), ("Wrong password", ["Connecting to MyNet 1…"]),
+                         "said in the dialog, which would cover a toast")
         fake.fail = {"modify": (1, "Error: not authorized")}
         self.app.asked[0].submit("new password", SimpleNamespace(close=lambda: None))
         self.assertFalse([c for c in fake.calls if "device" in c])
@@ -249,7 +254,7 @@ class WifiPageTests(NmcliCase):
         w = words(root.script)
         self.assertEqual(w[w.index("nmcli"):], ["nmcli", "connection", "modify", "id", "MyNet 1",
                                                 "802-11-wireless-security.psk", "$PW", "&&"]
-                         + net.up_argv("MyNet 1", "wlan0"))
+                         + words(net.up_script("MyNet 1", "wlan0")))
         root.cancel()
         self.assertEqual(len(self.page.loads), 1, "cancelled: the list is read again")
 
@@ -283,6 +288,228 @@ class WifiPageTests(NmcliCase):
             self.page.st = {"radio": radio, "wifi": [{"name": "wlan0", "mode": mode}], "hotspot": {"active": True}}
             self.page._hotspot_settings()
         self.assertEqual((len(self.app.toasts), self.app.asked), (2, []))
+
+
+class ReadTests(unittest.TestCase):
+    """The real read_nm(), with what NetworkManager prints after its package was updated."""
+    WARNING = "Warning: nmcli (1.52.1) and NetworkManager (1.50.0) versions don't match. Restarting is advised.\n"
+
+    def answer(self, table):
+        def run(argv, **kw):
+            line = " ".join(argv)
+            out = next((v for k, v in table.items() if k in line), "")
+            return SimpleNamespace(returncode=0, stdout=out, stderr=self.WARNING)
+        for p in (mock.patch.object(net.subprocess, "run", run), mock.patch.object(net, "have_nm", lambda: True),
+                  mock.patch.object(net.shutil, "which", lambda n: n)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_version_warning_is_no_value(self):
+        self.answer({"radio wifi": "enabled\n", "NAME,TYPE": "MyNet 1:802-11-wireless\n", "IN-USE": " :MyNet:50:WPA2\n",
+                     "key-mgmt": "Cafe\n\n", "ssid connection": "MyNet\n", "security.psk": "secret123\n",
+                     "connectivity": "full\n"})
+        self.assertIs(net.status()["radio"], True)
+        self.assertEqual(net.scan()[0]["profiles"], ["MyNet 1"])
+        self.assertEqual(net.profile_info("Cafe"), {"ssid": "Cafe", "security": ""})
+        self.assertEqual(net.saved_password("MyNet 1"), (True, "secret123", False))
+        self.assertEqual(net.hotspot_state()["ssid"], "MyNet")
+        self.assertEqual(net.connectivity(), "full")
+
+    def test_spaces_belong_to_names_and_passwords(self):
+        self.answer({"NAME,TYPE": "p:802-11-wireless\n", "IN-USE": " :MyNet :50:WPA2\n", "key-mgmt": "MyNet \nwpa-psk\n",
+                     "ssid connection": "MyNet \n", "security.psk": " secret 12 \n"})
+        self.assertEqual(net.scan()[0]["profiles"], ["p"])
+        self.assertEqual(net.saved_profiles(), {"MyNet ": "p"})
+        app = FakeApp()
+        wifi_page(app)._share("p")
+        self.assertEqual(app.qr[0][1], "WIFI:T:WPA;S:MyNet ;P: secret 12 ;;")
+        self.assertEqual(net.last_line("sudo: warning\n secret 12 \n", strip=False), " secret 12 ")
+
+    def test_failures_keep_the_error_text(self):
+        for effect, want in ((FileNotFoundError("nmcli"), 127), (subprocess.TimeoutExpired("nmcli", 1), 124)):
+            with mock.patch.object(net.subprocess, "run", side_effect=effect):
+                self.assertEqual(net.read_nm(["nmcli"])[0], want)
+        res = SimpleNamespace(returncode=8, stdout="", stderr="Error: NetworkManager is not running.\n")
+        with mock.patch.object(net.subprocess, "run", return_value=res):
+            self.assertEqual(net.read_nm(["nmcli"]), (8, "Error: NetworkManager is not running."))
+
+
+MISMATCH = ("Error: device 'wlan1' not compatible with connection 'X': The interface names of the device and the "
+            "connection didn't match.")
+MISMATCH2 = ("Error: Connection activation failed: Connection 'X' is not available on device wlan1 because profile is "
+             "not compatible with device (mismatching interface name)")
+
+
+class OtherAdapterTests(NmcliCase):
+    """A profile made on wlan0 is started on wlan1."""
+
+    def tied(self, text, fail=None):
+        fake = self.use(FakeNmcli({"X": ("X", "wpa-psk", "x"), net.HOTSPOT: ("H", "wpa-psk", "x")}, fail=fail))
+
+        def run(argv, timeout=20):
+            res = fake(argv, timeout)
+            freed = any("connection.interface-name" in c for c in fake.calls)
+            return (4, text) if "up" in argv and not freed else res
+        self.use(run)
+        return fake
+
+    def test_profile_is_freed_only_after_that_failure(self):
+        for text in (MISMATCH, MISMATCH2):
+            for start, name in ((lambda: net.connect("X", None, "wlan1"), "X"), (lambda: net.hotspot_on("wlan1"), net.HOTSPOT)):
+                fake = self.tied(text)
+                self.assertTrue(start()[0])
+                up = net.up_argv(name, "wlan1")
+                self.assertEqual(fake.acts(), [up, net.modify_argv(name, {"connection.interface-name": ""}), up])
+        fake = self.tied("Error: something else")
+        self.assertFalse(net.connect("X", None, "wlan1")[0])
+        self.assertEqual(len(fake.acts()), 1)
+
+    def test_refused_change_goes_on_as_root(self):
+        self.tied(MISMATCH, fail={"modify": (1, "Error: not authorized")})
+        self.assertIs(net.connect("X", None, "wlan1")[2], True)
+
+    def test_root_script(self):
+        bash = shutil.which("bash")
+        if not bash or subprocess.run([bash, "-c", "echo hi"], capture_output=True).stdout.strip() != b"hi":
+            self.skipTest("no bash")
+        # nmcli as a shell function: "up" fails until the profile was changed
+        fake = ('F=$(mktemp); trap \'rm -f "$F"\' EXIT\nnmcli() { case "$*" in *interface-name*) %s;; '
+                '*" up "*) if [ -s "$F" ]; then echo started; else echo "%s"; return 4; fi;; esac; }\n')
+        run = lambda change, text: subprocess.run([bash], input=(fake % (change, text) + net.up_script("it's", "wlan1") + "\n")
+                                                  .encode(), capture_output=True)
+        r = run('echo x > "$F"', MISMATCH)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, b"started"), r.stderr)
+        r = run("return 1", MISMATCH)
+        self.assertEqual((r.returncode, b"didn't match" in r.stdout), (1, True))
+        r = run('echo x > "$F"', "Error: other")
+        self.assertEqual((r.returncode, r.stdout.strip()), (4, b"Error: other"))
+
+    def test_new_hotspot_name_repairs_its_addresses(self):
+        argv = net.hotspot_change_argv("New", "12345678")
+        self.assertEqual(argv[argv.index("ipv4.method") + 1], "shared")
+        self.assertEqual(argv[-2:], ["802-11-wireless-security.psk", "12345678"])
+
+
+MAC = "AA:BB:CC:DD:EE:01"
+COLOR = "\x1b[0;94m[bluetooth]\x1b[0m# \r\x1b[K"
+
+
+class FakeCtl:
+    """An interactive bluetoothctl. script: {start of a line it gets: what it prints then}"""
+
+    def __init__(self, script):
+        self.script = dict({"scan on": f"[NEW] Device {MAC} Thing\n", "connect": "Connection successful\n"}, **script)
+        self.got, self.stdin = [], self
+        r, self.w = os.pipe()
+        self.stdout = os.fdopen(r, "rb")
+        self.say("Agent registered\n")
+
+    def __call__(self, argv, **kw):
+        self.argv = argv
+        return self
+
+    def say(self, text):
+        os.write(self.w, (COLOR + text).encode())
+
+    def write(self, data):
+        line = data.decode().strip()
+        self.got.append(line)
+        for start, out in self.script.items():
+            if line.startswith(start):
+                self.say(out)
+        if line == "quit":
+            os.close(self.w)
+
+    def flush(self):
+        pass
+
+    def wait(self, timeout=None):
+        return 0
+
+
+class PairTests(unittest.TestCase):
+    CONFIRM = ("Request confirmation\n\x1b[0;91m[agent]\x1b[0m Confirm passkey 012345 (yes/no): "
+               "[CHG] Device 11:22:33:44:55:66 RSSI: -70\n[agent] Confirm passkey 012345 (yes/no): ")
+
+    def pair(self, script, answer=None):
+        """(result, questions, lines bluetoothctl got)"""
+        ctl, asked = FakeCtl(script), []
+
+        def ask(kind, code, reply):
+            asked.append((kind, code))
+            if kind and answer is not False:
+                reply(answer)
+        with mock.patch("subprocess.Popen", ctl), mock.patch("shutil.which", lambda n: n):
+            res = bt.pair(MAC, ask, timeout=3)
+        ctl.stdout.close()
+        return res, asked, ctl.got
+
+    def test_just_works(self):
+        res, asked, got = self.pair({"pair": "Pairing successful\n"})
+        self.assertEqual((res, asked), ((True, "", False), []))
+        self.assertEqual(got, ["default-agent", "scan on", f"pair {MAC}", f"trust {MAC}", f"connect {MAC}", "scan off", "quit"])
+
+    def test_same_code_on_both(self):
+        res, asked, got = self.pair({"pair": self.CONFIRM, "yes": "Pairing successful\n"}, "yes")
+        self.assertTrue(res[0])
+        self.assertEqual(asked, [("confirm", "012345")], "asked once although the prompt is printed again")
+        self.assertEqual(got.count("yes"), 1)
+
+    def test_no_cancels(self):
+        res, asked, got = self.pair({"pair": self.CONFIRM, "no": "Failed to pair: org.bluez.Error.AuthenticationRejected\n"})
+        self.assertEqual(res, (False, "Pairing cancelled", False))
+        self.assertIn(f"cancel-pairing {MAC}", got)
+        self.assertNotIn(f"trust {MAC}", got)
+
+    def test_code_to_type_on_a_keyboard(self):
+        key = "[agent] Passkey: \x1b[1;30m{}\x1b[1;37m{}\n\x1b[0m"
+        res, asked, got = self.pair({"pair": key.format("", "123456") + key.format("12", "3456") + "Pairing successful\n"}, False)
+        self.assertTrue(res[0])
+        self.assertEqual(asked, [("show", "123456"), (None, "")], "shown once, closed at the end")
+
+    def test_code_to_type_here(self):
+        res, asked, got = self.pair({"pair": "Request PIN code\n[agent] Enter PIN code: ", "0000": "Pairing successful\n"}, "0000")
+        self.assertEqual((res[0], asked, "0000" in got), (True, [("pin", "")], True))
+
+    def test_device_gives_up_while_asking(self):
+        res, asked, got = self.pair({"pair": self.CONFIRM + "Request canceled\nFailed to pair: org.bluez.Error.AuthenticationFailed\n"
+                                     "[CHG] Device 11:22:33:44:55:66 RSSI: -71\n", "scan off": "Discovery stopped\n"}, False)
+        self.assertEqual(res[1], "Failed to pair: org.bluez.Error.AuthenticationFailed")
+        self.assertEqual(asked[-1], (None, ""))
+
+    def test_paired_but_not_connected(self):
+        res = self.pair({"pair": "Pairing successful\n", "scan off": "Discovery stopped\n",
+                         "connect": "Failed to connect: org.bluez.Error.Failed br-connection-page-timeout\n"})[0]
+        self.assertFalse(res[0])
+        self.assertEqual(pages_conn._short_bt(res[1]), "Paired, but it could not connect. The device did not answer. "
+                         "Switch it on and bring it closer.")
+
+    def test_own_question_of_the_paired_device_is_answered(self):
+        res, asked, got = self.pair({"pair": "Pairing successful\nAuthorize service\n[agent] Authorize service 0000110b (yes/no): "})
+        self.assertEqual((res[0], asked), (True, []))
+        self.assertLess(got.index("yes"), got.index(f"trust {MAC}"), "else the prompt would swallow it")
+
+
+class BluetoothTextTests(unittest.TestCase):
+    def test_no_router_advice(self):
+        for text in ("Failed to connect: org.bluez.Error.Failed br-connection-page-timeout\n[DEL] Device x", "bluetoothctl timed out",
+                     "Failed to pair: org.bluez.Error.AuthenticationTimeout"):
+            self.assertEqual(pages_conn._short_bt(text), "The device did not answer. Switch it on and bring it closer.")
+        self.assertEqual(pages_conn._short_bt("Failed to remove device\nother"), "Failed to remove device")
+        self.assertEqual(pages_conn._short_bt(""), "Failed")
+
+    def test_connect_needs_the_success_line(self):
+        for out, want in (("Attempting to connect to X", False), ("Attempting to connect to X\nConnection successful", True)):
+            with mock.patch.object(bt, "run_user", lambda argv, timeout=20: (0, out)):
+                self.assertIs(bt.connect(MAC)[0], want)
+
+    def test_service_not_running(self):
+        for active, folder, want in ((3, True, False), (0, True, True), (3, False, True)):
+            def run(argv, timeout=20):
+                return {"rfkill": (0, ""), "bluetoothctl": (124, "bluetoothctl timed out"), "systemctl": (active, "")}[argv[0]]
+            with mock.patch.object(bt, "run_user", run), mock.patch.object(bt, "available", lambda: True), \
+                    mock.patch.object(bt.os.path, "isdir", lambda p: folder):
+                self.assertEqual((bt.status()["service"], bt.status()["controller"]), (want, None))
 
 
 class LateAnswerTests(unittest.TestCase):
@@ -356,7 +583,7 @@ class WindowTests(unittest.TestCase):
         self.errors = []
         self.root.report_callback_exception = lambda *a: self.errors.append(a[1])
         self.app = Tapdeck(self.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
-        self.pump(0.5)
+        self.wait(lambda: self.app.overlay is not None)     # the first-start window, else it opens in the test
         self.app.s.set("welcomed", True)
         self.app.close_overlay()
 
@@ -393,6 +620,84 @@ class WindowTests(unittest.TestCase):
         app.close_overlay()
         pop._after_action(True, "")
         self.assertIsNone(app.overlay)
+
+    def test_networks_are_still_to_come_after_switching_on(self):
+        from tapdeck.popup import WifiPopup
+        app = self.app
+        app.net.scan = lambda *a, **k: []
+        pop = WifiPopup(app)
+        self.wait(lambda: not pop.scanning)
+        notes, later = [], []
+        pop._note = notes.append
+        pop._power_switch(True)
+        with mock.patch.object(app.root, "after", side_effect=lambda ms, *a: later.append((ms, a)) if ms == 4000
+                               else tk.Misc.after(app.root, ms, *a)):
+            self.wait(lambda: later)
+        self.wait(lambda: notes)
+        self.pump(0.8)                                     # the list was read meanwhile: still empty
+        self.assertEqual(set(notes), {"Scanning…"})
+        later[0][1][0]()
+        self.wait(lambda: notes[-1] == "No networks found.")
+        app.close_overlay()
+
+    def test_pairing_question(self):
+        from tapdeck.popup import BluetoothPopup
+        app = self.app
+        app.go("bluetooth")
+        ask = app.current_page._pair_questions("Phone")
+        for kind, code in (("confirm", "123456"), ("accept", ""), ("show", "123456"), ("pin", ""), ("passkey", "")):
+            said = []
+            ask(kind, code, said.append)
+            self.wait(lambda: app.overlay is not None)
+            app.back()
+            self.wait(lambda: said)
+            self.assertEqual(said, [None], kind)
+        said = []
+        ask("show", "123456", said.append)
+        self.wait(lambda: app.overlay is not None)
+        ask(None, "", None)
+        self.wait(lambda: app.overlay is None)
+        # from the floating window, which is there again afterwards
+        app.bt.scan()
+        app.confirm = mock.Mock(wraps=app.confirm)
+        pop = BluetoothPopup(app)
+        self.wait(lambda: pop.devs)
+        pop._dev_tap(next(d for d in pop.devs if d["name"] == "Phone"))
+        self.wait(lambda: app.confirm.called)
+        self.assertEqual(app.confirm.call_args.args[0], "Code 123456")
+        self.wait(lambda: pop._replaced)                   # (a slow PC: the window has to notice it first)
+        app.close_overlay()
+        app.confirm.call_args.args[3]()                    # "Yes, the same"
+        self.wait(pop.alive)
+        self.wait(lambda: pop.devs and next(d for d in pop.devs if d["name"] == "Phone")["connected"])
+        app.close_overlay()
+
+    def test_service_can_be_started(self):
+        from tapdeck.popup import BluetoothPopup
+        app = self.app
+        st = {"available": True, "controller": None, "powered": False, "blocked": False, "name": None, "service": False}
+        app.bt.status = lambda: st
+        app.as_root = mock.Mock()
+        app.go("bluetooth")
+        self.wait(lambda: app.current_page.st)
+        app.current_page._start_service()
+        self.assertIn("enable --now bluetooth", app.as_root.call_args.args[1])
+        pop = BluetoothPopup(app)
+        self.wait(lambda: pop.devs is not None)
+        app.close_overlay()
+        app.as_root.call_args.args[2](0, "")
+
+    def test_hotspot_has_no_ip_settings(self):
+        app = self.app
+        app.go("wifi")
+        page = app.current_page
+        self.wait(lambda: page.nets)
+        rows = []
+        for name in ("HomeNet", net.HOTSPOT):
+            page.cur = lambda: {"name": "wlan0", "connection": name}
+            with mock.patch.object(pages_conn, "Row", side_effect=lambda h, p, title, *a, **k: (rows.append(title), mock.Mock())[1]):
+                page._advanced_show(tk.Frame(app.root), ({}, app.net.connection_settings(name)))
+        self.assertEqual((rows.count("IP settings"), rows.count("Show saved password")), (1, 2))
 
     def wait(self, what, seconds=15):
         end = time.monotonic() + seconds
@@ -434,10 +739,26 @@ class WindowTests(unittest.TestCase):
         t = quick.QuickToggle(q, app.pal, "wifi", "W", lambda: taps.append("switch"), lambda: taps.append("more"),
                               width=280, height=74)
         t.winfo_width = lambda: 280
-        t._x, Pressable.last_tap = 270, t                  # a tap on the arrow
-        t._fire()
-        t._fire()                                          # Enter
-        self.assertEqual(taps, ["more", "switch"])
+        on_arrow, away = SimpleNamespace(x=270, y=0), SimpleNamespace(x=270, y=-50)
+
+        def enter():
+            app.keynav.focus = t
+            with mock.patch.object(app.keynav, "_valid", lambda: True):
+                app.keynav.press()
+            self.pump(0.15)
+        t._down(on_arrow)
+        t._up(on_arrow)
+        self.pump(0.15)
+        enter()
+        t._down(on_arrow)                                  # moved off the tile: no tap
+        t._up(away)
+        enter()
+        t._down(on_arrow)                                  # held
+        t._fire_long()
+        t._up(on_arrow)
+        enter()
+        self.assertEqual(taps, ["more", "switch", "switch", "more", "switch"])
+        app.keynav.focus = None
         # sliders: one call at a time, the newest value last
         jobs, done = [], []
         app.bg = lambda fn, cb=None: jobs.append((fn, cb))

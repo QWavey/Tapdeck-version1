@@ -1,4 +1,5 @@
 """Bluetooth backend using bluetoothctl (BlueZ) and rfkill. All functions block."""
+import os
 import re
 import shutil
 
@@ -15,14 +16,25 @@ def _ctl(*args, timeout=20):
     return run_user(["bluetoothctl", *args], timeout=timeout)
 
 
+def _service_down():
+    """bluetoothctl waits without end while the Bluetooth service is not running. Without any Bluetooth
+    hardware the service never runs; then starting it would not help."""
+    return os.path.isdir("/sys/class/bluetooth") and \
+        run_user(["systemctl", "is-active", "--quiet", "bluetooth"], timeout=5)[0] != 0
+
+
 def status():
-    st = {"available": available(), "controller": None, "powered": False, "blocked": False, "name": None}
+    st = {"available": available(), "controller": None, "powered": False, "blocked": False, "name": None,
+          "service": True}
     if not st["available"]:
         return st
     rc, out = run_user(["rfkill", "list", "bluetooth"])
     if rc == 0 and re.search(r"Soft blocked:\s*yes", out):
         st["blocked"] = True
     rc, out = _ctl("show", timeout=8)
+    if rc == 124 or rc != 0 and "Waiting to connect to bluetoothd" in out:
+        st["service"] = not _service_down()
+        return st
     if rc != 0 or "No default controller" in out:
         return st
     m = re.search(r"Controller ([0-9A-F:]{17})", out, re.I)
@@ -92,46 +104,126 @@ def _check(mac):
         raise ValueError("bad device address")
 
 
-def pair(mac, timeout=40):
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|[\r\x01\x02]")
+
+# What bluetoothctl's pairing agent asks. The first line of each comes once; the prompt behind it has no
+# line end and is printed again after every other message.
+QUESTION = re.compile(
+    r"Request confirmation[\s\S]*?Confirm passkey (?P<confirm>\d+) \("
+    r"|Request authorization[\s\S]*?(?P<accept>Accept pairing) \("
+    r"|Authorize service\n[\s\S]*?Authorize service (?P<service>\S+) \("
+    r"|Request PIN code[\s\S]*?(?P<pin>Enter PIN code)"
+    r"|Request passkey[\s\S]*?(?P<passkey>Enter passkey)"
+    r"|\[agent\] (?:PIN code|Passkey): (?P<show>\S+)\n"
+    r"|(?P<gone>Request canceled)")
+
+
+def pair(mac, ask=None, timeout=40):
     """Pair, trust and connect in ONE bluetoothctl session: it registers a pairing agent (without one,
     phones and keyboards fail with AuthenticationFailed) and keeps scanning, so the device found by the
-    earlier scan doesn't vanish before pairing. Returns (ok, output, needs_root)."""
+    earlier scan doesn't vanish before pairing. Returns (ok, reason when it failed, needs_root).
+
+    ask(kind, code, reply) is called when the device wants a code; most don't. kind: "confirm" = is `code`
+    on both screens?, "accept" = allow it?, "show" = `code` must be typed on the device, "pin" / "passkey" =
+    type the device's code here, None = the question is over. reply(text) answers, reply(None) cancels;
+    both can come from any thread."""
     _check(mac)
-    import shutil
+    import codecs
     import subprocess
     import threading
     import time
     if not shutil.which("bluetoothctl"):
         return False, "bluetoothctl is not installed", False
     try:
-        proc = subprocess.Popen(["bluetoothctl"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, bufsize=1,
-                                env=dict(__import__("os").environ, LC_ALL="C.UTF-8"))
+        # this agent can show codes and ask for them; it is registered before the first command is read
+        proc = subprocess.Popen(["bluetoothctl", "--agent", "KeyboardDisplay"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                env=dict(os.environ, LC_ALL="C.UTF-8"))
     except OSError as exc:
         return False, str(exc), False
-    lines = []
-    threading.Thread(target=lambda: [lines.append(l) for l in proc.stdout], daemon=True).start()
+    parts, replies = [], []
+    read_to = number = 0                             # questions are handled up to here; number of the open one
+    kind = shown = None
+    cancelled = False
+
+    def read():
+        # in pieces, not lines: a prompt has no line end
+        dec = codecs.getincrementaldecoder("utf-8")("replace")
+        for data in iter(lambda: proc.stdout.read1(4096), b""):
+            parts.append(dec.decode(data))
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+
+    def text():
+        return ANSI.sub("", "".join(parts))
 
     def send(cmd):
         try:
-            proc.stdin.write(cmd + "\n")
+            proc.stdin.write((cmd + "\n").encode())
             proc.stdin.flush()
         except (OSError, ValueError):
             pass
 
+    def close():
+        """No question is open any more; a late answer to it is ignored."""
+        nonlocal kind, number
+        number += 1
+        if kind and ask:
+            ask(None, "", None)
+        kind = None
+
+    def questions():
+        """Pass new questions on and send the answers. True when something was asked or answered."""
+        nonlocal read_to, kind, shown, cancelled
+        busy = False
+        said = text()
+        for m in QUESTION.finditer(said, read_to):
+            read_to = m.end()
+            what = m.lastgroup
+            code = m.group(what) if what in ("confirm", "show") else ""
+            if what == "gone":
+                close()
+            elif what == "service":                  # the device you just paired wants to use its functions
+                send("yes" if "Pairing successful" in said[:m.start()] else "no")
+            elif what == "show" and code == shown:
+                continue                             # printed again for every key typed on the device
+            elif ask is None:
+                send("no")
+            else:
+                close()
+                kind, busy = what, True
+                shown = code if what == "show" else None
+                ask(what, code, lambda answer, n=number: replies.append((n, answer)))
+        while replies:
+            n, answer = replies.pop(0)
+            if n != number or not kind:
+                continue
+            busy = True
+            if answer is None:
+                cancelled = True
+                if kind != "show":
+                    send("no")                       # the prompt takes the next line, whatever it is
+                send(f"cancel-pairing {mac}")
+            else:
+                send(answer)
+            kind = None                              # its window is closed
+        return busy
+
     def wait_for(good, bad, seconds):
         end = time.monotonic() + seconds
-        seen = 0
         while time.monotonic() < end:
-            text = "".join(lines[seen:])
-            if any(g in text for g in good):
+            if questions():
+                # time to read and type; after Cancel only the goodbye is left
+                end = time.monotonic() + 3 if cancelled else max(end, time.monotonic() + 60)
+            seen = text()
+            if any(g in seen for g in good):
                 return True
-            if any(b in text for b in bad):
+            if any(b in seen for b in bad):
                 return False
             time.sleep(0.2)
         return None                                  # no answer in time
 
-    send("agent NoInputNoOutput")
+    wait_for(["Agent registered"], ["Failed to register"], 3)
     send("default-agent")
     send("scan on")
     wait_for([mac.upper()], [], 6)                   # give the device a moment to be seen again
@@ -139,28 +231,42 @@ def pair(mac, timeout=40):
     paired = wait_for(["Pairing successful", "AlreadyExists"],
                       ["Failed to pair", "not available", "AuthenticationFailed", "AuthenticationCanceled",
                        "ConnectionAttemptFailed"], timeout)
+    close()
+    connected = False
     if paired:
+        questions()                                  # an open prompt would swallow the next command
         send(f"trust {mac}")
         send(f"connect {mac}")
         connected = wait_for(["Connection successful"], ["Failed to connect"], 20)
-    else:
-        connected = False
+        close()
     send("scan off")
     send("quit")
     try:
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:
         proc.kill()
-    out = "".join(lines)
+    reader.join(2)                                   # its last lines
+    if paired and connected is not False:
+        return True, "", False
+    # only the reason: what else happened nearby is printed in between
+    if paired:
+        m = re.search(r"Failed to connect:? *([^\n]*)", text())
+        return False, "Paired, but it could not connect" + (f": {m.group(1)}" if m and m.group(1) else ""), False
+    if cancelled:
+        return False, "Pairing cancelled", False
     if paired is None:
-        out += "\nThe device didn't answer. Put it in pairing mode and try again."
-    ok = bool(paired) and connected is not False
-    return ok, out, (not ok) and looks_like_auth_error(out)
+        return False, "The device didn't answer. Put it in pairing mode and try again.", False
+    why = re.findall(r"Failed to pair[^\n]*|Device \S+ not available", text())
+    return False, why[-1] if why else "Failed to pair", False
 
 
 def connect(mac):
     _check(mac)
-    return _act(["bluetoothctl", "--timeout", "20", "connect", mac], timeout=30)
+    # without bluetoothctl's own --timeout: when that ends it, it looks like a success
+    ok, out, root = _act(["bluetoothctl", "connect", mac], timeout=30)
+    if ok and "Connection successful" not in out:
+        return False, "The device did not answer. Switch it on and bring it closer.", False
+    return ok, out, root
 
 
 def disconnect(mac):

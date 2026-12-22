@@ -42,7 +42,7 @@ class WifiTests(unittest.TestCase):
 
     def test_scan(self):
         table = {"nmcli -t -f IN-USE": (0, NM_LIST), "nmcli -t -f NAME,TYPE": (0, NM_CON)}
-        with mock.patch.object(net, "run_user", fake_run(table)):
+        with mock.patch.multiple(net, run_user=fake_run(table), read_nm=fake_run(table)):
             nets = net.scan("wlan0")
         self.assertEqual([n["ssid"] for n in nets], ["Home:Net", "Office", "Cafe"])  # in-use first, hidden dropped
         self.assertTrue(nets[0]["in_use"] and nets[0]["known"])
@@ -54,7 +54,7 @@ class WifiTests(unittest.TestCase):
                  "nmcli radio wifi": (0, "enabled"), "nmcli -t -f DEVICE": (0, NM_DEV),
                  "ip -4 -o addr show dev wlan0": (0, "3: wlan0    inet 192.168.1.5/24 brd ..."),
                  "nmcli -t -f IN-USE": (0, NM_LIST), "nmcli -t -f NAME,TYPE": (0, NM_CON)}
-        with mock.patch.object(net, "run_user", fake_run(table)), mock.patch.object(net, "have_nm", lambda: True):
+        with mock.patch.multiple(net, run_user=fake_run(table), read_nm=fake_run(table)), mock.patch.object(net, "have_nm", lambda: True):
             st = net.status()
         w = {x["name"]: x for x in st["wifi"]}
         self.assertTrue(st["radio"])
@@ -83,7 +83,7 @@ class WifiAdvancedTests(unittest.TestCase):
 
     def test_connection_settings(self):
         out = "yes\nrandom\nmanual\n192.168.1.50/24\n192.168.1.1\n1.1.1.1,9.9.9.9\n"
-        with mock.patch.object(net, "run_user", lambda argv, timeout=20: (0, out)):
+        with mock.patch.multiple(net, read_nm=lambda argv, timeout=20: (0, out)):
             c = net.connection_settings("Home")
         self.assertEqual(c["802-11-wireless.cloned-mac-address"], "random")
         self.assertEqual(c["ipv4.dns"], "1.1.1.1,9.9.9.9")
@@ -96,7 +96,7 @@ class WifiAdvancedTests(unittest.TestCase):
     def test_scan_extra_fields(self):
         line = "*:Home:78:WPA2:AA\\:BB\\:CC\\:DD\\:EE\\:FF:36:5180 MHz:270 Mbit/s\n"
         table = {"nmcli -t -f IN-USE": (0, line), "nmcli -t -f NAME,TYPE": (0, "")}
-        with mock.patch.object(net, "run_user", fake_run(table)):
+        with mock.patch.multiple(net, run_user=fake_run(table), read_nm=fake_run(table)):
             n = net.scan("wlan0")[0]
         self.assertEqual((n["bssid"], n["chan"], n["freq"]), ("AA:BB:CC:DD:EE:FF", "36", "5180 MHz"))
 
@@ -491,7 +491,7 @@ class SearchActionTests(unittest.TestCase):
 class SavedNetworksTests(unittest.TestCase):
     def test_saved_list(self):
         out = "Home\\:Net:802-11-wireless:yes:yes\nTapdeck-Hotspot:802-11-wireless:no:no\nCafe:802-11-wireless:no:no\nWired:802-3-ethernet:yes:yes\n"
-        with mock.patch.object(net, "run_user", lambda a, timeout=20: (0, out)):
+        with mock.patch.multiple(net, read_nm=lambda a, timeout=20: (0, out)):
             s = net.saved_networks()
         self.assertEqual([(n["name"], n["autoconnect"], n["active"]) for n in s],
                          [("Home:Net", True, True), ("Cafe", False, False)])
@@ -709,7 +709,7 @@ class ConnectivityTests(unittest.TestCase):
         from tapdeck import net
         with mock.patch.object(net.shutil, "which", lambda n: "/usr/bin/nmcli"):
             for out, want in (("portal\n", "portal"), ("full\n", "full"), ("weird", None)):
-                with mock.patch.object(net, "run_user", lambda argv, timeout=None, o=out: (0, o)):
+                with mock.patch.multiple(net, read_nm=lambda argv, timeout=None, o=out: (0, o)):
                     self.assertEqual(net.connectivity(), want)
 
 
@@ -777,7 +777,7 @@ class SavedProfileTests(unittest.TestCase):
                 return 0, "MyNet\n"
             return 0, ""
         calls = []
-        with mock.patch.object(net, "run_user", fake), \
+        with mock.patch.multiple(net, read_nm=fake), \
                 mock.patch.object(net, "_act", lambda argv, timeout=45: (calls.append(argv), (True, "", False))[1]):
             self.assertEqual(net.saved_profiles(), {"MyNet": "MyNet 1"})
             net.connect("MyNet", None, "wlan1")
