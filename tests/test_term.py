@@ -260,6 +260,60 @@ class EmulatorTests(unittest.TestCase):
         self.feed(b"ab\x1b[6n\x1b[5n\x1b[c\x1b[>c\x1b[?6n\x1b[?1;2c" + b"x" * 18 + b"\x1b[6n")
         self.assertEqual(got, ["\x1b[1;3R", "\x1b[0n", "\x1b[?6c", "\x1b[1;20R"])
 
+    def test_saved_cursor_stays_saved(self):
+        for save, restore in (("\x1b7", "\x1b8"), ("\x1b[s", "\x1b[u")):
+            with self.subTest(repr(save)):
+                s = self.make("top\r\nup \x1b[31m" + save)
+                for word in ("one", "second", "3"):
+                    self.feed(restore + "\x1b[J" + word)
+                self.assertEqual(shown(s)[:3], ["top", "up 3", ""])
+                self.assertEqual(s.buffer[1][3].fg, "red")
+                self.feed("\x1b[H" + save + "\x1b[4;4H" + restore + "T")        # the last save counts
+                self.assertEqual(shown(s)[0], "Top")
+
+    def test_apt_progress_line_overwrites_nothing(self):
+        s = self.make(b"1\r\n2\r\n3\r\n4\r\n")                  # the cursor is on the last row
+        self.feed(b"\n\x1b7\x1b[0;4r\x1b8\x1b[1A")                 # what apt sends to set it up
+        self.assertEqual(s.cursor.y, 3)
+        self.feed(b"\x1b7\x1b[5;0f[ 10%]\x1b8Unpacking\r\nSetting up\r\n")
+        self.assertEqual(shown(s), ["4", "Unpacking", "Setting up", "", "[ 10%]"])
+
+    def test_moving_up_and_down_outside_the_scroll_region(self):
+        s = self.make(b"\x1b[2;3r\x1b[5;1H\x1b[B")
+        self.assertEqual(s.cursor.y, 4)
+        self.feed(b"\x1b[9A")
+        self.assertEqual(s.cursor.y, 1, "stops at the region's top")
+        self.feed(b"\x1b[1;1H\x1b[A")
+        self.assertEqual(s.cursor.y, 0)
+        self.feed(b"\x1b[9B")
+        self.assertEqual(s.cursor.y, 2, "stops at the region's bottom")
+
+    def test_scroll_region_without_numbers_is_the_whole_screen(self):
+        for seq in (b"\x1b[r", b"\x1b[;r", b"\x1b[0;0r"):
+            s = self.make(b"\x1b[2;3r" + seq + b"1\r\n2\r\n3\r\n4\r\n5\r\n6")
+            self.assertEqual(shown(s), ["2", "3", "4", "5", "6"], seq)
+        s = self.make(b"a\x1b[1;3r\x1b[2r\x1b[5;1H\n")               # only the top: down to the last row
+        self.assertEqual(s._region(), (1, 4))
+
+    def test_new_lines_get_the_background_colour(self):
+        rows = lambda s: ["".join(sorted({s.buffer[y][x].bg for x in range(20)})) for y in range(5)]  # noqa: E731
+        for seq, want in ((b"\x1b[5;1H\n", [4]), (b"\x1b[H\x1bM", [0]), (b"\x1b[2;1H\x1b[2L", [1, 2]),
+                          (b"\x1b[2;1H\x1b[2M", [3, 4]), (b"\x1b[2;4r\x1b[S", [3]), (b"\x1b[9T", [0, 1, 2, 3, 4])):
+            with self.subTest(seq):
+                s = self.make(b"1\r\n2\r\n3\r\n4\r\n5\x1b[44m" + seq)
+                self.assertEqual([y for y, bg in enumerate(rows(s)) if bg == "blue"], want)
+                self.assertEqual(len(set(rows(s))), 1 if len(want) == 5 else 2)
+        s = self.make(b"1\r\n2\r\n3\r\n4\r\n5\x1b[44m")
+        term.resize_screen(s, 3, 20)
+        self.assertEqual((shown(s), set(rows(s)[:3])), (["3", "4", "5"], {"default"}))
+
+    def test_wrapped_rows_are_noted(self):
+        s = self.make(b"x" * 25 + b"\r\n" + b"y" * 20 + b"\r\nz")
+        noted = lambda: [getattr(line, "wrapped", 0) for line in s.view()]  # noqa: E731
+        self.assertEqual(noted(), [20, 0, 0, 0, 0], "a line that just fits is a whole one")
+        self.feed(b"\x1b[1;5H\x1b[K")
+        self.assertEqual(noted()[0], 0, "its end was erased")
+
     def test_private_sequences(self):
         s = self.make(b"\x1b[?1049h\x1b[?1001r\x1b[?1049l$ ")          # Midnight Commander on exit
         self.assertEqual((shown(s)[0], s.main), ("$", None))
@@ -340,6 +394,9 @@ class EmulatorTests(unittest.TestCase):
         self.assertTrue(d.screen.back)
         d.write(b"l")
         self.assertEqual(d.screen.back, 0)
+        d.hold_view(True)                            # text is marked: typing ends that too
+        d.write(b"s\r\r\r")
+        self.assertEqual((d.screen.back, d.screen.held), (0, None))
 
 
 class ScriptTests(unittest.TestCase):
@@ -361,6 +418,60 @@ class ScriptTests(unittest.TestCase):
             out = subprocess.run([path], capture_output=True, text=True, timeout=20).stdout
             self.assertTrue(out.endswith("hi\n"), out)
             self.assertFalse(os.path.exists(path))
+
+
+class HomeFolderTests(unittest.TestCase):
+    """The launcher starts Tapdeck in its program folder: nothing a program saves may land there."""
+
+    def test_desktop_terminal_and_apps(self):
+        from unittest import mock
+        from tapdeck import terminal
+        home = os.path.expanduser("~")
+        with mock.patch.object(terminal.subprocess, "Popen") as popen, \
+                mock.patch.object(terminal, "write_script", lambda *a: "/x.sh"), \
+                mock.patch.object(terminal, "syntax_error", lambda c: None), \
+                mock.patch.object(terminal, "notify_launch"), \
+                mock.patch.object(terminal, "pick_terminal", lambda p: "xterm"):
+            terminal.open_in_terminal("X", "nmap")
+            terminal.open_shell()
+            terminal.run_detached(["firefox"])
+        self.assertEqual([c.kwargs["cwd"] for c in popen.call_args_list], [home] * 3)
+        with mock.patch.object(terminal.os.path, "expanduser", lambda p: "/no/such/home"):
+            self.assertIsNone(terminal.home_folder())
+
+    @unittest.skipUnless(os.name == "posix", "needs a POSIX shell")
+    def test_launch_script(self):
+        import subprocess
+        import tempfile
+        from unittest import mock
+        from tapdeck import terminal
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as home, \
+                mock.patch.object(terminal, "RUN_DIR", d):
+            home = os.path.realpath(home)
+            for command, want in (("pwd -P", home), ("cd / && pwd -P", "/")):
+                path = terminal.write_script("X", command, "close")
+                out = subprocess.run([path], capture_output=True, text=True, timeout=20, cwd=d, env=dict(os.environ, HOME=home))
+                self.assertTrue(out.stdout.endswith("\007" + want + "\n"), out)
+
+    @unittest.skipUnless(os.name == "posix" and term.pyte is not None, "needs a pty (Linux)")
+    def test_sessions(self):
+        import tempfile
+        import time
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as other:
+            home, other = os.path.realpath(home), os.path.realpath(other)
+            for has_setsid in (True, False):
+                for command, cwd, want in (("pwd -P", None, home), ("pwd -P", other, other),
+                                           (f"cd {other} && pwd -P", None, other)):
+                    with self.subTest(command, cwd=cwd, setsid=has_setsid), mock.patch.dict(os.environ, HOME=home), \
+                            mock.patch.object(term, "_which", term._which if has_setsid else lambda n: None):
+                        s = term.Session("App", command, cols=200, rows=5, cwd=cwd)
+                        end = time.monotonic() + 6
+                        while s.alive and time.monotonic() < end:
+                            time.sleep(0.05)
+                        self.assertEqual(s.full_text().strip(), want)
+            with self.assertRaises(OSError):
+                term.Session("App", "pwd", cwd=other + "/gone")
 
 
 class PasteTests(unittest.TestCase):
@@ -399,6 +510,12 @@ class ReplaceTests(unittest.TestCase):
 
     def test_wide_letters_count_once(self):
         self.assertEqual(self.keys("a漢字 b", (1, 3), (1, 6)), b"\x1b[D" * 2 + b"\x7f" * 2)
+
+    def test_grey_suggestion_of_zsh_is_not_typed(self):
+        for grey in ("\x1b[38;2;153;153;153m", "\x1b[90m"):
+            tail = grey + "p 10.0.0.1\x1b[0m\x1b[10D"          # "nma" typed, the cursor behind it
+            self.assertEqual(self.keys("nma", (1, 2), (1, 5), tail=tail), b"\x7f" * 3)
+            self.assertIsNone(self.keys("nma", (1, 7), (1, 14), tail=tail), "only the suggestion")
 
     def test_output_and_programs_are_left_alone(self):
         self.assertIsNone(self.keys("ping", (0, 0), (0, 2)), "output")
@@ -521,6 +638,51 @@ class PageTests(unittest.TestCase):
         self.assertEqual([t.text for t in tabs], ["Shell"])
         self.assertIs(tabs[0], [w for w in app.current_page.top.winfo_children() if isinstance(w, Button)][3])
 
+    def tabs(self):
+        from tapdeck.ui import Button
+        return [w for w in self.app.current_page.top.winfo_children() if isinstance(w, Button)][:4]
+
+    def test_every_tab_can_be_reached(self):
+        for name in "DEF":
+            self.app.term_new(name, None, show=False)
+        self.page._switch(0)
+        for side, goal in ((-1, 5), (0, 0)):
+            for _ in range(6):
+                self.tabs()[side].command()          # always the outermost one you can see
+            self.assertEqual(self.app.term_cur, goal)
+
+    def test_a_tab_that_ends_in_the_background_shows_it(self):
+        self.app.sessions[0].killed = True
+        self.app.sessions[0].kill()
+        self.pump(0.3)
+        self.assertEqual([t.text for t in self.tabs()[:3]], ["A ✓", "B", "C"])
+
+    def test_last_shell_ends_under_a_dialog_or_the_saver(self):
+        app = self.app
+        for cover in (False, True):
+            with self.subTest(cover=cover):
+                app.sessions[1:] = []
+                if cover:
+                    app.cover.show_saver()
+                else:
+                    app.sheet("X", "", [])
+                app.sessions[0].close()
+                self.pump(0.3)
+                self.assertEqual(app.cover.open(), cover, "what lies on top stays")
+                app.cover.close()
+                self.assertEqual((app.stack[-1][0], len(app.sessions)), ("terminal", 1))
+                self.assertTrue(app.current_page.session().alive, "a new shell, not a dead page")
+
+    def test_restart_can_be_the_sessions_own(self):
+        from unittest import mock
+        app, sess = self.app, self.app.sessions[0]
+        sess.restart = mock.Mock()
+        with mock.patch.object(app, "term_new") as new:
+            app.term_restart(sess)
+        sess.restart.assert_called_once_with()
+        new.assert_not_called()
+        self.assertNotIn(sess, app.sessions)
+
     def test_root_button(self):
         from unittest import mock
         self.feed("\r\n$ ")
@@ -528,12 +690,30 @@ class PageTests(unittest.TestCase):
             self.page._elevate()
             self.assertEqual(self.sent, [])
         self.page._elevate()
-        self.assertEqual(self.sent, [b"sudo -i\r"])
+        self.assertEqual(self.sent, [b"\x05\x15sudo -i\r"], "a half-typed command goes first")
         self.sess.kill()
         self.sess.is_root = True                     # it was; nothing runs now
         with mock.patch.object(self.app, "term_new") as new:
             self.page._elevate()
         new.assert_called_once_with("# " + self.sess.title, "sudo -i")
+
+    def test_root_button_on_a_program(self):
+        from unittest import mock
+        s = self.sess
+        for command, want in (("nmap -h", "sudo nmap -h"), ("cd '/home/x y' && tar -x", "cd '/home/x y' && sudo tar -x"),
+                              ("cd 'it'\"'\"'s' && ./x", "cd 'it'\"'\"'s' && sudo ./x"),
+                              ("cd /a && cd b; ./x", "cd /a && cd b; sudo ./x"), ("cdparanoia -B", "sudo cdparanoia -B")):
+            with self.subTest(command), mock.patch.object(self.app, "term_new") as new:
+                s.command, s.alive = command, True
+                self.page._elevate()
+                new.assert_called_once_with("# " + s.title, want)
+                new.reset_mock()
+                s.command = want                     # a second tap: it runs as root already
+                self.page._elevate()
+                new.assert_not_called()
+                s.alive = False                      # ended: start it again
+                self.page._elevate()
+                new.assert_called_once_with("# " + s.title, want)
 
     def test_root_mark_not_from_comments(self):
         self.feed("\r\n# ")
@@ -578,6 +758,39 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.root.clipboard_get(), want)
         self.assertEqual(self.sess.screen.back, 0, "live again")
 
+    def test_typing_ends_the_marking(self):
+        page = self.page
+        self.feed("".join(f"line {i}\r\n" for i in range(60)))
+        page._start_mark((3, 6))
+        page._selecting = False
+        self.key("Return", "\r")
+        self.feed("password: \r\n" * 3 + "$ ")
+        self.assertEqual((page._sel, self.sess.screen.back), (None, 0), "the answer is in view")
+        page._start_mark((3, 6))
+        self.assertTrue(self.sess.screen.held, "the next marking pins the view again")
+
+    def test_a_wrapped_line_is_copied_as_one(self):
+        page, cols = self.page, self.sess.screen.columns
+        url = "https://" + "a b" * cols
+        self.feed("\x1b[2J\x1b[H" + url[:cols + 9] + "\r\n" + "=" * cols + "\r\nend")
+        page._sel = ((0, 0), (3, 2))
+        page._copy_mark()
+        want = url[:cols + 9].rstrip() + "\n" + "=" * cols + "\nend"
+        self.assertEqual(self.root.clipboard_get(), want)
+        page._copy()
+        self.assertEqual(self.root.clipboard_get(), want)
+
+    def test_an_error_while_drawing_does_not_stop_the_terminal(self):
+        from unittest import mock
+        with mock.patch.object(self.page, "_draw", side_effect=ValueError("odd")):
+            self.sess.dirty = True
+            self.pump(0.2)
+        self.assertIn("odd", str(self.errors.pop(0)))
+        self.errors.clear()
+        self.sess.dirty = True
+        self.pump(0.3)
+        self.assertFalse(self.sess.dirty, "drawn again")
+
     def test_all_saved_commands_can_be_reached(self):
         from unittest import mock
         with mock.patch.object(self.app, "sheet") as sheet:
@@ -617,6 +830,27 @@ class RealShellTests(unittest.TestCase):
             self.assertTrue(any(line.strip() == "td-42" for line in sess.screen.display), sess.screen.display)
         finally:
             sess.close()
+
+    def test_root_button_clears_a_half_typed_line(self):
+        """Ctrl+E, Ctrl+U empty the line in every shell, also with the cursor in the middle."""
+        import shutil
+        import time
+        for shell in ("bash --norc --noprofile -i", "zsh -f -i"):
+            if not shutil.which(shell.split()[0]):
+                continue
+            with self.subTest(shell):
+                sess = term.Session("Shell", shell, cols=60, rows=10)
+                try:
+                    end = time.monotonic() + 5
+                    while not sess.bracketed_paste() and time.monotonic() < end:
+                        time.sleep(0.05)
+                    sess.write(b"echo half typed\x1b[D\x1b[D\x05\x15echo ok-$((40+2))\r")
+                    end = time.monotonic() + 5
+                    while not any(line.strip() == "ok-42" for line in sess.screen.display):
+                        self.assertLess(time.monotonic(), end, sess.screen.display)
+                        time.sleep(0.05)
+                finally:
+                    sess.close()
 
     def test_replace_a_marked_word(self):
         import shutil
