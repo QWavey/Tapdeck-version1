@@ -197,14 +197,16 @@ class MainPages(FormMixin):
         return max(20, w // cw), max(5, h // ch)
 
     def term_close(self, sess):
-        if sess is None:
-            return
+        if sess is None or sess not in self.sessions:
+            return                               # (a shell that ends because its tab was closed asks again)
         if self.s["term_logs"] and hasattr(sess, "full_text"):
             self._save_term_log(sess)
         sess.close()
-        if sess in self.sessions:
-            self.sessions.remove(sess)
+        i = self.sessions.index(sess)
+        self.sessions.remove(sess)
         self.update_awake()
+        if i < self.term_cur:
+            self.term_cur -= 1                   # the tab in front stays in front
         self.term_cur = max(0, min(self.term_cur, len(self.sessions) - 1))
         if self.stack and self.stack[-1][0] == "terminal":
             if self.sessions:
@@ -253,8 +255,10 @@ class MainPages(FormMixin):
     def term_kill(self, sess):
         """Kill button: force-stop the session; its tab stays so the output can be read."""
         if sess is not None:
-            sess.kill()
-            self.toast(f"{sess.title} killed")
+            if sess.kill():
+                self.toast(f"{sess.title} killed")
+            else:
+                self.toast(f"{sess.title} runs as root: closed its terminal instead")
 
     def term_restart(self, sess):
         if sess is None:
