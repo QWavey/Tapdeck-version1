@@ -179,5 +179,64 @@ class OtherLoginScreenTests(Case):
             self.assertNotIn("utologin", script)
 
 
+try:
+    import tkinter as tk
+    HAVE_TK = os.name == "nt" or bool(os.environ.get("DISPLAY"))
+except ImportError:
+    HAVE_TK = False
+
+
+@unittest.skipUnless(HAVE_TK, "needs Tk with a display")
+class PageTests(unittest.TestCase):
+    """System > Startup > Advanced: says what is wrong with the login screen and offers the way out."""
+    def setUp(self):
+        import argparse
+        from tapdeck.app import Tapdeck
+        cfg = tempfile.TemporaryDirectory()
+        self.addCleanup(cfg.cleanup)
+        os.environ["XDG_CONFIG_HOME"] = cfg.name
+        self.root = tk.Tk()
+        self.app = Tapdeck(self.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
+        self.addCleanup(self.app.shutdown)
+        self.app.close_overlay()
+        self.app.go("sys_startup")
+        self.body = tk.Frame(self.root)
+        self.app._startup_advanced(self.body)
+        self.scripts = []
+        self.app.bg = lambda fn, done=None: done(fn())                  # at once instead of in a thread
+        self.app.as_root = lambda reason, script, done, on_cancel=None: (self.scripts.append(script), done(0, ""))
+
+    def note(self, **state):
+        """The text and the button under the switch for a state of the login screen."""
+        from tapdeck.ui import Button
+        with mock.patch.object(startup, "login_theme_check", lambda: state):
+            self.app.preview = False
+            try:
+                self.app._check_login_theme()
+            finally:
+                self.app.preview = True
+        found = self.app._theme_note.winfo_children()
+        return ([w.cget("text") for w in found if isinstance(w, tk.Label)], [w for w in found if isinstance(w, Button)])
+
+    def test_repair_and_switch(self):
+        sw = self.app._theme_row.switch
+        self.assertEqual(self.note(dm="sddm", on=True, ok=True, text="", action=None), ([], []))
+        self.assertTrue(sw.value and not sw.disabled)
+        texts, buttons = self.note(dm="sddm", on=True, ok=False, text="another setting wins", action="repair")
+        self.assertEqual((texts, [b.text for b in buttons]), (["another setting wins"], ["Repair"]))
+        self.app.preview = False
+        fine = {"dm": "sddm", "on": True, "ok": True, "text": "", "action": None}
+        with mock.patch.object(startup, "login_theme_check", lambda: fine):
+            buttons[0].command()
+        self.app.preview = True
+        self.assertEqual(self.scripts, [startup.login_theme_script(True)])
+        self.assertFalse(sw.busy)
+        _, buttons = self.note(dm="gdm", on=False, ok=False, text="GDM", action="switch")
+        self.assertTrue(sw.disabled)
+        buttons[0].command()
+        self.assertEqual(len(self.scripts), 1)                          # only asks; nothing is changed yet
+        self.assertIsNotNone(self.app.overlay)
+
+
 if __name__ == "__main__":
     unittest.main()
