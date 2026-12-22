@@ -55,6 +55,8 @@ def _section_with_action(app, parent, title, label, cmd, icon="refresh"):
 
 # ====================================================================== Wi-Fi
 class WifiPage:
+    _load_no = _shown_no = 0
+
     def __init__(self, app):
         self.app = app
         self.st = None
@@ -87,7 +89,16 @@ class WifiPage:
                 iface = self.iface if any(w["name"] == self.iface for w in st["wifi"]) else None
                 nets = net.scan(iface) if scan is True else net.scan(iface, rescan=False)
             return st, nets
-        self.app.bg(work, self._loaded)
+        self._load_no = no = self._load_no + 1
+
+        def done(res):
+            if len(res) == 2 and no < self._shown_no:
+                # a slow scan that ends after a newer load: its state is old by now
+                res = self.st, res[1] if self.nets is None else None
+            elif len(res) == 2:
+                self._shown_no = no
+            self._loaded(res)
+        self.app.bg(work, done)
 
     def _loaded(self, res):
         st, nets = res
@@ -217,6 +228,9 @@ class WifiPage:
             self.app.toast(msg)
         if self.alive():
             self.load(scan=scan)
+        if ok and msg and (msg in ("Wi-Fi on", "Hotspot off") or msg.endswith("monitor mode off")):
+            # NetworkManager needs a few seconds to join the saved network again: look a second time
+            self.app.root.after(4000, lambda: self.alive() and self.load(scan=True))
         if ok and msg and msg.startswith("Connected to"):
             # hotel / café Wi-Fi: is a login page in the way? (NetworkManager knows)
             self.app.root.after(3000, lambda: self.app.bg(netmod.connectivity, self.app.portal_check))
@@ -258,9 +272,13 @@ class WifiPage:
             sw.set_busy(False)
             self._after_action(rc == 0, f"{iface}: monitor mode {'on' if on else 'off'}" if rc == 0 else _short(out))
 
+        def cancelled():
+            sw.set_busy(False)
+            sw.set(not on)
+            self._after_action(False, "", scan="list")        # the row's text shows the real state again
+
         self.app.as_root(f"switch {iface} to {'monitor' if on else 'normal'} mode",
-                         self.app.net.monitor_script(iface, on), done,
-                         on_cancel=lambda: (sw.set_busy(False), sw.set(not on)))
+                         self.app.net.monitor_script(iface, on), done, on_cancel=cancelled)
 
     def _net_tap(self, n):
         app = self.app
@@ -272,11 +290,10 @@ class WifiPage:
                                                                    ok_msg="Disconnected")))
         else:
             acts.append(("Connect", "primary", lambda: self._connect(n)))
-        if n["known"]:
-            acts.append(("Share (QR code)", "normal", lambda: self._share(ssid, n["security"])))
-        if n["known"]:
-            acts.append(("Forget network", "danger", lambda: self._nm(app.net.forget, (ssid,),
-                                                                      ["nmcli", "connection", "delete", "id", ssid],
+        if n["known"]:              # the saved profiles can have other names than the network
+            names = n["profiles"]
+            acts.append(("Share (QR code)", "normal", lambda: self._share(names[0])))
+            acts.append(("Forget network", "danger", lambda: self._nm(app.net.forget, (names,), netmod.forget_argv(names),
                                                                       ok_msg=f"Forgot {ssid}")))
         sub = f"{n['security'] or 'Open network'} · signal {n['signal']}%"
         if n.get("chan"):
@@ -289,39 +306,53 @@ class WifiPage:
                 f"Signal: {n['signal']}%") if x), [], close_label="Close")))
         app.sheet(ssid, sub, acts)
 
+    def _come_back(self):
+        """The password dialog was cancelled. The page is still there; the floating window opens again."""
+
     def _connect(self, n, hidden=False):
-        if n["known"] or not n["security"]:
-            self._do_connect(n["ssid"], None, hidden)
+        profile = (n.get("profiles") or [None])[0]
+        if n["known"] or not n["security"] or n["security"].startswith("OWE"):     # OWE: encrypted, but no password
+            self._do_connect(n["ssid"], None, hidden, profile)
+            return
+        if "802.1X" in n["security"]:
+            self.app.toast(netmod.NEEDS_USER)
             return
         self.app.ask_text(f"Password for {n['ssid']}", "Wi-Fi password", secret=True, ok_label="Connect",
-                          on_submit=lambda pw, dlg: (dlg.close(), self._do_connect(n["ssid"], pw, hidden)),
-                          validate=lambda pw: None if len(pw) >= 8 or len(pw) in (0, 5, 13) else
+                          on_submit=lambda pw, dlg: (dlg.close(), self._do_connect(n["ssid"], pw, hidden, profile)),
+                          on_cancel=self._come_back,
+                          validate=lambda pw: None if len(pw) >= 8 or len(pw) in (5, 13) else
                           "WPA: at least 8 characters (old WEP keys: 5 or 13)")
 
-    def _do_connect(self, ssid, pw, hidden=False):
+    def _do_connect(self, ssid, pw, hidden=False, profile=None):
+        """profile: the saved profile to use (its name can differ from the network's)."""
         app = self.app
         app.toast(f"Connecting to {ssid}…")
-        argv = ["nmcli", "device", "wifi", "connect", ssid, "ifname", self.iface]
-        if hidden:
-            argv += ["hidden", "yes"]
-        root_script = None
-        if pw:
-            root_script = "IFS= read -r PW; " + " ".join(shlex.quote(a) for a in argv) + ' password "$PW"'
+        line = lambda argv: " ".join(shlex.quote(a) for a in argv)
+        if profile:
+            script = line(netmod.up_argv(profile, self.iface))
+            if pw:
+                change = netmod.modify_argv(profile, {"802-11-wireless-security.psk": ""})[:-1]
+                script = f'IFS= read -r PW; {line(change)} "$PW" && {script}'
+        else:
+            script = line(["nmcli", "device", "wifi", "connect", ssid, "ifname", self.iface]
+                          + (["hidden", "yes"] if hidden else []))
+            if pw:
+                script = f'IFS= read -r PW; {script} password "$PW"'
 
         def done(res):
             ok, out, needs_root = res
             # wrong password, or a saved network whose password changed: ask for the (new) password
             if not ok and not needs_root and ("secrets" in out.lower() or "password" in out.lower()):
                 app.toast("Wrong password")
-                self._connect({"ssid": ssid, "known": False, "security": "WPA"}, hidden)
+                self._connect({"ssid": ssid, "known": False, "security": "WPA", "profiles": [profile]}, hidden)
                 return
             if not ok and needs_root:
-                app.as_root("join a Wi-Fi network", root_script or " ".join(shlex.quote(a) for a in argv),
+                app.as_root("join a Wi-Fi network", script,
                             lambda rc, o: self._after_action(rc == 0, f"Connected to {ssid}" if rc == 0 else _short(o)),
-                            stdin_text=(pw + "\n") if pw else None)
+                            stdin_text=(pw + "\n") if pw else None, on_cancel=lambda: self._after_action(False, ""))
                 return
             self._after_action(ok, f"Connected to {ssid}" if ok else _short(out))
-        app.bg(lambda: app.net.connect(ssid, pw or None, self.iface, hidden), done)
+        app.bg(lambda: app.net.connect(ssid, pw or None, self.iface, hidden, profile), done)
 
     # ---------------- hotspot
     def _hotspot(self, on):
@@ -347,10 +378,10 @@ class WifiPage:
             name = name.strip() or "PocketTerm"
             app.ask_text("Hotspot password", "At least 8 characters (a random one is filled in)", secret=False,
                          initial=suggestion, ok_label="Start", on_cancel=on_cancel,
-                         validate=lambda pw: None if len(pw) >= 8 else "At least 8 characters",
+                         validate=netmod.hotspot_password_error,
                          on_submit=lambda pw, d2: (d2.close(), then(name, pw)))
         app.ask_text("Hotspot name", "What others see in their Wi-Fi list", initial=(self.st.get("hotspot") or {}).get("ssid") or "PocketTerm",
-                     ok_label="Next", on_submit=got_name, on_cancel=on_cancel)
+                     ok_label="Next", on_submit=got_name, on_cancel=on_cancel, validate=netmod.hotspot_name_error)
 
     def _start_hotspot(self, ssid, pw):
         app = self.app
@@ -358,15 +389,9 @@ class WifiPage:
         if sw and sw.winfo_exists():
             sw.set_busy(True)
         app.toast("Starting hotspot…")
-        root_script = None
-        if ssid and pw:
-            argv = netmod.hotspot_argv(self.iface, ssid, "PLACEHOLDER")[:-1]
-            root_script = (f"nmcli connection delete id {netmod.HOTSPOT} >/dev/null 2>&1; IFS= read -r PW; "
-                           + " ".join(shlex.quote(a) for a in argv) + ' "$PW"')
-        else:
-            root_script = f"nmcli connection up id {netmod.HOTSPOT} ifname {shlex.quote(self.iface)}"
         self._nm(app.net.hotspot_on, (self.iface, ssid, pw), [], busy_switch=sw if sw and sw.winfo_exists() else None,
-                 ok_msg="Hotspot on", root_script=root_script, stdin_text=(pw + "\n") if pw else None)
+                 ok_msg="Hotspot on", root_script=netmod.hotspot_script(self.iface, ssid),
+                 stdin_text=(pw + "\n") if pw else None)
 
     # ---------------- advanced drawer
     def _advanced(self, body):
@@ -453,7 +478,7 @@ class WifiPage:
             if hs.get("exists"):
                 Row(holder, p, "Show QR code to join", "phones scan it to connect to the hotspot", icon="wifi",
                     font=app.f_bold, small=app.f_small, height=62, width=500,
-                    command=lambda: self._share(netmod.HOTSPOT, "WPA", ssid=hs.get("ssid"))).pack(fill="x")
+                    command=lambda: self._share(netmod.HOTSPOT)).pack(fill="x")
             Row(holder, p, "Hotspot name & password", f"now: {hs['ssid']}" if hs.get("ssid") else "not set up yet",
                 icon="wifi", font=app.f_bold, small=app.f_small, height=62, width=500,
                 command=self._hotspot_settings).pack(fill="x")
@@ -461,6 +486,9 @@ class WifiPage:
     def _hotspot_settings(self):
         """Changing name/password (re)starts the hotspot: say so first when it is off (Wi-Fi stops)."""
         hs = self.st.get("hotspot") or {}
+        if self.st["radio"] is False or self.cur()["mode"] == "monitor":
+            self.app.toast("Turn Wi-Fi on and monitor mode off first")
+            return
         go = lambda: self._ask_hotspot(lambda ssid, pw: self._start_hotspot(ssid, pw))
         if hs.get("active"):
             go()
@@ -468,31 +496,48 @@ class WifiPage:
             self.app.confirm("Start the hotspot?", "Saving a new name and password starts the hotspot now. "
                              f"{self.iface} then stops being connected to Wi-Fi.", "Continue", go)
 
-    def _share(self, conn_name, security, ssid=None):
+    def _share(self, conn_name):
         """Show a QR code phones can scan to join. Needs the saved password (may ask for sudo)."""
         from .qr import wifi_payload
         app = self.app
-        ssid = ssid or conn_name
 
-        def show(pw):
-            pw = (pw or "").strip()
-            app.show_qr(ssid, wifi_payload(ssid, pw or None, security or "WPA"),
+        def show(ssid, pw):
+            app.show_qr(ssid, wifi_payload(ssid, pw or None),
                         [f"Password: {pw}" if pw else "Open network", "Point a phone camera at the code to join."])
 
+        def show_secured(ssid, pw):
+            if pw:                      # without it the code would wrongly say "open network"
+                show(ssid, pw)
+            else:
+                app.toast("The password of this network can't be read, so there is no code")
+
+        def work():
+            """(ssid, saved_password() result, or None for an open network)"""
+            info = app.net.profile_info(conn_name)
+            if info is None:
+                return conn_name, (False, "", False)
+            if info["security"] in ("", "owe"):
+                return info["ssid"], None
+            if info["security"] not in ("wpa-psk", "sae"):          # user name login or WEP: nothing to share
+                return info["ssid"], (False, "", False)
+            return info["ssid"], app.net.saved_password(conn_name)
+
         def got(res):
-            ok, out, needs_root = res
-            if ok:
-                show(out)
-            elif needs_root:
+            if len(res) != 2:           # an error from app.bg
+                app.toast(_short(res[1]))
+                return
+            ssid, secret = res
+            if secret is None:
+                show(ssid, "")
+                return
+            ok, out, needs_root = secret
+            if ok or not needs_root:
+                show_secured(ssid, out.strip() if ok else "")
+            else:
                 script = f"nmcli --escape no -s -g 802-11-wireless-security.psk connection show id 2>/dev/null {shlex.quote(conn_name)}"
                 app.as_root("read the Wi-Fi password for the QR code", script,
-                            lambda rc, o: show(netmod.last_line(o) if rc == 0 else ""))
-            else:
-                show("")
-        if not security:
-            show("")
-        else:
-            app.bg(lambda: app.net.saved_password(conn_name), got)
+                            lambda rc, o: show_secured(ssid, netmod.last_line(o) if rc == 0 else ""))
+        app.bg(work, got)
 
     def _set_country(self, current):
         app = self.app
@@ -511,12 +556,11 @@ class WifiPage:
         app, name = self.app, n["name"]
         acts = []
         if not n["active"]:
-            acts.append(("Connect", "primary", lambda: self._do_connect(name, None)))
+            acts.append(("Connect", "primary", lambda: self._do_connect(name, None, profile=name)))
         acts.append(("Don't join automatically" if n["autoconnect"] else "Join automatically", "normal",
                      lambda: self._modify(name, {"connection.autoconnect": "no" if n["autoconnect"] else "yes"}, reapply=False)))
-        acts.append(("Share (QR code)", "normal", lambda: self._share(name, "WPA")))
-        acts.append(("Forget network", "danger", lambda: self._nm(app.net.forget, (name,),
-                                                                  ["nmcli", "connection", "delete", "id", name],
+        acts.append(("Share (QR code)", "normal", lambda: self._share(name)))
+        acts.append(("Forget network", "danger", lambda: self._nm(app.net.forget, ([name],), netmod.forget_argv([name]),
                                                                   ok_msg=f"Forgot {name}")))
         app.sheet(name, "saved network", acts)
 
@@ -629,13 +673,17 @@ class BluetoothPage:
 
         def work():
             st = bt.status()
-            devs = (bt.scan() if scan else bt.devices()) if st.get("powered") else []
-            return st, devs
-        self.app.bg(work, self._loaded)
+            if scan and st.get("powered"):
+                devs = bt.scan()
+                st = bt.status()                 # it may have been switched off during those 8 seconds
+                return st, devs if st.get("powered") else []
+            return st, bt.devices() if st.get("powered") else []
+        self.app.bg(work, lambda res: self._loaded(res, scan))
 
-    def _loaded(self, res):
+    def _loaded(self, res, scan=False):
         self.st, self.devs = res
-        self.scanning = False
+        if scan or not self.st.get("powered"):
+            self.scanning = False                # another load that ends during a scan does not end the scan
         if self.alive():
             self.render()
 
@@ -725,7 +773,8 @@ class BluetoothPage:
                 on = args[0]
                 script = ("rfkill unblock bluetooth; " if on else "") + f"bluetoothctl power {'on' if on else 'off'}"
                 app.as_root("change Bluetooth power", script,
-                            lambda rc, o: (app.toast(ok_msg if rc == 0 else _short(o)), self.alive() and self.load()))
+                            lambda rc, o: (app.toast(ok_msg if rc == 0 else _short(o)), self.alive() and self.load()),
+                            on_cancel=lambda: self.alive() and self.load())
                 return
             app.toast(ok_msg if ok else _short(out))
             if self.alive():

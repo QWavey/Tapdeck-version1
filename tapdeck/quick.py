@@ -21,7 +21,9 @@ class QuickToggle(Pressable):
         self.pal, self.icon, self.label, self.font, self.small = pal, icon, label, font, small
         self.on, self.sub, self.busy, self.known = False, "", False, True
         self._x = 0
-        super().__init__(master, command=lambda: on_more() if self._x > self.winfo_width() - ARROW else on_tap(),
+        # where the finger was counts only for a real tap: Enter on the marked tile always switches
+        super().__init__(master, command=lambda: on_more() if Pressable.last_tap is self and
+                         self._x > self.winfo_width() - ARROW else on_tap(),
                          on_long=on_more, bg=kw.pop("bg", master["bg"]), **kw)
 
     def _down(self, e):
@@ -107,6 +109,7 @@ class QuickPanel(tk.Frame):
         self._after_move = []
         self._an = None
         self._t = {"bright": 0.0, "vol": 0.0}
+        self._running, self._waiting = set(), {}
         self._build()
         self.bind("<ButtonPress-1>", self._outside)
         self.place(x=0, relwidth=1)
@@ -202,6 +205,7 @@ class QuickPanel(tk.Frame):
         if self._an:
             self._an.cancel()
         self._show_clock()
+        self.update_idletasks()         # a panel built just now does not know its height yet
         self.h = self.winfo_reqheight()
         self.state = "moving"
         app.overlay = self
@@ -400,6 +404,26 @@ class QuickPanel(tk.Frame):
         self._t[key] = now
         return False
 
+    def _latest(self, key, work, done):
+        """One call per slider at a time, and of those that wait only the newest: so a slow older call
+        can't end last and win."""
+        if key in self._running:
+            self._waiting[key] = (work, done)
+            return
+        self._running.add(key)
+
+        def finished(res):
+            self._running.discard(key)
+            if key in self._waiting:
+                self._latest(key, *self._waiting.pop(key))
+            done(res)
+        self.app.bg(work, finished)
+
+    def _failed(self, key, msg, fallback):
+        """Say it, and show the real state again."""
+        self.app.toast(((msg or "").strip() or fallback)[-90:])
+        self.refresh(key)
+
     def _bright(self, v, final):
         d = self.known.get("screen") or {}
         self.bright.pct.configure(text=f"{round(v * 100)}%")
@@ -411,8 +435,11 @@ class QuickPanel(tk.Frame):
         def done(res):
             ok, msg, script = res
             if not ok and script and final:
-                app.as_root("change the screen brightness", script, lambda rc, out: None)
-        app.bg(lambda: app.screen.set_level(d["mode"], v), done)
+                app.as_root("change the screen brightness", script, lambda rc, out: None,
+                            on_cancel=lambda: self.refresh("screen"))
+            elif not ok and final:
+                self._failed("screen", msg, "Could not change the brightness")
+        self._latest("bright", lambda: app.screen.set_level(d["mode"], v), done)
 
     def _volume(self, v, final):
         d = self.known.get("audio") or {}
@@ -426,7 +453,9 @@ class QuickPanel(tk.Frame):
             failed = r is False or (isinstance(r, tuple) and r and r[0] is False)
             if not failed and not d.get("muted") and app.s["tap_sound"] != "off":
                 sound.play(app.s["tap_sound"], "level")
-        app.bg(lambda: app.audio.set_volume(d["tool"], v), done)
+            elif failed and final:
+                self._failed("audio", r[1] if r else "", "Could not change the volume")
+        self._latest("vol", lambda: app.audio.set_volume(d["tool"], v), done)
 
     def _mute(self):
         d = self.known.get("audio") or {}
@@ -434,7 +463,8 @@ class QuickPanel(tk.Frame):
             return
         d["muted"] = not d.get("muted")
         self._show_mute(d["muted"])
-        self.app.bg(lambda: self.app.audio.set_muted(d["tool"], d["muted"]))
+        self.app.bg(lambda: self.app.audio.set_muted(d["tool"], d["muted"]),
+                    lambda r: None if r[0] else self._failed("audio", r[1], "Could not switch the sound"))
 
     def _set_perf(self, mode):
         app, d = self.app, self.known.get("perf") or {}
@@ -452,6 +482,8 @@ class QuickPanel(tk.Frame):
                             on_cancel=lambda: self.refresh("perf"))
             else:
                 app.toast("Mode: " + name if ok else msg[:90])
+                if not ok:
+                    self.refresh("perf")          # the highlight goes back to the real mode
         app.bg(lambda: perf.set_mode(d.get("how"), mode), done)
 
     def _switch(self, tile, page, key, fn, script, reason):

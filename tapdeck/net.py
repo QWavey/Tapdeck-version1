@@ -47,7 +47,9 @@ def _iw_dev():
     for raw in out.splitlines():
         line = raw.strip()
         if line.startswith("phy#"):
-            phy = "phy" + line[4:]
+            phy, cur = "phy" + line[4:], None
+        elif line.startswith("Unnamed"):
+            cur = None                   # a P2P device without a name: its lines belong to no interface
         elif line.startswith("Interface "):
             cur = line.split()[1]
             res[cur] = {"phy": phy, "mode": "unknown", "ssid": None, "channel": None}
@@ -129,7 +131,7 @@ def status():
         if v["type"] == "ethernet":
             st["ethernet"].append({"name": name, "state": v["state"], "ip": _ipv4(name)})
     if st["wifi"] and st["nm"]:
-        for n in scan(st["wifi"][0]["name"], rescan=False):
+        for n in scan(st["wifi"][0]["name"], rescan=False, known=False):
             if n["in_use"]:
                 for w in st["wifi"]:
                     if w["ssid"] == n["ssid"] or w["connection"] == n["ssid"]:
@@ -137,7 +139,8 @@ def status():
     return st
 
 
-def scan(iface=None, rescan=True):
+def scan(iface=None, rescan=True, known=True):
+    """Networks in range. known=False leaves out which ones are saved (that costs one nmcli per profile)."""
     argv = ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY,BSSID,CHAN,FREQ,RATE", "device", "wifi", "list",
             "--rescan", "yes" if rescan else "no"]
     if iface:
@@ -156,31 +159,42 @@ def scan(iface=None, rescan=True):
         old = nets.get(ssid)
         if not old or n["in_use"] or (n["signal"] > old["signal"] and not old["in_use"]):
             nets[ssid] = n
-    known = known_networks()
+    prof = profiles_by_ssid() if known else {}
     res = sorted(nets.values(), key=lambda n: (not n["in_use"], -n["signal"]))
     for n in res:
-        n["known"] = n["ssid"] in known
+        n["profiles"] = prof.get(n["ssid"], [])
+        n["known"] = bool(n["profiles"])
     return res
 
 
-def saved_profiles():
-    """{ssid: profile name} for saved Wi-Fi profiles. The profile name often equals the SSID, but not
-    always ("MyNet 1"), so the SSID is read from each profile."""
+def profiles_by_ssid():
+    """{ssid: [profile names]} for saved Wi-Fi profiles (the own hotspot excluded). The profile name often
+    equals the SSID, but not always ("MyNet 1"), so the SSID is read from each profile."""
     rc, out = run_user(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"])
     profiles = {}
     for line in out.splitlines() if rc == 0 else []:
         f = split_terse(line)
-        if len(f) >= 2 and f[1] in ("802-11-wireless", "wifi"):
-            rc2, ssid = run_user(["nmcli", "-g", "802-11-wireless.ssid", "connection", "show", "id", f[0]], timeout=8)
-            ssid = ssid.strip().replace("\\:", ":") if rc2 == 0 and ssid.strip() else f[0]
-            profiles.setdefault(ssid, f[0])
+        if len(f) >= 2 and f[1] in ("802-11-wireless", "wifi") and f[0] != HOTSPOT:
+            rc2, ssid = run_user(["nmcli", "--escape", "no", "-g", "802-11-wireless.ssid", "connection", "show",
+                                  "id", f[0]], timeout=8)
+            profiles.setdefault(ssid.strip() if rc2 == 0 and ssid.strip() else f[0], []).append(f[0])
     return profiles
 
 
-def known_networks():
-    """SSIDs (and profile names) that have a saved profile."""
-    prof = saved_profiles()
-    return set(prof) | set(prof.values())
+def saved_profiles():
+    """{ssid: profile name}, the first one when a network was saved more than once."""
+    return {ssid: names[0] for ssid, names in profiles_by_ssid().items()}
+
+
+def profile_info(name):
+    """{"ssid", "security"} of a saved profile, or None when it can't be read. security is NetworkManager's
+    key-mgmt: "" = open, "wpa-psk", "sae", "wpa-eap", ... No secrets are read, so this needs no sudo."""
+    rc, out = run_user(["nmcli", "--escape", "no", "-g", "802-11-wireless.ssid,802-11-wireless-security.key-mgmt",
+                        "connection", "show", "id", name])
+    if rc != 0 or not out.strip():
+        return None
+    vals = [v.strip() for v in out.splitlines()] + [""]       # an open network has no second line
+    return {"ssid": vals[0], "security": vals[1]}
 
 
 # ------------------------------------------------------------ actions -> (ok, message, needs_root)
@@ -228,13 +242,28 @@ def explain_nmcli(out):
     return None
 
 
-def connect(ssid, password=None, iface=None, hidden=False):
-    prof = saved_profiles() if not password else {}
-    if not password and (ssid in prof or ssid in prof.values()):
-        argv = ["nmcli", "connection", "up", "id", prof.get(ssid, ssid)]
-        if iface:
-            argv += ["ifname", iface]                # the adapter you chose, not whichever NM picks
-        return _act(argv, timeout=60)
+# company and university networks (802.1X): Tapdeck has no form for user name and certificate
+NEEDS_USER = "This network needs a login with a user name. Set it up in the desktop's network settings first."
+
+
+def up_argv(profile, iface=None):
+    # ifname: the adapter you chose, not whichever NetworkManager picks
+    return ["nmcli", "connection", "up", "id", profile] + (["ifname", iface] if iface else [])
+
+
+def connect(ssid, password=None, iface=None, hidden=False, profile=None):
+    """Join a network. profile: the saved profile to use; a password given with it replaces the saved one."""
+    if not profile and not password:
+        profile = saved_profiles().get(ssid)
+    if profile:
+        if password:
+            res = _act(modify_argv(profile, {"802-11-wireless-security.psk": password}))
+            if not res[0]:
+                return res
+        res = _act(up_argv(profile, iface), timeout=60)
+        if not res[0] and "secrets" in res[1].lower() and "eap" in (profile_info(profile) or {}).get("security", ""):
+            return False, NEEDS_USER, False          # don't let the caller ask for a Wi-Fi password
+        return res
     argv = ["nmcli", "device", "wifi", "connect", ssid]
     if password:
         argv += ["password", password]
@@ -249,8 +278,13 @@ def disconnect(iface):
     return _act(["nmcli", "device", "disconnect", iface])
 
 
-def forget(ssid):
-    return _act(["nmcli", "connection", "delete", "id", ssid])
+def forget_argv(names):
+    """Deletes all these profiles (a network can be saved more than once)."""
+    return ["nmcli", "connection", "delete"] + [a for n in names for a in ("id", n)]
+
+
+def forget(names):
+    return _act(forget_argv(names))
 
 
 def nm_cli_argv(argv):
@@ -364,11 +398,48 @@ def hotspot_argv(iface, ssid, password):
             "ssid", ssid, "password", password]
 
 
+def hotspot_change_argv(ssid, password):
+    # no fixed adapter in the profile: "up ... ifname" says which one
+    return modify_argv(HOTSPOT, {"802-11-wireless.ssid": ssid, "connection.interface-name": "",
+                                 "802-11-wireless-security.psk": password})
+
+
 def hotspot_on(iface, ssid=None, password=None):
     if ssid and password:
-        run_user(["nmcli", "connection", "delete", "id", HOTSPOT])
-        return _act(hotspot_argv(iface, ssid, password), timeout=60)
-    return _act(["nmcli", "connection", "up", "id", HOTSPOT, "ifname", iface], timeout=60)
+        if run_user(["nmcli", "connection", "show", "id", HOTSPOT])[0] != 0:
+            return _act(hotspot_argv(iface, ssid, password), timeout=60)
+        # changed in place: when NetworkManager refuses the new values, the old hotspot is still there
+        res = _act(hotspot_change_argv(ssid, password))
+        if not res[0]:
+            return res
+    return _act(up_argv(HOTSPOT, iface), timeout=60)
+
+
+def hotspot_script(iface, ssid=None):
+    """hotspot_on() as a root script. With an ssid it reads the new password from stdin."""
+    import shlex
+    line = lambda argv: " ".join(shlex.quote(a) for a in argv)
+    up = line(up_argv(HOTSPOT, iface))
+    if not ssid:
+        return up
+    # the password comes last in both commands
+    return ("IFS= read -r PW\n"
+            f"if nmcli connection show id {HOTSPOT} >/dev/null 2>&1; then\n"
+            f"  {line(hotspot_change_argv(ssid, '')[:-1])} \"$PW\" && {up}\n"
+            "else\n"
+            f"  {line(hotspot_argv(iface, ssid, '')[:-1])} \"$PW\"\n"
+            "fi")
+
+
+def hotspot_name_error(name):
+    return "Too long (at most 32 letters; ä or emoji count more)" if len(name.strip().encode()) > 32 else None
+
+
+def hotspot_password_error(pw):
+    """What WPA allows: 8 to 63 characters from the plain keyboard set."""
+    if 8 <= len(pw) <= 63 and all(" " <= c <= "~" for c in pw):
+        return None
+    return "8 to 63 characters, no umlauts or emoji"
 
 
 def hotspot_off():

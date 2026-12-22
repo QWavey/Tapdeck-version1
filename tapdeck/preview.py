@@ -8,6 +8,8 @@ import os
 import re
 import time
 
+from .net import HOTSPOT
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 APPS_DIR = os.path.join(HERE, "preview_apps")
 
@@ -47,12 +49,9 @@ class PreviewNet:
             return []
         chans = [("6", "2437 MHz"), ("36", "5180 MHz"), ("11", "2462 MHz"), ("1", "2412 MHz"), ("44", "5220 MHz"), ("6", "2437 MHz")]
         return [{"ssid": s, "signal": sig, "security": sec, "in_use": s == PreviewNet.current,
-                 "known": s in self.known, "bssid": "AA:BB:CC:10:20:%02X" % i,
+                 "known": s in self.known, "profiles": [s] if s in self.known else [], "bssid": "AA:BB:CC:10:20:%02X" % i,
                  "chan": chans[i % len(chans)][0], "freq": chans[i % len(chans)][1], "rate": "130 Mbit/s"}
                 for i, (s, sig, sec) in enumerate(self.nets)]
-
-    def known_networks(self):
-        return set(self.known)
 
     def set_radio(self, on):
         time.sleep(0.6)
@@ -61,7 +60,7 @@ class PreviewNet:
             PreviewNet.current = None
         return True, "", False
 
-    def connect(self, ssid, password=None, iface=None, hidden=False):
+    def connect(self, ssid, password=None, iface=None, hidden=False, profile=None):
         time.sleep(1.5)
         if ssid not in self.known and any(s == ssid and sec for s, _, sec in self.nets) and not password:
             return False, "Secrets were required, but not provided.", False
@@ -78,10 +77,10 @@ class PreviewNet:
         PreviewNet.current = None
         return True, "", False
 
-    def forget(self, ssid):
+    def forget(self, names):
         time.sleep(0.4)
-        self.known.discard(ssid)
-        if PreviewNet.current == ssid:
+        self.known.difference_update(names)
+        if PreviewNet.current in names:
             PreviewNet.current = None
         return True, "", False
 
@@ -109,6 +108,12 @@ class PreviewNet:
         auto = lambda n: self.connection_settings(n)["connection.autoconnect"] == "yes"
         return sorted([{"name": n, "autoconnect": auto(n), "active": n == PreviewNet.current} for n in self.known | {"Office-Old"}],
                       key=lambda n: (not n["active"], n["name"].lower()))
+
+    def profile_info(self, name):
+        if name == HOTSPOT:
+            return {"ssid": PreviewNet.hotspot["ssid"], "security": "wpa-psk"}
+        is_open = any(s == name and not sec for s, _, sec in self.nets)
+        return {"ssid": name, "security": "" if is_open else "wpa-psk"}
 
     def saved_password(self, name):
         return True, "sample-password-123", False
