@@ -272,6 +272,7 @@ export default class TapdeckKiosk extends Extension {
         this._mode = 'away';
         this._settings = {on_top: false, bars_in_apps: false};
         this._windows = new Map();       // Tapdeck's windows -> their signal handlers
+        this._gone = new WeakSet();      // closed ones: still listed while GNOME lets them fade out
         this._parts = {
             swipes: new Swipes(), bars: new Bars(), barsOver: new BarsOver(), overview: new Overview(), banners: new Banners(),
             pill: new Pill(() => this._home()),
@@ -348,7 +349,7 @@ export default class TapdeckKiosk extends Extension {
             Meta.WindowType.UTILITY];
         const workspace = global.workspace_manager.get_active_workspace();
         const windows = global.get_window_actors().map(actor => actor.meta_window)
-            .filter(w => w && !w.is_override_redirect() && types.includes(w.window_type));
+            .filter(w => w && !this._gone.has(w) && !w.is_override_redirect() && types.includes(w.window_type));
         for (const window of windows) {
             if (this._isTapdeck(window) && !this._windows.has(window))
                 this._remember(window);
@@ -376,6 +377,7 @@ export default class TapdeckKiosk extends Extension {
         const ids = ['notify::minimized', 'notify::title', 'size-changed'].map(s => window.connect(s, later));
         ids.push(window.connect('unmanaged', () => {
             this._windows.delete(window);
+            this._gone.add(window);
             this._sync();       // closed or crashed: the desktop comes back now, not a moment later
         }));
         this._windows.set(window, ids);

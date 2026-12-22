@@ -100,7 +100,10 @@ class QuickPanel(tk.Frame):
 
     def __init__(self, app):
         p = app.pal
-        super().__init__(app.root, bg=p["tile"], padx=12, pady=0)
+        super().__init__(app.root, bg=p["tile"])
+        # a curtain: the content stands still, only the panel's lower edge (with the grip) moves
+        self.box = tk.Frame(self, bg=p["tile"], padx=12)
+        self.shade = None               # covers the page under the open panel
         self.app, self.pal = app, p
         self.state = "hidden"           # hidden | moving | open
         self.y = 0
@@ -120,7 +123,7 @@ class QuickPanel(tk.Frame):
     def _build(self):
         app, p = self.app, self.pal
         bg = p["tile"]
-        head = tk.Frame(self, bg=bg, height=40)
+        head = tk.Frame(self.box, bg=bg, height=40)
         head.pack(fill="x", pady=(6, 6))
         head.pack_propagate(False)
         self.clock = tk.Label(head, bg=bg, fg=p["fg"], font=app.f_title)
@@ -134,7 +137,7 @@ class QuickPanel(tk.Frame):
         self.info = tk.Label(head, bg=bg, fg=p["mut"], font=app.f_small)
         self.info.pack(side="right", padx=(0, 6))
 
-        row = tk.Frame(self, bg=bg)
+        row = tk.Frame(self.box, bg=bg)
         row.pack(fill="x")
         self.wifi = QuickToggle(row, p, "wifi", "Wi-Fi", self._tap_wifi, lambda: self.more("wifi"),
                                 font=app.f_bold, small=app.f_small, width=280, height=74)
@@ -147,11 +150,11 @@ class QuickPanel(tk.Frame):
         self.bright = self._slider_row("sys", lambda v, f: self._bright(v, f), None)
         self.vol = self._slider_row("speaker", lambda v, f: self._volume(v, f), self._mute)
 
-        self.prow = tk.Frame(self, bg=bg)
+        self.prow = tk.Frame(self.box, bg=bg)
         self.prow.pack(fill="x", pady=(8, 0))
         self.perf = Segmented(self.prow, p, perf.MODES, None, self._set_perf, font=app.f_small, height=42)
 
-        sc = tk.Frame(self, bg=bg)
+        sc = tk.Frame(self.box, bg=bg)
         sc.pack(fill="x", pady=(10, 0))
         tiles = [("update", "Update", lambda: app.go("update")), ("term", "Terminal", app.open_terminal),
                  ("image", "Display", lambda: app.go("display")), ("camera", "Capture", None),
@@ -161,18 +164,21 @@ class QuickPanel(tk.Frame):
             QuickTile(sc, p, icon, label, cmd, font=app.f_nav, width=60, height=64).grid(
                 row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 6, 0))
             sc.columnconfigure(i, weight=1, uniform="t")
-        grip = tk.Canvas(self, height=22, width=10, bg=bg, highlightthickness=0)
+        foot = self.foot = tk.Frame(self, bg=bg)
+        foot.place(x=0, rely=1.0, relwidth=1, height=self.FOOT, anchor="sw")
+        grip = tk.Canvas(foot, height=22, width=10, bg=bg, highlightthickness=0)
         grip.pack(fill="x")
         grip.bind("<Configure>", lambda e: (grip.delete("all"), round_rect(
             grip, e.width / 2 - 28, 9, e.width / 2 + 28, 14, 3, fill=p["mut"], outline="")))
         grip.bind("<ButtonRelease-1>", lambda e: None if self.app_drag() else self.close())
-        edge = tk.Frame(self, bg=p["line"], height=2)
-        edge.pack(fill="x")
-        edge.pack_configure(padx=0)
+        tk.Frame(foot, bg=p["line"], height=2).pack(fill="x")
+        self.box.place(x=0, y=0, relwidth=1)
+        self.box.bind("<Configure>", lambda e: self._grown())
+        tk.Misc.tkraise(foot)
 
     def _slider_row(self, icon, on_change, on_icon):
         p = self.pal
-        r = tk.Frame(self, bg=p["tile"])
+        r = tk.Frame(self.box, bg=p["tile"])
         r.pack(fill="x", pady=(8 if icon == "sys" else 2, 0))
         b = Pressable(r, command=on_icon, width=44, height=44, bg=p["tile"])
         b.pal, b.icon, b.hot = p, icon, False
@@ -190,14 +196,41 @@ class QuickPanel(tk.Frame):
     def app_drag(self):
         return bool(Pressable.gestures and Pressable.gestures.was_drag())
 
+    FOOT = 24
+
+    def _height(self):
+        return self.box.winfo_reqheight() + self.FOOT
+
     def _park(self):
-        """Out of sight above the window, held by its LOWER edge: it gets taller when the performance row
-        arrives, and must not peek out then."""
-        self.place_configure(anchor="sw", y=-4)
+        """Out of sight above the window."""
+        self.place_configure(y=-6, height=2)
 
     def _put(self, y):
+        """y = how far the lower edge is above its place (0 = open, -h = closed)."""
         self.y = y
-        self.place_configure(y=y)
+        self.place_configure(y=0, height=max(1, self.h + y))
+
+    def _cover_rest(self):
+        """The page under the open panel: covered, so no half rows look out. A tap there closes."""
+        if self.shade is None or not self.shade.winfo_exists():
+            p = self.pal
+            self.shade = tk.Frame(self.app.root, bg=p["bg"])
+            hint = tk.Label(self.shade, text="Tap here or swipe up to close", bg=p["bg"], fg=p["mut"], font=self.app.f_small)
+            hint.place(relx=0.5, rely=0.5, anchor="center")
+        self.shade.place(x=0, y=self.h, relwidth=1, relheight=1, height=-self.h)
+        tk.Misc.tkraise(self.shade)
+        tk.Misc.tkraise(self)
+
+    def _grown(self):
+        """The performance row arrived while the panel is open."""
+        if self.state == "open" and self.h != self._height():
+            self.h = self._height()
+            self._put(0)
+            self._cover_rest()
+
+    def _uncover(self):
+        if self.shade is not None and self.shade.winfo_exists():
+            self.shade.place_forget()
 
     def begin(self):
         """Take over the screen (before the first pixel shows)."""
@@ -206,13 +239,12 @@ class QuickPanel(tk.Frame):
             self._an.cancel()
         self._show_clock()
         self.update_idletasks()         # a panel built just now does not know its height yet
-        self.h = self.winfo_reqheight()
+        self.h = self._height()
         self.state = "moving"
         app.keys_to_overlay()
         app.overlay = self
         app.overlay_cancel = None
         app.quick_ctl = {"follow": self.follow, "settle": self.settle, "close": self.close, "ov": self}
-        self.place_configure(anchor="nw")
         self._put(-self.h)
         tk.Misc.tkraise(self)
 
@@ -242,6 +274,7 @@ class QuickPanel(tk.Frame):
         y0 = self.y
         if target < 0:
             self._release_grab()
+            self._uncover()
         self._an = anim.Animation(self, ms if y0 != target else 0, lambda t: self._put(round(y0 + (target - y0) * t)),
                                   done=self._opened if target == 0 else self._closed, ease=anim.ease_out)
 
@@ -253,6 +286,7 @@ class QuickPanel(tk.Frame):
             pass
         if Pressable.gestures:
             Pressable.gestures.sheet = self
+        self._cover_rest()
         todo, self._after_move = self._after_move, []
         for fn in todo:
             fn()
@@ -273,6 +307,7 @@ class QuickPanel(tk.Frame):
         if self.app.overlay is self:
             self.app.overlay = None
             self.app._keys_back()
+        self._uncover()
         self._park()
         self.app.repaint()
 
@@ -293,11 +328,13 @@ class QuickPanel(tk.Frame):
         if self._an:
             self._an.cancel()
         self._release_grab()
-        self.h = self.winfo_reqheight()
+        self.h = self._height()
         self._closed()
 
     # finger drags the open panel up (Gestures calls these)
     def sheet_drag(self, dy):
+        if self.state != "moving":
+            self._uncover()
         self.state = "moving"
         self._put(max(-self.h, min(0, dy)))
 

@@ -156,19 +156,31 @@ class Tapdeck(MainPages):
     def _desktop_bars(self):
         """On-top mode also takes the desktop's own bars away (and gives them back)."""
         self._bars_job = None
+        if getattr(self, "_bars_busy", False):      # switched again meanwhile: once more afterwards
+            self._bars_again = True
+            return
+        self._bars_busy, self._bars_again = True, False
         from . import startup
         on, owner = self.s["on_top"], self.s["kiosk"]
 
         def done(res):
+            self._bars_busy = False
             if len(res) == 2:                       # (3 = it failed: nothing to remember)
-                if res[0] != owner:
+                if res[0] != owner and self.s["kiosk"] == owner:
                     self.s.set("kiosk", res[0])
-                if res[1]:
+                if "next login" in res[1]:
+                    self.notify("GNOME hides its bars and swipes from now on, but only after you log out and in "
+                                "once.", "Log out", self._logout, seconds=20)
+                elif res[1]:
                     self.toast(res[1][:100])
+            if self._bars_again:
+                self._desktop_bars()
         self.bg(lambda: startup.follow_on_top(on, owner), done)
 
     def step_aside(self):
         """An app was opened: let its window be seen (Tapdeck goes below until you come back)."""
+        self._left = False                          # becomes True when the app takes the keyboard
+        self._aside_cover = False
         self._aside_until = time.monotonic() + 2.0
         self._aside = True                          # keys now belong to that app, not to "type to search"
         if not self.s["on_top"]:
@@ -185,11 +197,14 @@ class Tapdeck(MainPages):
         except tk.TclError:
             pass
 
-    def _regain_top(self, e=None):
+    def _regain_top(self, e=None, typed=False):
         wait = getattr(self, "_aside_until", 0) - time.monotonic()
-        if wait > 0 and e is not None and self._aside:
+        left, aside = getattr(self, "_left", False), getattr(self, "_aside", False)
+        if wait > 0 and e is not None and aside and left:
             # a blip while the app opens, or you went straight back: whoever has the focus then, counts
             self.root.after(int(wait * 1000) + 50, lambda: self._has_focus() and self._regain_top())
+        if self.s["on_top"] and aside and not left and -18 < wait <= 0 and not typed:
+            return              # the app's window is not there yet: a tap meanwhile must not cover it
         if time.monotonic() > getattr(self, "_aside_until", 0):
             was, self._aside = getattr(self, "_aside", False), False     # you came back to Tapdeck
             if was:
@@ -234,7 +249,10 @@ class Tapdeck(MainPages):
         if getattr(self, "_want_full", False) and not getattr(self, "_full_job", None):
             try:
                 if not bool(self.root.attributes("-fullscreen")):
-                    self._full_job = self.root.after(250, self._refull)
+                    now = time.monotonic()           # (at once; slower when somebody keeps fighting for it)
+                    quick = now - getattr(self, "_refull_at", 0) > 2
+                    self._refull_at = now
+                    self._full_job = self.root.after(40 if quick else 250, self._refull)
             except tk.TclError:
                 pass
 
@@ -258,6 +276,8 @@ class Tapdeck(MainPages):
     def _lost_focus(self, e=None):
         """On-top mode: the desktop took the focus (a swipe from the screen edge, a notification),
         so its top bar shows. Check again in a moment and take the focus back at once."""
+        if not self._has_focus():
+            self._left = True
         if self.s["on_top"] and getattr(self, "_want_full", False) and not getattr(self, "_aside", False):
             if not getattr(self, "_refocus_job", None):
                 self._refocus_job = self.root.after(200, self._refocus)
@@ -298,7 +318,10 @@ class Tapdeck(MainPages):
                 self.root.lift()
                 # give the focus back to the widget that had it (the terminal, a text field), not
                 # to the bare window: keys typed then would go to "type to search" instead
-                last = getattr(self, "_last_focus", None)
+                last, ov = getattr(self, "_last_focus", None), self.overlay
+                if last is not None and ov is not None and not self.cover.open() \
+                        and not (str(last) + ".").startswith(str(ov) + "."):
+                    last = None                     # the keys are for what is open over the page
                 target = last if last is not None and last.winfo_exists() else self.root
                 target.focus_force()
             except tk.TclError:
@@ -591,12 +614,14 @@ class Tapdeck(MainPages):
             slide_anim, slide_old = slide
             slide_anim.cancel()
             Pressable.leaving = None
-            if slide_old.winfo_exists():
-                slide_old.destroy()
+            slide_old()
             self._slide = None
         old = self.body
-        new = tk.Frame(self.stage, bg=self.pal["bg"])
-        new.place(relx=0, rely=0, relwidth=1, relheight=1)
+        # every page lies in a frame of its own size, so that one can be cut off without the page noticing
+        clip = tk.Frame(self.stage, bg=self.pal["bg"])
+        clip.place(x=0, y=0, relwidth=1, relheight=1)
+        new = tk.Frame(clip, bg=self.pal["bg"])
+        new.place(x=0, y=0, relwidth=1, relheight=1)
         self.body = new
         self._page_token = None
         self.current_page = None        # pages with async work set this again
@@ -607,22 +632,42 @@ class Tapdeck(MainPages):
         self._build_nav(nav_active)
         if old is None or not direction or not anim.ENABLED:
             if old is not None:
-                old.destroy()
+                old.master.destroy()
             return
-        new.place_configure(relx=direction)
-        new.lift()
+        # The new page wipes over the old one, from the side of its button. Both stand still, only the edge
+        # between them moves: moving pages have to paint every button anew in every step, and half painted
+        # buttons were what you saw.
+        w, h = self.stage.winfo_width(), self.stage.winfo_height()
+        part, whole = (old, new) if direction > 0 else (new, old)       # the one whose right side is cut off
+        part.place_configure(relwidth=0, relheight=0, width=w, height=h)
+        tk.Misc.tkraise(part.master)
+        if direction < 0:
+            part.master.place_configure(relwidth=0, width=1)
+        edge = tk.Frame(self.stage, bg=self.pal["acc"], width=3)
+        self.stage.update_idletasks()         # the new page is laid out before the first step
 
         def step(t):
-            new.place_configure(relx=direction * (1 - t))
-            old.place_configure(relx=-direction * 0.35 * t)
+            x = round(w * ((1 - t) if direction > 0 else t))
+            part.master.place_configure(relwidth=0, width=max(1, x))
+            edge.place(x=x - (0 if direction > 0 else 3), y=0, relheight=1)
+
+        def end():
+            """The old page goes, the new one fills its frame again (also when the wipe was cut short)."""
+            Pressable.leaving = None
+            if edge.winfo_exists():
+                edge.destroy()
+            if old.winfo_exists():
+                old.master.destroy()
+            if new.winfo_exists():
+                new.master.place_configure(relwidth=1, width=0)
+                new.place_configure(relwidth=1, relheight=1, width=0, height=0)
 
         def done():
-            self._slide, Pressable.leaving = None, None
-            if old.winfo_exists():
-                old.destroy()
+            self._slide = None
+            end()
         Pressable.leaving = str(old)          # its buttons don't act any more (a double tap)
         self._slide = (anim.Animation(new, SLIDE_MS, step, done=lambda: (done(), self.repaint()),
-                                      ease=anim.ease_out), old)
+                                      ease=anim.ease_out), end)
 
     def home(self):
         self.go("home", reset=True, direction=-1 if len(self.stack) > 1 else 0)
@@ -903,7 +948,8 @@ class Tapdeck(MainPages):
         p = self.pal
         ov = self._open_overlay()
         box = tk.Frame(ov, bg=p["tile"], padx=20, pady=18)
-        tk.Label(box, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(fill="x")
+        tk.Label(box, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w", justify="left",
+                 wraplength=500).pack(fill="x")
         tk.Label(box, text=text, bg=p["tile"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
                  wraplength=480).pack(fill="x", pady=(6, 16))
         row = tk.Frame(box, bg=p["tile"])
@@ -1361,16 +1407,23 @@ class Tapdeck(MainPages):
         if tries == 5 and dev and not self.preview:
             from .privileged import run_user
             self.bg(lambda: files.mount_of(dev) or run_user(
-                ["udisksctl", "mount", "--no-user-interaction", "-b", "/dev/" + biggest_partition(dev)], timeout=20))
+                ["udisksctl", "mount", "--no-user-interaction", "-b", "/dev/" + biggest_partition(dev)], timeout=20),
+                    wait.append)                             # wait[1] = its answer
         mount = files.mount_of(dev) if dev and not self.preview else None
         if mount:
             self.go("files", path=mount)
-        elif tries > 0 and dev and not self.preview:
-            self.root.after(1000, lambda: self._open_drive(dev, tries - 1, wait))
+        elif dev and not self.preview and (tries > 0 or len(wait) == 1):       # (until udisksctl has answered)
+            self.root.after(1000, lambda: self._open_drive(dev, max(tries - 1, 0), wait))
         else:
             self.go("files")
             if dev and not self.preview:
-                self.toast("The drive could not be opened. Unplug it and plug it in again.")
+                rc, out = wait[1][:2] if isinstance(wait[1], tuple) else (1, "")
+                last = (str(out).strip().splitlines() or [""])[-1]
+                self.notify("The drive is still being opened. Don't unplug it yet." if rc == 124 else
+                            "This drive is encrypted or has no file system that can be opened here."
+                            if "not a mountable" in last.lower() else
+                            f"The drive could not be opened: {last[-120:]}" if last else
+                            "The drive could not be opened. Unplug it and plug it in again.", seconds=9)
 
     def portal_check(self, state):
         if state == "portal":
@@ -1475,10 +1528,14 @@ class Tapdeck(MainPages):
         last, t = getattr(self, "_key_heard", (None, 0.0))
         self._key_heard = (e.keysym, now)
         if e.keysym == last and now - t < 0.065:
-            return                               # a key held down repeats: one sound is enough
+            # a key held down repeats: one sound is enough, only Backspace and Delete rattle along
+            if e.keysym not in ("BackSpace", "Delete") or now - getattr(self, "_back_heard", 0.0) < 0.045:
+                return
+        if e.keysym in ("BackSpace", "Delete"):
+            self._back_heard = now
         if getattr(self, "_aside", False):
-            if now > getattr(self, "_aside_until", 0) + 4:
-                self._regain_top()               # the app never took the keyboard (or is gone): you are here
+            if now > getattr(self, "_aside_until", 0) + 4 and not getattr(self, "_aside_cover", False):
+                self._regain_top(typed=True)     # the app never took the keyboard (or is gone): you are here
             if self._aside:
                 return
         kind = sound.key_kind(e.keysym, e.char, e.state if isinstance(e.state, int) else 0)
@@ -1558,11 +1615,12 @@ class Tapdeck(MainPages):
                             lambda: self.go("update"))
         self.bg(lambda: self.selfupdate.install_release(tag, self.s["github_token"] or None, lambda t: None), done)
 
-    def update_finished(self, job, rc):
-        """An update, check or repair ended (started here, or picked up after a restart)."""
-        job.finish(rc)
+    def update_finished(self, job, rc, when=None):
+        """An update, check or repair ended (started here, or picked up after a restart). when: it ended
+        while Tapdeck was closed."""
+        job.finish(rc, when) if when else job.finish(rc)
         if rc == 0 and job.kind == "update":
-            self.s.set("last_update", time.strftime("%d %b %Y, %H:%M"))
+            self.s.set("last_update", time.strftime("%d %b %Y, %H:%M", time.localtime(when or time.time())))
             self.s.set("updates_available", 0)
         elif rc == 0 and job.kind == "check":
             self.s.set("updates_available", len(job.upgradable or []))

@@ -136,6 +136,7 @@ class Cover:
         aside, self.was_aside = self.was_aside, False
         if aside:
             self.app.step_aside()
+            self.app._aside_cover = True         # the app is there, only the keyboard is still here
         try:
             self.root.attributes("-topmost", bool(self.app.s["on_top"]) and not aside)
             if aside:

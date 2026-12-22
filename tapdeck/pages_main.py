@@ -14,7 +14,24 @@ from .pages_term import TerminalPage
 from . import term as termmod
 from .settings import ACCENTS, THEMES
 from .keynav import type_into
-from .ui import Button, Expander, Keyboard, ProgressBar, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
+from .ui import Button, Expander, Keyboard, ProgressBar, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, \
+    draw_icon, round_rect, Pressable
+
+
+class SysTile(Pressable):
+    """System page: a square with an icon and up to two short lines."""
+
+    def __init__(self, master, pal, icon, label, command, font):
+        self.pal, self.icon, self.label, self.font = pal, icon, label, font
+        super().__init__(master, command=command, bg=pal["bg"], width=120, height=92)
+
+    def draw(self, pressed):
+        p, w, h = self.pal, self.winfo_width(), self.winfo_height()
+        round_rect(self, 0, 0, w, h, 16, fill=anim.mix(p["tile"], p["acc"], self.press_t), outline="")
+        dark = self.press_t > 0.5
+        draw_icon(self, self.icon, (w - 34) / 2, h * 0.13, 34, p["on_acc"] if dark else p["acc"])
+        self.create_text(w / 2, h * 0.75, text=self.label, width=w - 8, justify="center", font=self.font,
+                         fill=p["on_acc"] if dark else p["fg"])
 
 
 class MainPages(FormMixin):
@@ -742,32 +759,33 @@ class MainPages(FormMixin):
 
     # ------------------------------------------------------------ system
     def page_system(self):
+        """Everything about the device and Tapdeck itself, in four groups of big squares."""
         self.header("System")
-        area = self.scroll()
+        f = self.scroll().inner
         p = self.pal
-        items = [
-            ("chev", "Quick settings", "Wi-Fi, Bluetooth, brightness (or tap the status bar)", self.open_quick),
-            ("palette", "Look & feel", "theme, colour, text size, tiles, animations", lambda: self.go("sys_look")),
-            ("image", "Display", "brightness, keep screen on, rotation", lambda: self.go("display")),
-            ("wifi", "Wi-Fi", "status, networks, monitor mode", lambda: self.go("wifi")),
-            ("bt", "Bluetooth", "power and devices", lambda: self.go("bluetooth")),
-            ("update", "Update system", "apt update, full-upgrade, autoremove, clean", lambda: self.go("update")),
-            ("chart", "System monitor", "CPU, temperature, memory, storage, processes", lambda: self.go("monitor")),
-            ("form", "Command forms", "any command-line program as a touch form", lambda: self.go("forms")),
-            ("term", "Terminal", "which terminal, what happens when an app ends", lambda: self.go("sys_term")),
-            ("setup", "PocketTerm35 setup", "display overlay, KDE, network, touch", lambda: self.go("setup")),
-            ("refresh", "Reload app list", f"{len(self.apps)} apps from the desktop menu", self._reload),
-            ("power", "Power", "reboot, power off, lock, log out", lambda: self.go("sys_power")),
-            ("door", "Startup", "boot straight into Tapdeck, stay on top", lambda: self.go("sys_startup")),
-            ("info", "Recent notices", "devices, battery, updates you may have missed", self.show_notices),
-            ("kbd", "Keyboard shortcuts", "Ctrl+Alt+R, arrows, type to search…", self.show_shortcuts),
-            ("kbd", "Check keys & sound", "if typing or sound doesn't work: shows why", lambda: self.go("diag")),
-            ("info", "About", "version, desktop, settings file", lambda: self.go("sys_about")),
+        go = lambda page: lambda: self.go(page)
+        groups = [
+            ("Connect and look", [("wifi", "Wi-Fi", go("wifi")), ("bt", "Bluetooth", go("bluetooth")),
+                                  ("image", "Display", go("display")), ("palette", "Look & feel", go("sys_look"))]),
+            ("Device", [("update", "Update", go("update")), ("chart", "Monitor", go("monitor")),
+                        ("power", "Power", go("sys_power")), ("door", "Startup", go("sys_startup"))]),
+            ("Apps and tools", [("term", "Terminal", go("sys_term")), ("form", "Command forms", go("forms")),
+                                ("refresh", "Reload app list", self._reload), ("setup", "PocketTerm setup", go("setup"))]),
+            ("Help", [("bell", "Notices", self.show_notices), ("kbd", "Shortcuts", self.show_shortcuts),
+                      ("diag", "Check keys & sound", go("diag")), ("info", "About", go("sys_about"))]),
         ]
-        for icon, title, sub, cmd in items:
-            Row(area.inner, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,
-                height=66, width=500).pack(fill="x")
-
+        for title, items in groups:
+            self._section(f, title)
+            row = tk.Frame(f, bg=p["bg"])
+            row.pack(fill="x")
+            for i, (icon, label, cmd) in enumerate(items):
+                SysTile(row, p, icon, label, cmd, self.f_small).grid(row=0, column=i, sticky="nsew",
+                                                                     padx=(0 if i == 0 else 6, 0))
+                row.columnconfigure(i, weight=1, uniform="s")
+        if not self.s["show_status"] and not self.preview:      # otherwise a tap on the status bar opens it
+            Row(f, p, "Quick settings", "Wi-Fi, Bluetooth, brightness, volume", icon="chev", font=self.f_bold,
+                small=self.f_small, command=self.open_quick, height=60, width=500).pack(fill="x", pady=(8, 0))
+        tk.Frame(f, bg=p["bg"], height=10).pack()
 
     preview_autostart = False
 

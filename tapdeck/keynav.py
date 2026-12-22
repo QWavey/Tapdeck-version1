@@ -58,6 +58,7 @@ class KeyNav:
                 self._held, self._up = (e.keysym, time.monotonic()), None
                 if last == e.keysym and time.monotonic() - t < 1.0 and (up is None or 0 <= e.time - up < 4):
                     return "break"
+                self._kind = "space" if e.keysym == "space" else "enter"
             fn()
             return "break"
         return handler
@@ -192,15 +193,21 @@ class KeyNav:
     def press(self):
         if self._valid() and self.focus.command:
             w = self.focus
-            if getattr(self.app, "click_sound", None):
-                self.app.click_sound("tap")
+            self._press_sound()
             w.press_t = 1.0
             w.redraw()
             w._animate_press(0.0, 200)
             Pressable.last_tap = w              # Back marks it again, like after a tap
             self.app.root.after(60, w._fire)
         else:
+            self._press_sound()
             self.step(1)
+
+    def _press_sound(self):
+        """Enter and Space sound like themselves on buttons too (without typing sounds: like a tap)."""
+        kind, self._kind = getattr(self, "_kind", "tap"), "tap"
+        if getattr(self.app, "click_sound", None):
+            self.app.click_sound(kind if self.app.s["key_sounds"] else "tap")
 
     def _reveal(self, w):
         area = self._area(w)
