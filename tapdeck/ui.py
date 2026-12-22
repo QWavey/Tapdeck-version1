@@ -184,6 +184,8 @@ class Gestures:
         self.t_last = e.time
 
     def _release(self, e):
+        if e.time - self.t_last > 80:
+            self.vel = 0.0           # the finger rested before it lifted: no throw
         if self.sheeting:
             if self.sheet is not None and self.start is not None:
                 self.sheet.sheet_drop(e.y_root - self.start[1] + DRAG_SLOP, self.vel)
@@ -230,6 +232,16 @@ class Pressable(tk.Canvas):
     sound = "tap"      # which sound a tap makes (sound.py)
     tap_hook = None    # set by the app: plays the tap sound
     last_tap = None    # the control tapped last (for "you came from here" on Back)
+    leaving = None     # path of the page that is sliding away (set by the app)
+
+    def _alive(self):
+        """False once this control is gone, or its page is sliding away: it must not act any more."""
+        try:
+            if not self.winfo_exists():
+                return False
+        except tk.TclError:
+            return False
+        return not (Pressable.leaving and str(self).startswith(Pressable.leaving + "."))
 
     def hold_pressed(self):
         """Stay lit (pressed look) instead of fading: used while its page slides away."""
@@ -257,6 +269,8 @@ class Pressable(tk.Canvas):
 
     def _fire_long(self):
         self._long_job = None
+        if not self._alive():
+            return                    # its page was replaced while the finger was down
         if self.pressed and not (Pressable.gestures and Pressable.gestures.was_drag()):
             self._long_fired = True
             self.pressed = False
@@ -284,11 +298,7 @@ class Pressable(tk.Canvas):
     def _fire(self):
         """Run the command, unless this control vanished meanwhile (its page was replaced
         within those 40 ms): a stale tap must not act on the new screen."""
-        try:
-            alive = self.winfo_exists()
-        except tk.TclError:
-            alive = False
-        if alive and self.command:
+        if self.command and self._alive():
             self.command()
         if Pressable.last_tap is self:
             Pressable.last_tap = None          # it did not open a page: don't light it up later
@@ -327,6 +337,7 @@ class Tile(Pressable):
         super().__init__(master, command=command, bg=kw.pop("bg", pal["bg"]), **kw)
 
     def draw(self, pressed):
+        from .quick import clip_text
         p = self.pal
         w, h = self.winfo_width(), self.winfo_height()
         k = self.press_t
@@ -339,7 +350,7 @@ class Tile(Pressable):
         draw_icon(self, self.icon, (w - isz) / 2, h * 0.16, isz, fg)
         self.create_text(w / 2, h * 0.73, text=self.label, fill=fg, font=self.font, width=w - 12, justify="center")
         if self.sub:
-            self.create_text(w / 2, h * 0.89, text=self.sub, fill=p["on_acc"] if self.hot else p["mut"], font=self.small)
+            self.create_text(w / 2, h * 0.89, text=clip_text(self, self.sub, self.small, w - 12), fill=p["on_acc"] if self.hot else p["mut"], font=self.small)
 
 
 class Row(Pressable):
@@ -361,6 +372,7 @@ class Row(Pressable):
             self.redraw()
 
     def draw(self, pressed):
+        from .quick import clip_text
         p = self.pal
         w, h = self.winfo_width(), self.winfo_height()
         k = 1.0 if self.hot else self.press_t
@@ -377,12 +389,16 @@ class Row(Pressable):
         elif self.icon:
             draw_icon(self, self.icon, x, (h - isz) / 2, isz, p["on_acc"] if (self.hot or pressed) else p["acc"])
             x += isz + 14
+        room = w - x - (40 if self.chevron else 14)
+        if self.right_text and self.small:
+            room -= self.tk.call("font", "measure", self.small, self.right_text) + 10
+        title = clip_text(self, self.title, self.font, room)
         if self.sub:
-            self.create_text(x, h * 0.38, text=self.title, anchor="w", fill=fg, font=self.font)
+            self.create_text(x, h * 0.38, text=title, anchor="w", fill=fg, font=self.font)
             self.create_text(x, h * 0.70, text=self.sub, anchor="w", fill=mut, font=self.small,
                              width=max(10, w - x - (56 if self.right_text else 40)))
         else:
-            self.create_text(x, h / 2, text=self.title, anchor="w", fill=fg, font=self.font)
+            self.create_text(x, h / 2, text=title, anchor="w", fill=fg, font=self.font)
         if self.right_text:
             self.create_text(w - (34 if self.chevron else 14), h / 2, text=self.right_text, anchor="e", fill=mut, font=self.small)
         if self.chevron:
@@ -632,7 +648,10 @@ class SwitchRow(tk.Frame):
     def _row_tap(self, e):
         if Pressable.gestures and Pressable.gestures.was_drag():
             return
-        self.switch._toggle()
+        # only if the finger is still over the row (e.x, e.y count from the label that was pressed)
+        x, y = e.x_root - self.winfo_rootx(), e.y_root - self.winfo_rooty()
+        if 0 <= x <= self.winfo_width() and 0 <= y <= self.winfo_height():
+            self.switch._toggle()
 
     def _fit(self, e=None):
         """A long subtitle goes on in a second line, and the row grows with it."""
@@ -674,33 +693,52 @@ class Spinner(tk.Canvas):
 
 
 class ProgressBar(tk.Canvas):
-    """Determinate bar that eases toward its value, or an indeterminate sweep (value None)."""
+    """Determinate bar that eases toward its value, or an indeterminate sweep (value None).
+    It draws only while something moves: an update takes many minutes and heats the Pi enough."""
+    is_away = None      # set by the app: True while nobody can see the bar
 
     def __init__(self, master, pal, height=14, bg=None):
         super().__init__(master, height=height, highlightthickness=0, bd=0, bg=bg or pal["bg"])
         self.pal, self.value, self.shown, self.phase = pal, None, 0.0, 0.0
+        self._job = None
+        self.bind("<Configure>", lambda e: self._draw())
         self._loop()
 
     def set(self, value):
         self.value = None if value is None else max(0.0, min(1.0, value))
+        if self._job is None:            # it stood still
+            self._loop()
 
     def _loop(self):
+        self._job = None
         if not self.winfo_exists():
             return
+        if ProgressBar.is_away and ProgressBar.is_away():
+            self._job = self._root().after(1000, self._loop)
+            return
+        moving = self.value is None or abs(self.value - self.shown) > 0.002
+        if self.value is None:
+            self.phase = (self.phase + 0.012) % 1.4
+        elif moving:
+            self.shown += (self.value - self.shown) * 0.18
+        else:
+            self.shown = self.value
+        self._draw()
+        if moving:
+            self._job = self._root().after(30, self._loop)
+
+    def _draw(self):
         w, h = self.winfo_width(), self.winfo_height()
         self.delete("all")
         round_rect(self, 0, 0, w, h, h / 2, fill=self.pal["tile2"], outline="")
         if self.value is None:
-            self.phase = (self.phase + 0.012) % 1.4
             x0 = (self.phase - 0.4) * w
             left, right = max(0, x0), min(w, x0 + 0.4 * w)
             if right - left > h:
                 round_rect(self, left, 0, right, h, h / 2, fill=self.pal["acc"], outline="")
         else:
-            self.shown += (self.value - self.shown) * 0.18
             fw = max(h, self.shown * w)
             round_rect(self, 0, 0, fw, h, h / 2, fill=self.pal["acc"], outline="")
-        self._root().after(30, self._loop)
 
 
 # ---------------------------------------------------------------- on-screen keyboard

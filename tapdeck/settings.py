@@ -27,6 +27,7 @@ DEFAULTS = {
     "upd_autoremove": True,
     "upd_clean": True,
     "blank_secs": 600,
+    "rotation": "",            # X11: the rotation you kept, set again at every start ("" = never changed)
     "files_hidden": False,
     "files_sort": "name",     # name | date | size
     "welcomed": False,
@@ -132,8 +133,11 @@ class Settings:
         self.data[k] = v
         self.save()
 
+    # not preferences but notes about what Tapdeck changed or showed: "Reset all settings" keeps them
+    KEEP = ("osk_disabled", "osk_asked", "kiosk", "rescue_key", "seen_version")
+
     def reset(self):
-        self.data = dict(DEFAULTS)
+        self.data = dict(DEFAULTS, **{k: self.data[k] for k in self.KEEP})
         self.data["welcomed"] = True
         self.save()
 

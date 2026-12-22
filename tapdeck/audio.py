@@ -1,8 +1,27 @@
 """Output volume through PipeWire (wpctl), PulseAudio (pactl) or ALSA (amixer). Functions block."""
 import re
 import shutil
+import threading
 
 from .privileged import run_user
+
+
+class Latest:
+    """One write at a time for a slider, in order; a step that a newer one has overtaken is left out.
+    (Each step runs in its own thread: without this an older value could be set last.)"""
+
+    def __init__(self):
+        self.lock, self.count, self.newest = threading.Lock(), threading.Lock(), 0
+
+    def run(self, fn, skipped):
+        with self.count:
+            self.newest += 1
+            mine = self.newest
+        with self.lock:
+            return fn() if mine == self.newest else skipped
+
+
+_volume = Latest()
 
 
 def _tool():
@@ -35,6 +54,10 @@ def status():
 
 
 def set_volume(tool, v):
+    return _volume.run(lambda: _set_volume(tool, v), (False, "overtaken"))     # (False: no chime for it)
+
+
+def _set_volume(tool, v):
     pct = max(0, min(100, round(v * 100)))
     argv = {"wpctl": ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{pct / 100:.2f}"],
             "pactl": ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{pct}%"],

@@ -42,7 +42,7 @@ NUMBERED_ICONS = {
     "11": "search", "12": "doc", "13": "person", "14": "chip",
 }
 
-FIELD_CODES = re.compile(r"%[fFuUdDnNickvm]")
+FIELD_CODES = re.compile(r"%(?:(%)|[fFuUdDnNickvm])")      # "%%" is a plain %
 
 
 @dataclass
@@ -64,20 +64,28 @@ class App:
     def program(self):
         """The tool's own program name. Menu entries often wrap it, e.g.
         sh -c "nmap -h;${SHELL:-bash}" -> nmap."""
-        argv = split_command(self.command())
+        return self.start()[1]
+
+    def start(self):
+        """(what goes first, program): sh -c "cd /opt/x && ./x" -> ("cd /opt/x && ", "./x")."""
+        argv, first = split_command(self.command()), ""
+        if len(argv) >= 2 and os.path.basename(argv[0]) == "exec-in-shell":     # Kali's own wrapper
+            argv = ["sh", "-c", " ".join(argv[1:])]
         if len(argv) >= 3 and os.path.basename(argv[0]) in ("sh", "bash", "dash", "zsh") and argv[1] == "-c":
-            inner = argv[2].split(";")[0].split("&&")[0].strip()
-            words = split_command(inner)
-            argv = words or argv
+            parts = re.split(r"(&&|;)", argv[2])
+            while len(parts) > 2 and parts[2].strip() and split_command(parts[0].strip())[:1] == ["cd"]:
+                first += parts[0].strip() + (" && " if parts[1] == "&&" else "; ")
+                parts = parts[2:]
+            argv = split_command(parts[0].strip()) or argv
         wrapped = False
         while argv and (argv[0] in ("sudo", "env", "pkexec") or "=" in argv[0] or (wrapped and argv[0].startswith("-"))):
             wrapped = wrapped or argv[0] in ("sudo", "env", "pkexec")
             argv = argv[1:]
-        return argv[0] if argv else ""
+        return first, argv[0] if argv else ""
 
     def command(self):
         """The Exec line with desktop field codes removed, as a shell string."""
-        cmd = FIELD_CODES.sub("", self.exec_line).replace("%%", "%").strip()
+        cmd = FIELD_CODES.sub(lambda m: m.group(1) or "", self.exec_line).strip()
         return re.sub(r"\s+", " ", cmd)
 
 
@@ -144,9 +152,11 @@ def load_apps(dirs=None):
     if override and not dirs:
         dirs = [d for d in override.split(os.pathsep) if d]
     for d in dirs or APP_DIRS:
-        if not os.path.isdir(d):
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:                    # not there, or not ours to read
             continue
-        for fn in sorted(os.listdir(d)):
+        for fn in names:
             if not fn.endswith(".desktop") or fn in seen:
                 continue
             seen.add(fn)  # earlier dirs override later ones, like the desktops do
