@@ -983,6 +983,7 @@ class Tapdeck(MainPages):
         if os.path.exists(cover.lock_file()):               # restarted while it was locked
             self.root.after(50, lambda: self.can_check_password() and self.cover.show_lock())
         self.root.after(1500, self.apply_saver)
+        self.root.after(9000, self.apply_cool)
         self.root.after(1800, self.start_power_button)
 
     def _idle_now(self):
@@ -1006,6 +1007,21 @@ class Tapdeck(MainPages):
                 blank = self.screen.blanking()
                 if blank["supported"] and blank["seconds"]:   # X11's own timer would switch the screen off earlier
                     self.screen.set_blanking(0)
+        self.bg(work)
+
+    def apply_cool(self):
+        if self.preview or not getattr(self, "guard", None):
+            return
+        on = self.s["keep_cool"]
+
+        def work():
+            from . import cool
+            want = cool.settings()
+            with self._guard_lock:
+                if on:
+                    self.guard.take(want)
+                else:
+                    self.guard.give_back([st.id for st in want])
         self.bg(work)
 
     _guard_lock = threading.Lock()

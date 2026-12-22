@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.13.0
+- Added: press the power button and Tapdeck asks "Shut down, Sleep or Reboot?" with "Remember my decision" (change it later under System → Power). The button also wakes the screen.
+- Added: Tapdeck's own screen saver (a big clock, then the screen turns off) and lock screen with your login password. The desktop's broken one stays off while Tapdeck runs. System → Display.
+- Added: hold on empty space in the terminal for Paste. Marked text shows Copy and Replace; Replace changes the line you are typing.
+- Added: hold Wi-Fi or Bluetooth in the pull-down panel for a floating window to connect or switch, with "More settings".
+- Added: typing sounds for the real and the on-screen keyboard, different for space, backspace, Enter and Caps Lock (Look & feel → Typing sounds).
+- Added: each app shows its own icon beside its name; apps without one keep the terminal icon.
+- Added: "Keep cool" (System → Monitor, on): the desktop's file indexing and animations pause while Tapdeck runs.
+- Changed: the pull-down panel is new: it slides over the page, no cut-off buttons and no black gaps.
+- Fixed: Power saver did nothing on the Raspberry Pi. It now slows the processor down, also after a restart.
+- Fixed: Tapdeck itself uses almost no processor time when idle, so the device stays cooler.
+- Fixed: a failed system update ("dpkg returned an error code (1)") is repaired and continued by itself, also when you leave the page or Tapdeck closes.
+- Fixed: closing an "Advanced" part left garbled text behind.
+- Fixed: hidden marks in copied text could run a pasted command before you pressed Enter.
+
 ## 1.12.17
 - Changed: while pairing, Tapdeck reminds you to confirm on the device if it asks.
 

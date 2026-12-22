@@ -181,7 +181,7 @@ class RealShellTests(unittest.TestCase):
                     sess.write(b"echo one two-$((40+2)) three")
                     y, x = see("two-")
                     see("three")
-                    keys = term.replace_keys(sess.screen, (y, x), (y, x + 10), app_cursor=sess.app_cursor())
+                    keys = term.replace_keys(sess.screen, (y, x), (y, x + 12), app_cursor=sess.app_cursor())
                     self.assertIsNotNone(keys)
                     sess.write(keys + term.paste_bytes("new-$((6*7))", True))
                     see("one new-$((6*7)) three")

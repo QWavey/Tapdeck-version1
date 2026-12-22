@@ -13,7 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tapdeck import guard, idle, pam, powerbutton as pb, screen, session  # noqa: E402
+from tapdeck import cool, guard, idle, pam, powerbutton as pb, screen, session  # noqa: E402
 
 try:
     import tkinter as tk
@@ -153,6 +153,23 @@ class GuardTests(unittest.TestCase):
         g.take({self.a: "'nothing'"})
         g.release(wait=3)
         self.until("a", "'interactive'")
+
+
+class CoolTests(unittest.TestCase):
+    def test_service_only_paused_when_there(self):
+        u = cool.UserService("localsearch-3.service")
+        with mock.patch.object(cool.shutil, "which", lambda n: "/usr/bin/" + n):
+            for out, want in (("LoadState=loaded\nActiveState=active", "on"), ("LoadState=masked\nActiveState=inactive", "off"),
+                              ("LoadState=not-found\nActiveState=inactive", None), ("", None)):
+                with mock.patch.object(cool, "run_user", lambda *a, **k: (0, out)):
+                    self.assertEqual(u.read(), want)
+        self.assertIn("--runtime", u.write("off"))
+        self.assertIn("unmask", u.write("on")[-1])
+
+    def test_per_desktop(self):
+        for d, n in (("GNOME", 4), ("KDE", 1), ("XFCE", 0)):
+            with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": d}):
+                self.assertEqual(len(cool.settings()), n)
 
 
 class SessionTests(unittest.TestCase):

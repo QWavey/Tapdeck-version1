@@ -3,7 +3,7 @@ and an Advanced drawer with per-core load, clock, network rate and top processes
 import tkinter as tk
 
 from .monitor import human_bytes, human_duration
-from .ui import Expander, Row, Spark
+from .ui import Expander, Row, Spark, SwitchRow
 
 GREEN, YELLOW, RED = "#2fbf71", "#f2a200", "#f0524f"
 
@@ -64,6 +64,9 @@ class MonitorPage:
         self.fan_lbl = None
         self.fan_rpm = None
         app.bg(self._fan_status, self._fan_show)
+        SwitchRow(f, p, "Keep cool", "Pauses the desktop's file indexing and animations while Tapdeck runs",
+                  app.s["keep_cool"], lambda v: (app.s.set("keep_cool", v), app.apply_cool()), font=app.f_bold,
+                  small=app.f_small).pack(fill="x", padx=3, pady=(8, 0))
         self.adv = None
         Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
                  sub="cores, clock, network, processes").pack(fill="x", pady=(8, 10))

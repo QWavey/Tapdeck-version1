@@ -38,6 +38,7 @@ DEFAULTS = {
     "osk_asked": False,
     "saver_secs": 300,          # Tapdeck's own screen saver after this many quiet seconds (0 = never)
     "saver_lock": False,        # ask for the password when the screen saver ends
+    "keep_cool": True,          # the desktop's invisible background work pauses while Tapdeck runs (cool.py)
     "power_button": "ask",      # ask | poweroff | sleep | reboot | system (= leave it to the desktop)
     "power_asked": False,       # the one-time offer to set up the power button was shown
     "auto_update": True,
