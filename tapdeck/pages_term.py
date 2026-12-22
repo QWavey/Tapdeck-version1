@@ -145,6 +145,7 @@ class TerminalPage:
 
     def _switch(self, i):
         self._sel = None                         # a marking belongs to the tab it was made in
+        self._paste_btn_hide()
         self._show_mark()
         self.app.term_cur = i
         s = self.session()
@@ -195,21 +196,24 @@ class TerminalPage:
         a.confirm(f"Kill {s.title}?", "Stops everything running in this tab right away (unsaved work in it is lost). "
                   "For a gentler stop use Ctrl+C.", "Kill", lambda: a.term_kill(s), danger=True)
 
-    def _paste(self):
+    def _clipboard(self):
         try:
             text = self.app.root.clipboard_get()
         except tk.TclError:
-            self.app.toast("The clipboard is empty")
+            text = ""
+        if not text:
+            self.app.toast("Nothing is copied yet")
+        return text
+
+    def _paste(self):
+        self._paste_btn_hide()
+        text = self._clipboard()
+        if not text:
             return
         s = self.session()
         if s is not None and s.alive:
-            # bracketed paste keeps shells from running a pasted line before you press Enter
-            # (only when the program asked for it: a password prompt would get the markers as text)
-            data = text.replace("\r\n", "\n")
-            if s.bracketed_paste():
-                s.write(b"\x1b[200~" + data.encode("utf-8") + b"\x1b[201~")
-            else:
-                s.write(data.replace("\n", "\r").encode("utf-8"))
+            # (bracketed only when the program asked for it: a password prompt would get the marks as text)
+            s.write(term.paste_bytes(text, s.bracketed_paste()))
             self._wake()
         self._grab_keys()
 
@@ -385,6 +389,7 @@ class TerminalPage:
         except tk.TclError:
             pass
         self._selecting = False
+        self._paste_btn_hide()
         if getattr(self, "_hold_job", None):
             self.app.root.after_cancel(self._hold_job)
         start = self._cell(e)
@@ -392,8 +397,9 @@ class TerminalPage:
 
     def _start_mark(self, cell):
         self._hold_job = None
-        # mark the whole word under the finger at once, so you see the hold worked
+        # mark the whole word under the finger at once, so you see the hold worked; on empty space: Paste
         r, c = cell
+        self._blank = False
         s = self.session()
         a = b = c
         if s is not None:
@@ -404,6 +410,15 @@ class TerminalPage:
                     a -= 1
                 while b + 1 < len(line) and not line[b + 1].isspace():
                     b += 1
+            else:
+                self._blank = True
+        if self._blank:
+            self._selecting, self._sel, self._word = True, None, (cell, cell)
+            self.app.click_sound("nav")
+            self._show_mark()
+            self._paste_btn_show(cell)
+            return
+        self._paste_btn_hide()
         self._selecting, self._sel = True, ((r, a), (r, b))
         self._word = ((r, a), (r, b))
         if hasattr(self.app, "click_sound"):
@@ -428,17 +443,55 @@ class TerminalPage:
         self._copy_mark_btn(True)
 
     def _copy_mark_btn(self, show):
-        btn = getattr(self, "_mark_btn", None)
-        if show and (btn is None or not btn.winfo_exists()):
-            btn = Button(self.canvas.master, self.app.pal, "Copy", icon="doc", kind="primary", font=self.app.f_small,
-                         height=46, width=110, command=self._copy_mark)
-            self._mark_btn = btn
-        if btn is not None and btn.winfo_exists():
+        """Copy and Replace, in the corner away from the marking."""
+        box = getattr(self, "_mark_btn", None)
+        if show and (box is None or not box.winfo_exists()):
+            box = self._mark_btn = tk.Frame(self.canvas.master, bg=self.app.pal["line"], padx=2, pady=2)
+            for text, fn in (("Copy", self._copy_mark), ("Replace", self._replace_mark)):
+                Button(box, self.app.pal, text, kind="primary" if text == "Copy" else "normal", font=self.app.f_small,
+                       height=46, width=96, bg=self.app.pal["line"], command=fn).pack(side="left", padx=1)
+        if box is not None and box.winfo_exists():
             if show:
-                btn.place(in_=self.canvas, relx=1.0, x=-8, y=8, anchor="ne")
-                tk.Misc.tkraise(btn)               # (on a Canvas, .lift() raises canvas items)
+                low = min(self._sel)[0] * self.ch < 70         # the marking is at the top: buttons below
+                box.place(in_=self.canvas, relx=1.0, x=-8, rely=1.0 if low else 0.0, y=-8 if low else 8,
+                          anchor="se" if low else "ne")
+                tk.Misc.tkraise(box)
             else:
-                btn.place_forget()
+                box.place_forget()
+
+    def _paste_btn_show(self, cell):
+        """Held on empty space: Paste, next to the finger."""
+        self._paste_btn_hide()
+        b = self._paste_btn = Button(self.canvas.master, self.app.pal, "Paste", icon="doc", kind="primary",
+                                     font=self.app.f_small, height=48, width=116, command=self._paste)
+        x = max(4, min(self.canvas.winfo_width() - 120, int(4 + cell[1] * self.cw - 58)))
+        y = int(3 + cell[0] * self.ch - 62)
+        b.place(in_=self.canvas, x=x, y=y if y > 4 else y + 62 + self.ch + 14)
+        tk.Misc.tkraise(b)
+
+    def _paste_btn_hide(self):
+        b, self._paste_btn = getattr(self, "_paste_btn", None), None
+        if b is not None and b.winfo_exists():
+            b.destroy()
+
+    def _replace_mark(self):
+        """The marked part of the line you are typing makes way for the copied text."""
+        s, sel = self.session(), getattr(self, "_sel", None)
+        if s is None or not sel or not s.alive:
+            return
+        text = self._clipboard()
+        if not text:
+            return
+        with s.lock:
+            keys = term.replace_keys(s.screen, *sel, app_cursor=s.app_cursor())
+        self._sel = None
+        self._show_mark()
+        if keys is None:
+            self.app.toast("That is output. Only the line you are typing can be changed.")
+        else:
+            s.write(keys + term.paste_bytes(text, True))
+            self._wake()
+        self._grab_keys()
 
     def _copy_mark(self):
         s, sel = self.session(), getattr(self, "_sel", None)
@@ -462,6 +515,11 @@ class TerminalPage:
 
     def _drag(self, e):
         if getattr(self, "_selecting", False):
+            if self._blank:
+                if abs(e.x - self._xstart) < 14 and abs(e.y - self._ystart) < 14:
+                    return                              # a finger is never perfectly still
+                self._blank = False
+                self._paste_btn_hide()
             pts = sorted(list(getattr(self, "_word", self._sel)) + [self._cell(e)])
             self._sel = (pts[0], pts[-1])               # grows from the held word, never cuts it
             self._show_mark()
