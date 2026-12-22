@@ -224,6 +224,13 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(names(s), ["FILE"])
         self.assertTrue(opt(s, "-h")["help"].startswith("print sizes"))
 
+    def test_a_list_of_keys_is_no_list_of_subcommands(self):
+        s = cliform.parse_help("   SUMMARY OF COMMANDS\n\n  h  H     Display this help.\n  q  :q    Exit.\n  e  ^E    Forward.\n\n"
+                               "   OPTIONS\n\n  -i  --ignore-case\n        Ignore case.\n  -N  --LINE-NUMBERS\n        Numbers.\n",
+                               "less")
+        self.assertEqual(s["subs"], [])
+        self.has(s, "-i", "-N")
+
     def test_nonsense_never_fails(self):
         for t in ("", "\n\n", "Usage:", "usage: [[[{{ | | ]", "-", "--", "\x00\x1b[31m\b\b", "Usage: x " + "[" * 3000,
                   "a" * 100000, "-x " * 20000, "{a," * 5000, "Usage: a\n" + "  -a, " * 3000, "[no-" * 5000,
@@ -242,6 +249,30 @@ class ParseTests(unittest.TestCase):
                 everything = {o["id"]: True if o["kind"] == "switch" else "v" for o in s["opts"]}
                 self.assertTrue(all(isinstance(a, str) for a in cliform.build(s, everything)), f)
                 self.assertTrue(all(cliform.label(o) for o in s["opts"]), f)
+
+
+class AskTests(unittest.TestCase):
+    """Which questions a program is asked (nothing is started here)."""
+
+    def ask(self, answers, name="tool"):
+        asked = []
+
+        def run(argv):
+            asked.append(argv[1:])
+            return answers.get(" ".join(argv[1:]), "bad option"), True
+        with mock.patch.object(cliform.shutil, "which", lambda n: None):
+            return cliform.read_help("/x/" + name, name=name, run=run), asked
+
+    def test_h_is_not_tried_when_it_could_be_an_action(self):
+        got, asked = self.ask({"--help": "ssh-keygen: unknown option -- -\n" + text("ssh-keygen")}, "ssh-keygen")
+        self.assertEqual(asked, [["--help"]], "ssh-keygen -h starts to make a key")
+        self.assertTrue(cliform.make("ssh-keygen", (), got)["ok"])
+
+    def test_h_is_tried_when_offered_or_nothing_else_came(self):
+        long = "usage: tool [-a] X\n\noptions:\n  -a  all\n  -b  b\n  -c  c\n"
+        for first in ("usage: tool X\nTry 'tool -h' for more.", "usage: tool X\n-h for help", "bad option"):
+            got, asked = self.ask({"--help": first, "-h": long})
+            self.assertEqual((asked, got["text"].strip()), ([["--help"], ["-h"]], long.strip()), first)
 
 
 class BuildTests(unittest.TestCase):

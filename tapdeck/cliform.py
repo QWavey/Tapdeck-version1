@@ -126,13 +126,21 @@ def looks(text):
     if not text or not text.strip():
         return 0
     n = min(8, len(re.findall(r"^\s{0,12}-{1,2}[\w?][^\n]*", text, re.M)))
-    n += 3 if re.search(r"^\s*(usage|synopsis)\b", text, re.M | re.I) else 0
+    usage = bool(re.search(r"^\s*(usage|synopsis)\b", text, re.M | re.I))
+    n += 3 if usage else 0
     n += 2 if re.search(r"^\s*[\w ]*(options|commands|flags|arguments)\b[^\n]{0,30}:?\s*$", text, re.M | re.I) else 0
     n += min(3, len(re.findall(r"^ {1,8}[a-z][\w-]+ {2,}\S", text, re.M)))
-    if re.search(r"(unknown|unrecogni[sz]ed|invalid|illegal|bad)\s+(option|flag|argument|command)|not found|no manual entry",
-                 text[:300], re.I):
+    if not usage and re.search(r"(unknown|unrecogni[sz]ed|invalid|illegal|bad)\s+(option|flag|argument|command)|not found|no manual entry",
+                               text[:300], re.I):
         n -= 3
     return max(0, n)
+
+
+def _h_is_help(said):
+    """Is -h safe to try? For some programs it is an action (`ssh-keygen -h` starts to make a key), so
+    after a usage line only when the program itself calls -h its help."""
+    return not re.search(r"^\s*(?:[\w./-]+: *)?usage\b", said, re.M | re.I) or bool(
+        re.search(r"(?<![\w-])-h\b[^\n]{0,40}\bhelp\b|\b(?:try|use|see|run)\b[^\n]{0,40}\s['\"`]?-h\b", said, re.I))
 
 
 def read_help(path, sub=(), name=None, run=run_capped):
@@ -158,7 +166,7 @@ def read_help(path, sub=(), name=None, run=run_capped):
     attempt(sub + ["--help"])
     guess = os.path.basename(name) not in NO_GUESSING and not set(sub) & NO_GUESSING
     if best["score"] < 6 or is_man(best["text"]):
-        if not hung and guess:
+        if not hung and guess and _h_is_help("\n".join(seen)):
             attempt(sub + ["-h"])
         # the word "help" could be taken for a file name: only when the program itself speaks of it
         said = "\n".join(seen)
@@ -965,6 +973,8 @@ def _assemble(name, sub, ways, opts, subs, arghelp, examples, terms):
                      "opts": [o["id"] for o in u.opts if id(o) not in dropped]})
     if not rows:
         rows = [{"line": "", "args": [], "set": {}, "words": [], "opts": []}]
+    if 2 * sum(len(n) == 1 for n, _ in subs) > len(subs):
+        subs = []                                   # single letters are keys to press (less), no subcommands
     subs = _pick_subs(rows, subs, out)
     out = [o for o in out if o["names"][0] not in ("-", "--")]
     spec = {"name": name, "sub": list(sub), "about": "", "usages": rows, "opts": out, "subs": subs,

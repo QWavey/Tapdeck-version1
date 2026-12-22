@@ -352,6 +352,9 @@ class FormPage:
                   self.pick_usage).pack(fill="x")
         for a in args:
             self.argument(f, a)
+        self.free = not args and not spec["usages"][usage]["line"]
+        if self.free:                       # no usage line: it can't be known what belongs behind the options
+            self.extra(f)
         for o in main:
             self.option(f, o, inline=True)
         SwitchRow(f, p, "Run as root", "sudo asks for your password in the terminal", self.st["root"], self.set_root,
@@ -386,7 +389,8 @@ class FormPage:
         cwd = Field(tail, app, "Working folder", "where the program runs; empty = your home folder",
                     os.path.basename(self.st["cwd"].rstrip("/\\")) or self.st["cwd"], self.ask_cwd)
         cwd.pack(fill="x")
-        self.extra(tail)
+        if not self.free:
+            self.extra(tail)
         state = {"i": 0, "group": None}
 
         def more(n):
