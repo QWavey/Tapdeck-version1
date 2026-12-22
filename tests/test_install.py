@@ -16,6 +16,8 @@ BASH = "/bin/bash" if os.name == "posix" else r"C:\Program Files\Git\bin\bash.ex
 
 
 @unittest.skipUnless(os.path.exists(BASH), "no bash")
+@unittest.skipIf(os.name != "posix" and not os.environ.get("TAPDECK_SLOW_TESTS"),
+                 "minutes per test in Git Bash: set TAPDECK_SLOW_TESTS=1 to run them")
 class InstallTests(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp(prefix="tapdeck-home-").replace("\\", "/")
