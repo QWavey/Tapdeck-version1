@@ -57,6 +57,53 @@ class HotplugTests(unittest.TestCase):
         self.assertEqual(hotplug.describe(found["disk:sdb"], True), "USB drive connected: Ultra Fit · 64 GB")
 
 
+    def test_card_reader(self):
+        """Empty: nothing to report. A card put in or taken out: a drive that comes or goes."""
+        self.usb("1-2", "05e3", "0749", "Card Reader")
+        size = os.path.join(self.sys, "block", "sda", "size")
+        w(size, "0")
+        w(os.path.join(self.sys, "block", "sda", "removable"), "1")
+        w(os.path.join(self.sys, "block", "sda", "device", "model"), "STORAGE DEVICE")
+        real, dev = hotplug._real, os.path.join(self.sys, "block", "sda", "device")
+        usb = real(os.path.join(self.sys, "bus", "usb", "devices", "1-2"))
+        scans = []
+        with mock.patch("tapdeck.hotplug._real", lambda f: os.path.join(usb, "host0", "0") if f == dev else real(f)):
+            for s in ("0", "62333952", "62333952", "0", "0"):
+                w(size, s)
+                scans.append(hotplug.scan(self.sys))
+        self.assertEqual([list(s) for s in scans], [[], ["disk:sda"], ["disk:sda"], [], []])
+        last, seen = scans[0], []
+        for prev, now in zip(scans, scans[1:]):
+            a, r, last = hotplug.diff(last, prev, now)
+            seen.append((list(a), list(r)))
+        self.assertEqual(seen, [([], []), (["disk:sda"], []), ([], []), ([], ["disk:sda"])])
+
+    def watch(self, scans):
+        """What the Watcher reports for these scans (the last one stays): [(added, removed)]."""
+        seen, n = [], []
+        watcher = hotplug.Watcher(lambda a, r: seen.append((list(a), list(r))), interval=0)
+
+        def scan(_):
+            n.append(1)
+            return dict(scans[min(len(n), len(scans)) - 1])
+
+        def signature(_):                       # changes with the hardware; ends the loop when it is idle
+            if len(n) > len(scans) + 12 or calls.append(1) or len(calls) > 60:
+                watcher.stop()
+            return sorted(scans[min(len(n) + 1, len(scans)) - 1])
+        calls = []
+        with mock.patch("tapdeck.hotplug.scan", scan), mock.patch("tapdeck.hotplug.signature", signature):
+            watcher._run()
+        return seen
+
+    def test_slow_wifi_stick_is_reported_once(self):
+        usb = {"usb:x": {"kind": "usb", "name": "802.11 NIC", "path": "/d/usb1/1-2"}}
+        wifi = {"net:wlan1": {"kind": "wifi", "name": "wlan1", "path": "/d/usb1/1-2/1-2:1.0"}}
+        self.assertEqual(self.watch([{}, usb, usb, usb, wifi]), [(["net:wlan1"], [])])
+        self.assertEqual(self.watch([{}, usb]), [(["usb:x"], [])], "a plain USB device is still reported, later")
+        self.assertEqual(self.watch([{}, wifi]), [(["net:wlan1"], [])])
+        self.assertEqual(self.watch([wifi, usb]), [(["usb:x"], [])], "its driver was unloaded: as before, not \"removed\"")
+
     def test_slow_drive_is_reported_once(self):
         """A disk that spins up: nothing while only the USB side is there, then the drive.
         (The interface folder is faked: a name with ':' can't be made on Windows.)"""
