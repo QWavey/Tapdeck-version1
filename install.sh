@@ -121,6 +121,17 @@ else
   fail "could not place the Desktop icon"
 fi
 
+# The device's power button: a rule that lets the person at the screen read it, so that Tapdeck can ask
+# "Shut down, Sleep or Reboot?" (only the button, never a keyboard; uninstall.sh removes it)
+RULE=/etc/udev/rules.d/71-tapdeck-power-button.rules
+if [ "$DEPS" = 1 ] && command -v udevadm >/dev/null && [ ! -e "$RULE" ] && command -v sudo >/dev/null; then
+  if (cd "$DEST" && python3 -c 'from tapdeck import powerbutton as b; print(b.rule_script(b.devices()))') | sudo sh; then
+    ok "power button: Tapdeck asks what to do"
+  else
+    fail "power button (System → Power → Advanced can set it up later)"
+  fi
+fi
+
 if [ "$AUTOSTART" = 1 ]; then
   mkdir -p "$AUTO"
   sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$AUTO/tapdeck.desktop"
