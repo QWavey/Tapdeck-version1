@@ -102,12 +102,24 @@ else
   fail "could not place the Desktop icon"
 fi
 
+# (before the packages: a first install that is stopped there has it too)
+if [ "$AUTOSTART" = 1 ]; then
+  mkdir -p "$AUTO"
+  sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$AUTO/tapdeck.desktop"
+  printf 'X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=3\nX-KDE-autostart-phase=2\nX-KDE-autostart-after=panel\n' >> "$AUTO/tapdeck.desktop"
+  ok "starts after login"
+elif [ "$AUTOSTART" = keep ]; then
+  ok "start after login stays off, as you chose"
+elif [ -f "$AUTO/tapdeck.desktop" ]; then
+  rm -f "$AUTO/tapdeck.desktop" && ok "start after login turned off"
+fi
+
 # ---------------------------------------------------------------- system packages (only missing ones)
 if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
   WANT=""
   LOG="${TMPDIR:-/tmp}/tapdeck-apt-$(id -u).log"; : > "$LOG" 2>/dev/null || LOG=/dev/null
-  # Shows what apt does, and never waits for an answer nobody sees: an install that was interrupted before
-  # is finished first, and its questions ("keep the old settings file?") used to be hidden. Now: keep it.
+  # Shows what apt does, and never waits for an answer nobody sees: questions like "keep the old settings
+  # file?" (also from an install that was interrupted before) used to be hidden. Now: keep it.
   apt_get() {
     sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a APT_LISTCHANGES_FRONTEND=none UCF_FORCE_CONFFOLD=1 \
       apt-get -o DPkg::Lock::Timeout=60 -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
@@ -145,6 +157,9 @@ if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
     echo
     info "Tapdeck itself is installed. It also uses these programs:$WANT"
     if get_root; then
+      # an install that was cut off in the middle (power, a closed terminal) blocks every other one
+      sudo DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFOLD=1 dpkg --force-confdef --force-confold --configure -a \
+        </dev/null 2>&1 | tee -a "$LOG" | sed -u 's/^/       /' || true
       # with the package lists that are there: most of the time that is enough, and it is quick
       if ! { apt_get install -y $WANT; } ; then
         info "loading the package lists (this can take a few minutes)"
@@ -158,7 +173,7 @@ if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
         if installed "$p"; then ok "$p"; else fail "$p could not be installed (see $LOG). Tapdeck works without it."; fi
       done
     else
-      info "skipped. Tapdeck works, some extras are missing. Run the update again to add them."
+      info "skipped. Tapdeck works, some extras are missing. To add them: sudo apt install$WANT"
     fi
   else
     ok "all system packages already installed"
@@ -184,17 +199,6 @@ if [ "$DEPS" = 1 ] && command -v udevadm >/dev/null && [ ! -e "$RULE" ] && comma
   else
     fail "power button (System → Power → Advanced can set it up later)"
   fi
-fi
-
-if [ "$AUTOSTART" = 1 ]; then
-  mkdir -p "$AUTO"
-  sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$AUTO/tapdeck.desktop"
-  printf 'X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=3\nX-KDE-autostart-phase=2\nX-KDE-autostart-after=panel\n' >> "$AUTO/tapdeck.desktop"
-  ok "starts after login"
-elif [ "$AUTOSTART" = keep ]; then
-  ok "start after login stays off, as you chose"
-elif [ -f "$AUTO/tapdeck.desktop" ]; then
-  rm -f "$AUTO/tapdeck.desktop" && ok "start after login turned off"
 fi
 
 if [ "$BOOT" = 1 ]; then

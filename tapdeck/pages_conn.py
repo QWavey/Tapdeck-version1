@@ -1113,8 +1113,14 @@ class UpdatePage:
                 def finished(sess):
                     if hasattr(su, "cleanup"):
                         su.cleanup(src)                # the download is installed now: remove it
-                    ended(sess.exit_code == 0)
-                    if sess.exit_code == 0:
+                    # Tapdeck itself comes first: stopped at the password or the extra programs, it is there
+                    there = sess.exit_code != 0 and hasattr(su, "installed_version") and \
+                        su.parse_version(su.installed_version() or "0") == su.parse_version(tag)
+                    ended(sess.exit_code == 0 or there)
+                    if there:
+                        app.confirm("Tapdeck updated", f"{tag} is installed, but some extra programs may be missing. "
+                                    "Restart Tapdeck to use it?", "Restart", lambda: self._restart_new(su))
+                    elif sess.exit_code == 0:
                         ask_restart()
                     else:
                         app.sheet("Tapdeck update failed", "It was stopped before it was finished. Start it again."

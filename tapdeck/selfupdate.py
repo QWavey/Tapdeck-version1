@@ -236,7 +236,7 @@ def install_release(tag, token=None, log=print):
         log("Installing…")
         try:
             r = subprocess.run(["bash", os.path.join(src, "install.sh"), "--no-deps"], capture_output=True,
-                               text=True, timeout=180, cwd=src)
+                               text=True, timeout=180, cwd=src, stdin=subprocess.DEVNULL)    # nobody could answer there
         except subprocess.TimeoutExpired:
             raise UpdateError("The installer took too long and was stopped.") from None
         if r.returncode != 0:
@@ -244,6 +244,16 @@ def install_release(tag, token=None, log=print):
         return os.path.expanduser("~/.local/share/tapdeck")
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def installed_version():
+    """Version of the files on the disk (not of the running program), or None."""
+    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    try:
+        with open(os.path.join(base, "tapdeck", "tapdeck", "__init__.py"), encoding="utf-8") as fh:
+            return re.search(r'__version__\s*=\s*"([^"]+)"', fh.read()).group(1)
+    except (OSError, AttributeError):
+        return None
 
 
 def load_all_parts():

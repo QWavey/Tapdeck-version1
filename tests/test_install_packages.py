@@ -38,7 +38,8 @@ class InstallTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             os.makedirs(t + "/bin")
             os.makedirs(t + "/home")
-            for name, text in (("sudo", SUDO), ("apt-get", APT), ("dpkg-query", DPKG), ("udevadm", "#!/bin/sh\n")):
+            for name, text in (("sudo", SUDO), ("apt-get", APT), ("dpkg-query", DPKG), ("udevadm", "#!/bin/sh\n"),
+                               ("dpkg", '#!/bin/bash\necho "dpkg $*"; read -r a && echo "$a" > "$T/answer"; exit 0\n')):
                 with open(f"{t}/bin/{name}", "w") as fh:
                     fh.write(text)
                 os.chmod(f"{t}/bin/{name}", 0o755)
@@ -59,6 +60,7 @@ class InstallTests(unittest.TestCase):
             self.assertFalse(os.path.exists(t + "/answer"), "it reads nobody's keyboard")
             self.assertLess(out.index("app files in"), out.index("apt install"), "Tapdeck itself comes first")
             self.assertIn("Keep the old file?", out, "what apt says is visible")
+            self.assertLess(out.index("--configure -a"), out.index("apt install"), "a cut-off install is finished first")
             self.assertTrue(os.path.isfile(t + "/home/.local/share/tapdeck/tapdeck/app.py"))
             if not shutil.which("brightnessctl"):
                 self.assertIn("brightnessctl could not be installed", out)
