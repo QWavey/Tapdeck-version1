@@ -19,10 +19,15 @@ class FormTests(unittest.TestCase):
 
     def open(self, *a, **k):
         self.app.open_form(*a, **k)
-        for _ in range(40):
+        return self.ready()
+
+    def ready(self):
+        """Wait until the form is there (the help is read in the background)."""
+        for _ in range(100):
             self.pump(0.1)
             pg = self.app.current_page
-            if pg.st["info"] and not getattr(self.app, "_slide", None):
+            if getattr(pg, "st", None) and pg.st["values"] is not None:
+                self.pump(0.3)
                 return pg
         self.fail("the form did not open")
 
@@ -108,8 +113,7 @@ class FormTests(unittest.TestCase):
         app = self.app
         self.open("git")
         self.tap(self.find(Row, lambda r: r.title == "clone"))
-        self.pump(1.0)
-        pg = app.current_page
+        pg = self.ready()
         self.assertEqual(pg.name(), "git clone")
         pg.set("repo", "https://example.com/x.git")
         pg.save()
@@ -117,7 +121,7 @@ class FormTests(unittest.TestCase):
         app.go("forms", direction=0)
         self.pump(0.3)
         self.tap(self.find(Row, lambda r: r.title == "My notes"))
-        self.pump(1.0)
+        self.ready()
         self.assertEqual(app.current_page.command(), "git clone https://example.com/x.git")
         pg = self.open("curl")
         pg.set("-u", "me:hunter2")
@@ -165,7 +169,7 @@ class FormTests(unittest.TestCase):
         app.go("app", app_id="htop", direction=0)
         self.pump(0.3)
         self.tap(self.find(Row, lambda r: r.title == "Open as form"))
-        self.pump(0.8)
+        self.ready()
         self.assertEqual((app.stack[-1][0], app.current_page.tool), ("form", "htop"))
         app.app_menu(next(a for a in app.apps if a.id == "htop"))
         self.find(Button, lambda b: b.text == "Open as form")
@@ -176,7 +180,7 @@ class FormTests(unittest.TestCase):
         self.pump(0.5)
         self.find(Row, lambda r: r.title == "rsync")
         page.open_first()
-        self.pump(0.8)
+        self.ready()
         self.assertEqual(app.current_page.tool, "rsync")
         self.assertIn("Command forms", [a[1] for a in app.search_actions("command")])
 
