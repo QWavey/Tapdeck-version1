@@ -95,7 +95,7 @@ Quick settings has a **Screenshot** button (saved to `~/Pictures/Screenshots`). 
 ### The sudo password
 Anything that needs root asks for your password **inside Tapdeck** (with the on-screen keyboard). It is checked with `sudo -v`, kept **in memory only** until you quit (System → Power → Forget sudo password clears it), and passed to `sudo` on stdin. Wi-Fi changes are tried as your user first; Tapdeck only asks when NetworkManager refuses.
 
-The app list is **not hardcoded**. Tapdeck reads the standard desktop menu entries (`.desktop` files) that KDE, GNOME and XFCE all use, so it shows exactly what is installed. Distro menu sections such as Kali's numbered ones become their own tiles. Install a tool, then press **System → Reload app list**.
+The app list is **not hardcoded**. Tapdeck reads the standard desktop menu entries (`.desktop` files) that KDE, GNOME and XFCE all use, so it shows exactly what is installed. Distro menu sections such as Kali's numbered ones become their own tiles. Install a tool, then press **System → Reload app list**. Each app shows its own icon from the desktop's icon theme (kept ready-made in `~/.cache/tapdeck/icons`); apps without one get the terminal icon. After switching the desktop's icon theme, press **Reload app list** too.
 
 ![All screens](docs/screens.png)
 

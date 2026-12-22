@@ -3,6 +3,7 @@
 Everything here is sample data held in memory. Nothing on the machine is changed:
 no Wi-Fi, Bluetooth, apt or sudo calls are made. The status bar shows PREVIEW.
 """
+import math
 import os
 import re
 import time
@@ -508,14 +509,62 @@ class PreviewStartup:
         return "#preview-autologin"
 
 
-def _write_png(path, w, h):
-    """A small gradient PNG (pure Python), so the picture viewer can be tried in preview mode."""
+def _png(w, h, rows, color_type=2):
+    """PNG file content in pure Python. rows: the pixel bytes of each line (type 2: RGB, 6: RGBA)."""
     import struct
     import zlib
-    rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (x * 255 // w, y * 255 // h, 180)) for y in range(h))
 
     def chunk(t, d):
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + r for r in rows))) + chunk(b"IEND", b""))
+
+
+def _write_png(path, w, h):
+    """A small gradient PNG, so the picture viewer can be tried in preview mode."""
     with open(path, "wb") as fh:
-        fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
-                 + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+        fh.write(_png(w, h, [bytes(v for x in range(w) for v in (x * 255 // w, y * 255 // h, 180)) for y in range(h)]))
+
+
+# Sample app pictures: background colour and a white shape, a test on x, y from -1 to 1. Drawn when needed,
+# so preview mode has no picture files of its own; sample apps without one show the default icon.
+SAMPLE_ICONS = {
+    "tapdeck-globe": ("#e8702a", lambda x, y: x * x + y * y < .42 and abs(y) > .06 and abs(x) > .06
+                      and not .85 < x * x / .13 + y * y / .42 < 1.25),
+    "tapdeck-keys": ("#4a7fd6", lambda x, y: (-.6 < y < -.25 and abs(x) < .55) or (0 < y < .62 and any(
+        abs(x - c) < .14 for c in (-.41, 0, .41)) and not .24 < y < .38)),
+    "tapdeck-code": ("#2f9e6e", lambda x, y: abs(y) < .5 and .3 < abs(x) + abs(y) * .8 - .1 < .56),
+    "tapdeck-paint": ("#8d5bd0", lambda x, y: x * x + y * y < .42 and (x - .32) ** 2 + (y - .3) ** 2 > .05
+                      and all((x - a) ** 2 + (y - b) ** 2 > .014 for a, b in ((-.3, -.1), (0, -.35), (.32, -.18)))),
+    "tapdeck-ball": ("#d9a514", lambda x, y: .2 < x * x + y * y < .45 or x * x + y * y < .06),
+    "tapdeck-play": ("#d8484f", lambda x, y: -.36 < x < .6 and abs(y) < (.6 - x) * .6),
+    "tapdeck-wave": ("#1f8fb3", lambda x, y: abs(x) < .68 and abs(y - .4 * math.sin(x * 7)) < .15),
+    "tapdeck-page": ("#5b6fd8", lambda x, y: abs(x) < .45 and abs(y) < .62
+                     and not (abs(x) < .3 and any(abs(y - c) < .06 for c in (-.3, 0, .3)))),
+}
+
+
+class PreviewIcons:
+    """Stands in for appicons.Loader."""
+
+    def __init__(self, names):
+        pass
+
+    def load(self, batch):
+        return {(name, size): self._draw(size, *SAMPLE_ICONS[name]) if name in SAMPLE_ICONS else None
+                for name, size in batch}
+
+    @staticmethod
+    def _draw(size, color, shape):
+        bg = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+        steps = [(i + .5) / 3 for i in range(3)]             # 3 x 3 samples per pixel: smooth edges
+        rows = []
+        for py in range(size):
+            row = bytearray()
+            for px in range(size):
+                pts = [((px + a) * 2 / size - 1, (py + b) * 2 / size - 1) for a in steps for b in steps]
+                inside = sum(max(abs(x) - .5, 0) ** 2 + max(abs(y) - .5, 0) ** 2 < .2 for x, y in pts)   # round corners
+                white = sum(bool(shape(x, y)) for x, y in pts) / 9
+                row += bytes([round(c + (255 - c) * white) for c in bg] + [inside * 255 // 9])
+            rows.append(row)
+        return _png(size, size, rows, 6)

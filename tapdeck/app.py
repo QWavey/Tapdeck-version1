@@ -10,7 +10,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
-from . import anim, bt, catalog, monitor, net, privileged, screen, session, sysinfo
+from . import anim, appicons, bt, catalog, monitor, net, privileged, screen, session, sysinfo
 from .pages_main import MainPages
 from .settings import TEXT_SCALE, Settings
 from .ui import Button, Gestures, Keyboard, NavButton, Pressable, draw_icon, round_rect
@@ -59,6 +59,7 @@ class Tapdeck(MainPages):
         if self.s["tap_sound"] != "off" and os.name == "posix":
             from . import sound as _sound
             root.after(3000, lambda: _sound.warm(self.s["tap_sound"]))
+        self.icons = appicons.Icons(self)
         self.reload_apps()
         self.build()
         from .keynav import KeyNav
@@ -107,6 +108,7 @@ class Tapdeck(MainPages):
             self.root_runner = preview.PreviewRoot(self.root, self.net)
             self.snapshot = preview.snapshot
             self.app_dirs = [preview.APPS_DIR]
+            self.icon_loader = preview.PreviewIcons
         else:
             self.net, self.bt, self.screen = net, bt, screen
             self.monitor = monitor.Backend()
@@ -121,6 +123,7 @@ class Tapdeck(MainPages):
             self.root_runner = privileged.Root(self.root)
             self.snapshot = sysinfo.snapshot
             self.app_dirs = None
+            self.icon_loader = appicons.Loader
 
     # ------------------------------------------------------------ window and style
     # ------------------------------------------------------------ on-top (kiosk) mode
@@ -805,9 +808,10 @@ class Tapdeck(MainPages):
                font=self.f_bold, height=64, width=200, bg=p["tile"]).pack(side="left", expand=True, fill="x")
         self._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.86)
 
-    def sheet(self, title, sub, actions, close_label="Cancel", icon=None):
+    def sheet(self, title, sub, actions, close_label="Cancel", icon=None, picture=None):
         """Action sheet from the bottom: actions = [(label, kind, fn)]. A close button is added.
-        icon: optional icon key drawn left of the title (e.g. "wifi_off" for connection problems)."""
+        icon: optional icon key drawn left of the title (e.g. "wifi_off" for connection problems).
+        picture: optional Tk image shown there instead (an app's own icon)."""
         p = self.pal
         ov = self._open_overlay()
         ov.bind("<ButtonRelease-1>", lambda e: self.close_overlay() if e.widget is ov else None)
@@ -819,6 +823,8 @@ class Tapdeck(MainPages):
             cv = tk.Canvas(head, width=40, height=40, bg=p["tile"], highlightthickness=0)
             draw_icon(cv, icon, 2, 2, 36, p["fg"])
             cv.pack(side="left", padx=(0, 10))
+        if picture:
+            tk.Label(head, image=picture, bg=p["tile"]).pack(side="left", padx=(0, 10))
         tk.Label(head, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(side="left", fill="x")
         if sub:
             tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small if (actions and "\n" not in sub) else self.f_body, anchor="w",
@@ -1334,6 +1340,7 @@ class Tapdeck(MainPages):
     def reload_apps(self):
         self.apps = catalog.load_apps(self.app_dirs)
         self.cats = catalog.build_categories(self.apps)
+        self.icons.reset([a.icon for a in self.apps])
 
 
 class TextDialog:

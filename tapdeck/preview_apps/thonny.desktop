@@ -3,5 +3,6 @@ Type=Application
 Name=Thonny
 Comment=Python IDE for beginners
 Exec=thonny %F
+Icon=tapdeck-code
 Terminal=false
 Categories=Development;IDE;

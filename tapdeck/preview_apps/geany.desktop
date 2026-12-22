@@ -3,5 +3,6 @@ Type=Application
 Name=Geany
 Comment=Lightweight code editor
 Exec=geany %F
+Icon=tapdeck-code
 Terminal=false
 Categories=Development;IDE;TextEditor;

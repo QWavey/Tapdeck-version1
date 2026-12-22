@@ -64,16 +64,20 @@ class MainPages:
 
     def app_row(self, parent, app, sub=None):
         fav = app.id in self.s["favourites"]
-        Row(parent, self.pal, app.name, sub if sub is not None else app.comment, icon="star" if fav else "term",
-            font=self.f_bold, small=self.f_small, command=lambda a=app: self.go("app", app_id=a.id),
-            on_long=lambda a=app: self.app_menu(a), height=64, width=500).pack(fill="x")
+        row = Row(parent, self.pal, app.name, sub if sub is not None else app.comment, icon="term",
+                  right_text="★" if fav else "", font=self.f_bold, small=self.f_small,
+                  command=lambda a=app: self.go("app", app_id=a.id),
+                  on_long=lambda a=app: self.app_menu(a), height=64, width=500)
+        row.pack(fill="x")
+        self.icons.show(row, app.icon, Row.PICTURE, row.set_picture)
 
     def app_menu(self, app):
         fav = app.id in self.s["favourites"]
         self.sheet(app.name, app.comment or app.command(), [
             ("Open", "primary", lambda: self.launch(app)),
             ("Remove from favourites" if fav else "Add to favourites", "normal", lambda: self.toggle_fav(app)),
-            ("Details", "normal", lambda: self.go("app", app_id=app.id))])
+            ("Details", "normal", lambda: self.go("app", app_id=app.id))],
+            picture=self.icons.get(app.icon, Row.PICTURE))
 
     def toggle_fav(self, app, quiet=False):
         favs = [x for x in self.s["favourites"] if x != app.id]
@@ -405,7 +409,17 @@ class MainPages:
         top = tk.Canvas(box, height=56, bg=p["bg"], highlightthickness=0)
         top.pack(fill="x")
         draw_icon(top, "term", 0, 8, 40, p["acc"])
-        top.create_text(56, 28, text=app.name, anchor="w", fill=p["fg"], font=self.f_title)
+
+        def picture(img):
+            top.delete("all")
+            top.picture = img            # Tk itself keeps no reference
+            top.create_image(20, 28, image=img)
+            title()
+
+        def title():
+            top.create_text(56, 28, text=app.name, anchor="w", fill=p["fg"], font=self.f_title)
+        title()
+        self.icons.show(top, app.icon, 40, picture)
         if app.comment:
             tk.Label(box, text=app.comment, bg=p["bg"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
                      wraplength=580).pack(fill="x", pady=(4, 0))

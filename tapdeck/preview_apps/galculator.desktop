@@ -3,5 +3,6 @@ Type=Application
 Name=Calculator
 Comment=Desktop calculator
 Exec=galculator
+Icon=tapdeck-keys
 Terminal=false
 Categories=Utility;Calculator;

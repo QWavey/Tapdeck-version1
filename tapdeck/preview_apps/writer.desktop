@@ -3,5 +3,6 @@ Type=Application
 Name=LibreOffice Writer
 Comment=Word processor
 Exec=libreoffice --writer %U
+Icon=tapdeck-page
 Terminal=false
 Categories=Office;WordProcessor;
