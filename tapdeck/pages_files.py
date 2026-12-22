@@ -14,7 +14,31 @@ FIRST_ROWS = 80     # drawn at once; "Show more" adds the rest (each row is a wi
 
 
 def _short(path, home):
-    return "~" + path[len(home):] if path.startswith(home) else path
+    return "~" + path[len(home):] if path == home or path.startswith(home.rstrip(os.sep) + os.sep) else path
+
+
+def held_backspace(page, e, used):
+    """Backspace held to clear a filter repeats: once the filter is empty, the rest of the same press must
+    not go Back through the pages. used: this one deleted a letter. True = swallow it."""
+    t = getattr(e, "time", 0)
+    t = t if isinstance(t, int) else 0           # the key's own time: drawing the list delays the events
+    last = getattr(page, "_bs", None)
+    held = last is not None and 0 <= t - last < 700     # (the first repeat comes after 500 to 660 ms)
+    if t and (used or held):
+        page._bs = t
+    return bool(t) and held
+
+
+def folder_changed(app):
+    """Something was copied, moved or deleted in the background: show it if Files is on screen, but keep
+    an open dialog and a typed filter."""
+    if not app.stack or app.stack[-1][0] != "files":
+        return
+    page = app.current_page
+    if app.overlay is None and not getattr(page, "filter", ""):
+        app.refresh()
+    elif hasattr(page, "render"):
+        page.render()
 
 
 class FilesPage:
@@ -37,16 +61,17 @@ class FilesPage:
                    font=app.f_small, height=44, width=100).pack(side="right")
         tk.Label(top, text=_short(self.path, self.home), bg=p["bg"], fg=p["fg"], font=app.f_bold, anchor="w").pack(
             side="left", fill="x", expand=True, padx=10)
-        pl = tk.Frame(app.body, bg=p["bg"])
-        pl.pack(fill="x", padx=10, pady=(4, 2))
-        for i, (label, ppath) in enumerate(fs.places()[:5]):
+        for i, (label, ppath) in enumerate(fs.places()):
+            if i % 5 == 0:                       # rows of five: every drive gets its button
+                pl = tk.Frame(app.body, bg=p["bg"])
+                pl.pack(fill="x", padx=10, pady=(4, 2))
             Button(pl, p, label, command=lambda pp=ppath: self.open_dir(pp),
                    kind="primary" if os.path.normpath(ppath) == os.path.normpath(self.path) else "normal",
-                   font=app.f_small, height=40, width=90).pack(side="left", expand=True, fill="x", padx=(0 if i == 0 else 4, 0))
+                   font=app.f_small, height=40, width=90).pack(side="left", expand=True, fill="x", padx=(0 if i % 5 == 0 else 4, 0))
         clip = getattr(app, "file_clip", None)
         if pick:
             self._pick_bar(pick)
-        elif clip and os.path.exists(clip[1]):
+        elif clip and os.path.lexists(clip[1]):      # (a link whose target is missing can be moved too)
             bar = tk.Frame(app.body, bg=p["bg"])
             bar.pack(fill="x", padx=10, pady=(4, 2))
             verb = "Move" if clip[0] == "move" else "Paste"
@@ -86,6 +111,8 @@ class FilesPage:
     def handle_key(self, e):
         """Typing filters this folder; Backspace deletes, Esc clears. False = not handled."""
         if e.keysym == "BackSpace":
+            if held_backspace(self, e, bool(self.filter)) and not self.filter:
+                return True
             if not self.filter:
                 return False                     # Backspace with no filter: normal Back
             self.filter = self.filter[:-1]
@@ -107,23 +134,29 @@ class FilesPage:
 
     def _paste(self):
         app = self.app
+        if getattr(app, "paste_busy", False):     # (on the app: this page is rebuilt while it runs)
+            app.toast("Still copying: wait until it is done")
+            return
         mode, src = app.file_clip
         folder = self.path
         app.toast("Moving…" if mode == "move" else "Copying…")
         if mode == "move":
-            app.file_clip = None                  # a second tap can't start a second move
+            app.file_clip = None
             app.refresh()
 
         def done(res):
-            ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
-            if ok:
+            app.paste_busy = False
+            ok, msg = res[0], res[1]
+            if ok == "partly":
+                app.toast(msg)                    # the copy is there: trying again would only make a second one
+            elif ok:
                 app.toast(("Moved here: " if mode == "move" else "Copied here: ") + os.path.basename(msg))
             else:
                 if mode == "move" and app.file_clip is None:
                     app.file_clip = (mode, src)           # failed: keep it, so you can try again
                 app.toast(msg)
-            if app.stack and app.stack[-1][0] == "files":
-                app.refresh()
+            folder_changed(app)
+        app.paste_busy = True
         app.bg(lambda: app.files_backend.paste(mode, src, folder), done)
 
     def render(self):
@@ -266,10 +299,15 @@ class FilesPage:
 
     def _eject(self, mount):
         app = self.app
-        app.toast("Ejecting…")
+        if getattr(app, "eject_busy", False):
+            app.toast("Still writing to the drive: don't unplug it yet")
+            return
+        app.eject_busy = True
+        app.toast("Ejecting… wait for “Safe to remove”")
 
         def done(res):
-            ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
+            app.eject_busy = False
+            ok, msg = res[0], res[1]
             if ok:
                 app.toast("Safe to remove the drive")
                 if app.current_page is self:          # don't yank the user off another page
@@ -293,9 +331,34 @@ class FilesPage:
                      validate=files.valid_name)
 
     def _trash(self, e):
-        ok, msg = self.app.files_backend.trash(e["path"])
-        self.app.toast(f"{e['name']} moved to the trash" if ok else msg)
-        self.app.refresh()
+        app = self.app
+        app.toast("Moving to the trash…")
+
+        def done(res):
+            ok, msg = res[0], res[1]
+            if ok is None:
+                if app.overlay is None and app.current_page is self:
+                    self._ask_delete(e, msg)
+                else:                             # never put this question over something else
+                    app.toast(f"{msg}: {e['name']} is still there")
+                return
+            app.toast(f"{e['name']} moved to the trash" if ok else msg)
+            folder_changed(app)
+        app.bg(lambda: app.files_backend.trash(e["path"]), done)
+
+    def _ask_delete(self, e, why):
+        app = self.app
+
+        def done(res):
+            app.toast(f"{e['name']} deleted" if res[0] else res[1])
+            folder_changed(app)
+
+        def yes():
+            app.toast("Deleting…")
+            app.bg(lambda: app.files_backend.delete(e["path"]), done)
+        what = "The folder and everything in it" if e["dir"] and not os.path.islink(e["path"]) else "It"
+        app.confirm(f"Delete {e['name']} for good?", f"{why}. {what} can't be restored afterwards.",
+                    "Delete for good", yes, danger=True)
 
     def _new_folder(self):
         app = self.app
