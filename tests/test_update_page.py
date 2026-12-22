@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import time
+import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -61,7 +62,7 @@ class UpdatePageTests(unittest.TestCase):
         app, page, fetched, started = self.app, self.page(), [], []
         app.term_usable = lambda: True
         app.selfupdate.prepare_release = lambda tag, token=None: fetched.append(tag) or "/tmp/x"
-        app.term_new = lambda title, cmd, on_done=None, force=False: started.append(on_done) or "session"
+        app.term_new = lambda title, cmd, on_done=None, force=False: started.append(on_done) or types.SimpleNamespace()
         ended = lambda code: started[-1](type("S", (), {"exit_code": code})())
         page._tapdeck_install("v9.9.9")
         page._tapdeck_install("v9.9.9")

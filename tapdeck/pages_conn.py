@@ -1127,9 +1127,11 @@ class UpdatePage:
                                   if getattr(sess, "killed", False) else
                                   f"{tag} was not installed; the version you have keeps working. The terminal shows "
                                   "what went wrong (look for FAIL).", [], close_label="Close")
-                if app.term_new(f"Update {tag}", f"bash {shlex.quote(src)}/install.sh", on_done=finished,
-                                force=True) is None:
+                sess = app.term_new(f"Update {tag}", f"bash {shlex.quote(src)}/install.sh", on_done=finished, force=True)
+                if sess is None:
                     ended(False)                       # it did not start here: on_done never comes
+                else:
+                    sess.restart = lambda: self._tapdeck_install(tag)      # (the download is gone by then)
             app.toast(f"Downloading {tag}…")
             def fetch():
                 try:
