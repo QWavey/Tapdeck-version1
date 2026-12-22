@@ -40,7 +40,12 @@ Every page shows the one or two things you usually want, as big buttons and swit
 If the **keyboard** disconnects, a notice says so right away and points to the reset button on its back. Plug in a USB drive, a Wi-Fi or Bluetooth adapter, an SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), a Flipper Zero or a serial/GPS adapter and a banner says what it is (Wi-Fi adapters: monitor mode yes/no), with a button to the matching page. Removing it shows a short notice too.
 
 ### Desktop edge swipes
-System → Startup → Advanced → **Block the desktop's edge swipes**: pulling down from the top then opens Tapdeck's panel instead of the desktop's bar. GNOME: installs a tiny bundled extension (*Tapdeck kiosk*, active after you log out and in); KDE: clears the top screen-edge action. Off again with the same switch.
+System → Startup → Advanced → **Block the desktop's edge swipes**: pulling down from the top then opens Tapdeck's panel instead of the desktop's bar. GNOME: installs a small bundled extension (*Tapdeck kiosk*, active after you log out and in); KDE: clears the top screen-edge action. Off again with the same switch.
+
+### The desktop's own bars
+With **Stay on top of everything** on, the desktop keeps out of the way too, and everything returns as soon as Tapdeck is closed (or crashes):
+- **GNOME 45 and newer** (the *Tapdeck kiosk* extension, active after the next login): no top bar, dock, overview, notification banners or window-switcher popups over Tapdeck; notifications still land in the list. With an app in front, a small **gold pill** at the bottom edge leads back: tap it, swipe up on it, or press the Super key. Prefer the bars there? **Startup → Advanced → Desktop bars while an app is open**.
+- **KDE, XFCE**: the panels hide by themselves (auto-hide) while Tapdeck runs, and get their own setting back afterwards.
 
 ### Login screen
 Optional Tapdeck-styled login screen (SDDM, KDE's login screen): System → Startup → Advanced → **Tapdeck login screen**, or `./install.sh --login-theme`. It still asks for user and password. Off again with the same switch, or `sudo rm /etc/sddm.conf.d/zz-tapdeck-theme.conf`.
