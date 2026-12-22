@@ -379,7 +379,10 @@ class Cover:
     def _refocus(self):
         try:
             last, self.before = self.before, None
-            (last if last is not None and last.winfo_exists() else self.root).focus_force()
+            ov = self.app.overlay
+            if last is None or not last.winfo_exists() or (ov is not None and not str(last).startswith(str(ov))):
+                last = self.root                 # (with a question open the keys are for that, not for the page)
+            last.focus_force()
         except tk.TclError:
             pass
         self.app._back_again()

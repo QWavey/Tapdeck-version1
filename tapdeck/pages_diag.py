@@ -75,6 +75,8 @@ class DiagPage:
             pass
 
     def _key(self, e):
+        if self.app.overlay is not None or self.app.cover.open():
+            return None                          # a question is open: the keys are for that
         self.keys = (self.keys + [e.keysym])[-12:]
         self._draw()
         return "break"

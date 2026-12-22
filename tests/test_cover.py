@@ -437,6 +437,23 @@ class CoverTests(unittest.TestCase):
         d.key("Z")
         self.assertEqual(d.var.get(), "Zd")
 
+    def test_keys_are_for_what_is_on_top(self):
+        a = self.app
+        has = lambda: str(self.root.tk.call("focus", "-lastfor", "."))  # noqa: E731
+        a.go("search", initial="wi")
+        self.pump(0.6)
+        entry = has()
+        self.assertIn("entry", entry)
+        done = []
+        for opens in (lambda: a.confirm("Sure?", "", "OK", lambda: done.append(1)), a.open_quick):
+            opens()
+            self.pump(0.5)
+            self.assertEqual(has(), ".")
+            a.back()
+            self.pump(0.5)
+            self.assertEqual(has(), entry)
+        self.assertEqual(done, [])
+
     def test_same_page_twice_is_one_step(self):
         a = self.app
         a.go("home", reset=True)

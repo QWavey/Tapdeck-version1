@@ -208,6 +208,7 @@ class QuickPanel(tk.Frame):
         self.update_idletasks()         # a panel built just now does not know its height yet
         self.h = self.winfo_reqheight()
         self.state = "moving"
+        app.keys_to_overlay()
         app.overlay = self
         app.overlay_cancel = None
         app.quick_ctl = {"follow": self.follow, "settle": self.settle, "close": self.close, "ov": self}
@@ -271,6 +272,7 @@ class QuickPanel(tk.Frame):
         self.state = "hidden"
         if self.app.overlay is self:
             self.app.overlay = None
+            self.app._keys_back()
         self._park()
         self.app.repaint()
 

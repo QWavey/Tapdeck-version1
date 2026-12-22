@@ -768,8 +768,29 @@ class Tapdeck(MainPages):
         self.bg(self.root_runner.needs_password, needs)
 
     # ------------------------------------------------------------ dialogs
+    def keys_to_overlay(self):
+        """Something opens over the page: from now on the keys are for that (arrows, Enter, Esc), not for the
+        search field or terminal under it. Those get the keyboard back when it closes."""
+        w = None
+        try:
+            w = self.root.nametowidget(self.root.tk.call("focus", "-lastfor", "."))
+        except (tk.TclError, KeyError):
+            pass
+        if w is not None and w is not self.root and self.overlay is None and not self.cover.open():
+            self._under_focus = w
+            self.root.focus_set()
+
+    def _keys_back(self):
+        w, self._under_focus = getattr(self, "_under_focus", None), None
+        try:
+            if w is not None and w.winfo_exists() and not self.cover.open():
+                w.focus_set()
+        except tk.TclError:
+            pass
+
     def _open_overlay(self):
         self.close_overlay(animate=False)
+        self.keys_to_overlay()
         ov = tk.Frame(self.root, bg=self.pal["bar"])
         ov.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.overlay = ov
@@ -800,6 +821,7 @@ class Tapdeck(MainPages):
             else:
                 ov.destroy()
             ov = under
+        self._keys_back()
         self.repaint()
 
     def open_layer(self):
@@ -808,6 +830,7 @@ class Tapdeck(MainPages):
         under = self.overlay if hasattr(self.overlay, "hide") else None
         if under is None:
             self.close_overlay(animate=False)
+            self.keys_to_overlay()
         win = tk.Frame(self.root, bg=self.pal["bg"])
         win.under = under
         if Pressable.gestures:

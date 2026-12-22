@@ -13,6 +13,7 @@ from .pages_form import FormMixin
 from .pages_term import TerminalPage
 from . import term as termmod
 from .settings import ACCENTS, THEMES
+from .keynav import type_into
 from .ui import Button, Expander, Keyboard, ProgressBar, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
 
 
@@ -632,14 +633,10 @@ class MainPages(FormMixin):
                 self._open_found(hits[0][1])
 
         def key(k):
-            if k == "\b":
-                var.set(var.get()[:-1])
-            elif k == "\n":
+            if k == "\n":
                 enter()
-                return
             else:
-                var.set(var.get() + k)
-            entry.icursor("end")
+                type_into(entry, k)
 
         kb = Keyboard(self.body, p, key, font=self.f_bold, small=self.f_small, key_h=40, enter_label="Open")
 
