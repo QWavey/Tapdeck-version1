@@ -731,9 +731,11 @@ def parse_help(text, name="", sub=()):
         if u0 <= i < u1 or i in grammar:
             close()
             continue
-        if (m := re.match(r"([A-Za-z])(?:, (--[\w-]+))?\s{3,}(\S.*)", s)) and opts and (col is None or ind < col) \
+        if (m := re.match(r"([A-Za-z])(?:,\s*(--[\w-]+))?\s{3,}(\S.*)", s)) and opts and (col is None or ind < col) \
                 and re.search(r"option|format|list", group, re.I):          # ps: options without a dash
             cur = _opt([m[1]] + ([m[2]] if m[2] else []), help=m[3], group=group, _ind=ind)
+            if m[2] and (v := re.search(r"\bas: (\S+)$", m[3])):              # "k,--sort  specify sort order as: KEY"
+                cur.update(names=[m[2]], meta=v[1], sep="=")
             col = ind + m.start(3)
             opts.append(cur)
             continue

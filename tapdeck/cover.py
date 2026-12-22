@@ -109,8 +109,11 @@ class Cover:
     def _come_front(self):
         """Over an app that is in front, too."""
         app = self.app
-        last = getattr(app, "_last_focus", None)
-        if last is not None and last.winfo_exists() and not any(
+        try:
+            last = self.root.nametowidget(self.root.tk.call("focus", "-lastfor", "."))
+        except (tk.TclError, KeyError):
+            last = None
+        if last is not None and last is not self.root and not any(
                 w is not None and str(last).startswith(str(w)) for w in (self.win, self.prompt)):
             self.before = last
         ov = app.overlay

@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.14.0
+This version comes from a big bug hunt through all of Tapdeck: about 130 bugs found and fixed.
+- Fixed: after the screen saver, the lock or the power window, opened apps stayed hidden behind Tapdeck.
+- Fixed: nano, vim, less and htop no longer erase what was on the terminal: it is back when you quit them. Frames, emoji and scrolling in tmux, mc and similar programs are drawn correctly.
+- Added: you can scroll back, mark and copy in the terminal while a program keeps printing.
+- Fixed: closing or killing a tab also reaches programs started with sudo, and closing a tab no longer switches you to another terminal.
+- Fixed: a question or the quick panel over the terminal or Search gets the keys, not what lies under it.
+- Fixed: "No internet" is never shown as "Up to date" any more, and a connection lost in the middle of an update no longer counts as done.
+- Fixed: a Tapdeck update that fails keeps the version you had, and no longer switches "Start Tapdeck at login" back on.
+- Fixed: a copy or move that fails (storage full, stick pulled out) no longer leaves half a file that looks finished, and the original stays.
+- Changed: Move to trash runs in the background. If a drive has no trash, Tapdeck asks before deleting for good. Eject waits until a slow stick is fully written.
+- Fixed: Wi-Fi: Forget, Share and Connect work for saved networks whose saved name differs, the QR code no longer says "Open network" for a protected one, and pages no longer show an old state after switching.
+- Changed: company and university Wi-Fi says that it must be set up in the desktop's network settings, instead of asking for a password that can't work.
+- Fixed: Search opens settings and files with Enter, and the arrow keys walk through the results.
+- Fixed: Power off and Reboot warn while a system update is running.
+- Fixed: "Reset all settings" takes effect at once.
+- Fixed: brightness and volume stay where you let go, lists stop when your finger stops, long names end with "…".
+- Fixed: the viewer follows your finger, shows upright phone photos upright and opens old text files with umlauts.
+- Fixed: the system monitor shows what is busy right now and rests while nobody looks.
+- Fixed: "Desktop bars while an app is open" (GNOME) works.
+- Fixed: the desktop's own settings (screen saver, power button) come back also after logging out or a power cut.
+
 ## 1.13.1
 - Fixed: the update hung at "asks for your sudo password". Tapdeck itself is installed first now, you see what is being installed, and hidden questions of the system no longer stop it.
 

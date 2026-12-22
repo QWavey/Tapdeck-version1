@@ -396,6 +396,8 @@ class CoverTests(unittest.TestCase):
         a.current_page.session().write = sent.append
         c.show_prompt()
         self.pump(0.3)
+        c.prompt.focus_force()
+        self.pump(0.3)
         for k in ("a", "Return"):                              # Return chooses the first button
             c.prompt.event_generate(f"<KeyPress-{k}>")
             c.prompt.event_generate(f"<KeyRelease-{k}>")
@@ -467,12 +469,17 @@ class CoverTests(unittest.TestCase):
         q.refresh()
         self.pump(1.5)
         self.assertTrue(q.perf.winfo_manager(), "the row that makes it taller is there")
+        self.root.update_idletasks()
         self.assertLessEqual(q.winfo_y() + q.winfo_height(), 0)
         self.app.open_quick()
-        self.pump(0.6)
+        for _ in range(50):
+            self.pump(0.1)
+            if q.state == "open":
+                break
         self.assertEqual(q.winfo_y(), 0)
         self.app.close_overlay()
         self.pump(0.1)
+        self.root.update_idletasks()
         self.assertLessEqual(q.winfo_y() + q.winfo_height(), 0)
 
 
