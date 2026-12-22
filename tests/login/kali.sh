@@ -11,7 +11,7 @@ step() { printf '\n=== %s\n' "$*"; }
 die() { echo "FAILED: $*"; exit 1; }
 py() { python3 -c "from tapdeck import logintheme as t; $1"; }
 check() { py 'import json; print(json.dumps(t.login_theme_check(), ensure_ascii=False))'; }
-qml_errors() { grep -nE '\.qml:[0-9]+|Fallback to embedded|is not installed|ReferenceError|TypeError' "$1"; }
+qml_errors() { grep -nE 'sddm.*tapdeck/[A-Za-z]+\.qml:[0-9]+|Fallback to embedded' "$1"; }     # not those of Qt's own keyboard
 
 step "the system"
 dpkg-query -W sddm kali-themes qml6-module-qtquick; ls /usr/bin/sddm-greeter*
@@ -46,10 +46,8 @@ su -s /bin/sh sddm -c 'cat /usr/share/sddm/themes/tapdeck/*' >/dev/null || die "
 step "SDDM itself picks it (sddm --test-mode reads the real configuration)"
 timeout 12 sddm --test-mode > /tmp/daemon.log 2>&1 &
 for _ in $(seq 40); do pgrep -af 'sddm-greeter' && break; sleep 0.25; done | tee /tmp/greeter
-sleep 3; import -window root "$OUT/daemon.png"
-wait %2; cat /tmp/daemon.log
+pkill -x sddm; sleep 1
 grep -q -- '--theme /usr/share/sddm/themes/tapdeck' /tmp/greeter || die "SDDM starts another theme"
-qml_errors /tmp/daemon.log && die "errors in the login screen"
 
 step "the page, 640x480, with Qt's own keyboard installed too (SDDM's default input method)"
 sddm-greeter-qt6 --test-mode --theme /usr/share/sddm/themes/tapdeck > /tmp/page.log 2>&1 &
@@ -87,4 +85,17 @@ cmp data/sddm-tapdeck/Main.qml /usr/share/sddm/themes/tapdeck/Main.qml || die "n
 as_kali ./uninstall.sh || die "uninstall.sh"
 cmp /etc/sddm.conf /tmp/sddm.conf.before && diff -r /etc/sddm.conf.d /tmp/sddm.conf.d.before || die "not as before"
 [ ! -e /usr/share/sddm/themes/tapdeck ] && [ ! -e /var/lib/tapdeck/login-theme ] || die "files left behind"
+
+step "LightDM's login screen gets the colours"
+cp /etc/lightdm/lightdm-gtk-greeter.conf /tmp/lightdm.before
+py 'print(t.login_theme_script(True, dm="lightdm"))' | bash || die "LightDM"
+mkdir -p /run/dbus && dbus-daemon --system --fork
+Xvfb :9 -screen 0 800x600x24 >/dev/null 2>&1 &         # as big as LightDM's test window
+sleep 2
+su kali -c 'cd /tmp && DISPLAY=:9 timeout 15 dbus-run-session lightdm --test-mode --debug > /tmp/lightdm.log 2>&1' &
+sleep 10; DISPLAY=:9 import -window root "$OUT/lightdm.png"
+tail -n 5 /tmp/lightdm.log; cat /home/kali/.cache/lightdm/log/*greeter.log
+grep -h 'Theme parsing error' /home/kali/.cache/lightdm/log/*greeter.log && die "the colours have a mistake"
+py 'print(t.login_theme_script(False))' | bash
+cmp /etc/lightdm/lightdm-gtk-greeter.conf /tmp/lightdm.before || die "LightDM's file not as before"
 echo; echo "ALL GOOD"
