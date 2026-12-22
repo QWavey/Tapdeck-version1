@@ -24,10 +24,20 @@ DECK = """
 import signal
 from tapdeck import __main__, terminal
 signal.signal(signal.SIGUSR1, lambda *_: [hook() for hook in terminal.LAUNCH_HOOKS])
+import time
+from tapdeck.app import Tapdeck
+def trace(name):
+    f = getattr(Tapdeck, name)
+    def g(self, e=None):
+        a = (getattr(self, "_aside", None), getattr(self, "_unfocused", None))
+        out = f(self) if name == "step_aside" else f(self, e) if name in ("_regain_top", "_lost_focus") else f(self)
+        print("%.2f" % time.time(), name, e, a, "->", getattr(self, "_aside", None), flush=True)
+        return out
+    setattr(Tapdeck, name, g)
+for n in ("step_aside", "_regain_top", "_lost_focus", "_refocus", "_refull"): trace(n)
 __main__.main()
 """
-DOCK = ["gsettings", "--schemadir", "/usr/share/gnome-shell/extensions/dash-to-dock@micxgx.gmail.com/schemas",
-        "set", "org.gnome.shell.extensions.dash-to-dock"]
+DOCK = ["gsettings", "set", "org.gnome.shell.extensions.dash-to-dock"]
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 failed = []
 
@@ -244,6 +254,11 @@ def main():
     s = Settings()
     s.set("bars_in_apps", True)
     app_again()
+    for _ in range(25):
+        print("   %.2f" % time.time(), status()["mode"], js("[global.display.focus_window?.get_wm_class() ?? null, "
+              "global.display.sort_windows_by_stacking(global.get_window_actors().map(a => a.meta_window)).map(w => "
+              "[w.get_wm_class(), w.is_above(), w.is_fullscreen()]), Main.layoutManager.primaryMonitor.inFullscreen]"), bar())
+        time.sleep(0.25)
     check("with the option, the bar is back in front of apps",
           wait("bar", lambda: status()["mode"] == "app" and bar(), 5), str(status()))
     check("... and the pill too", status()["pill"])
