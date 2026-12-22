@@ -8,13 +8,14 @@ from . import files as files_mod
 from .pages_conn import BluetoothPage, UpdatePage, WifiPage
 from .pages_extra import DisplayPage, MonitorPage
 from .pages_files import FilesPage
+from .pages_form import FormMixin
 from .pages_term import TerminalPage
 from . import term as termmod
 from .settings import ACCENTS, THEMES
 from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
 
 
-class MainPages:
+class MainPages(FormMixin):
     # ------------------------------------------------------------ shared pieces
     def header(self, title, sub=""):
         h = tk.Frame(self.body, bg=self.pal["bg"])
@@ -76,7 +77,8 @@ class MainPages:
         self.sheet(app.name, app.comment or app.command(), [
             ("Open", "primary", lambda: self.launch(app)),
             ("Remove from favourites" if fav else "Add to favourites", "normal", lambda: self.toggle_fav(app)),
-            ("Details", "normal", lambda: self.go("app", app_id=app.id))],
+            ("Details", "normal", lambda: self.go("app", app_id=app.id))]
+            + ([("Open as form", "normal", lambda: self.open_form(app.program()))] if app.terminal and app.program() else []),
             picture=self.icons.get(app.icon, Row.PICTURE))
 
     def toggle_fav(self, app, quiet=False):
@@ -307,7 +309,8 @@ class MainPages:
                  ("bt", "Bluetooth", "power & devices", lambda: self.go("bluetooth")),
                  ("update", "Update", upd, lambda: self.go("update")),
                  ("chart", "Monitor", "CPU, heat, memory", lambda: self.go("monitor")),
-                 ("folder", "Files", "home, downloads, USB", lambda: self.go("files"))]
+                 ("folder", "Files", "home, downloads, USB", lambda: self.go("files")),
+                 ("form", "Command forms", "any program, by touch", lambda: self.go("forms"))]
         for c in self.cats:
             tiles.append((c.icon, c.label, self._n(len(c.apps)), lambda c=c: self.go("category", key=c.key)))
         tiles.append(("sliders", "System", "look, setup, power", lambda: self.go("system")))
@@ -357,7 +360,7 @@ class MainPages:
         self.sheet(label, "Arrange the home screen", acts)
 
     def home_tile_names(self):
-        return (["Favourites", "Wi-Fi", "Bluetooth", "Update", "Monitor", "Files"] + [c.label for c in self.cats])
+        return (["Favourites", "Wi-Fi", "Bluetooth", "Update", "Monitor", "Files", "Command forms"] + [c.label for c in self.cats])
 
     def page_favourites(self):
         favs = [a for a in self.apps if a.id in self.s["favourites"]]
@@ -428,6 +431,10 @@ class MainPages:
         tk.Label(box, text="$ " + self.app_command(app), bg=p["tile"], fg=p["fg"],
                  font=("DejaVu Sans Mono", self.f_small[1]), anchor="w", justify="left", wraplength=580,
                  padx=10, pady=8).pack(fill="x", pady=(10, 0))
+        if app.terminal and app.program():
+            Row(box, p, "Open as form", f"the options of {app.program()} as switches and fields", icon="form", font=self.f_bold,
+                small=self.f_small, height=60, width=500,
+                command=lambda: self.open_form(app.program())).pack(fill="x", pady=(8, 0))
 
         def adv(body):
             o = self.app_opts(app)
@@ -467,6 +474,8 @@ class MainPages:
         ("brightness screen display rotate rotation blank timeout", "Display", "brightness, rotation", "image", "go", ("display",)),
         ("volume sound audio mute quick", "Quick settings", "Wi-Fi, Bluetooth, brightness, volume", "chev", "quick", ()),
         ("files folder usb eject trash downloads", "Files", "browse, USB eject", "folder", "go", ("files",)),
+        ("command forms form tool cli options arguments gui program", "Command forms", "any program as a touch form", "form", "go",
+         ("forms",)),
         ("theme colour color dark light accent font text size tiles", "Look & feel", "theme, colours, tiles", "palette", "go", ("sys_look",)),
         ("terminal konsole xterm shell", "Terminal settings", "which terminal", "term", "go", ("sys_term",)),
         ("reboot restart shutdown power off lock logout log out", "Power", "reboot, power off, lock", "power", "go", ("sys_power",)),
@@ -639,8 +648,8 @@ class MainPages:
     def page_bluetooth(self):
         self.current_page = BluetoothPage(self)
 
-    def page_files(self, path=None):
-        self.current_page = FilesPage(self, path)
+    def page_files(self, path=None, pick=None):
+        self.current_page = FilesPage(self, path, pick)
 
     SHORTCUTS = [
         ("Ctrl+Alt+R", "restart Tapdeck (also when it hangs)"),
@@ -692,6 +701,7 @@ class MainPages:
             ("bt", "Bluetooth", "power and devices", lambda: self.go("bluetooth")),
             ("update", "Update system", "apt update, full-upgrade, autoremove, clean", lambda: self.go("update")),
             ("chart", "System monitor", "CPU, temperature, memory, storage, processes", lambda: self.go("monitor")),
+            ("form", "Command forms", "any command-line program as a touch form", lambda: self.go("forms")),
             ("term", "Terminal", "which terminal, what happens when an app ends", lambda: self.go("sys_term")),
             ("setup", "PocketTerm35 setup", "display overlay, KDE, network, touch", lambda: self.go("setup")),
             ("refresh", "Reload app list", f"{len(self.apps)} apps from the desktop menu", self._reload),

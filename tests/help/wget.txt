@@ -1,0 +1,40 @@
+GNU Wget 1.25.0, a non-interactive network retriever.
+Usage: wget [OPTION]... [URL]...
+
+Mandatory arguments to long options are mandatory for short options too.
+
+Startup:
+  -V,  --version                   display the version of Wget and exit
+  -h,  --help                      print this help
+  -b,  --background                go to background after startup
+  -e,  --execute=COMMAND           execute a `.wgetrc'-style command
+
+Logging and input file:
+  -o,  --output-file=FILE          log messages to FILE
+  -a,  --append-output=FILE        append messages to FILE
+  -q,  --quiet                     quiet (no output)
+  -nv, --no-verbose                turn off verboseness, without being quiet
+       --report-speed=TYPE         output bandwidth as TYPE.  TYPE can be bits
+  -i,  --input-file=FILE           download URLs found in local or external FILE
+
+Download:
+  -t,  --tries=NUMBER              set number of retries to NUMBER (0 unlimits)
+  -nc, --no-clobber                skip downloads that would download to
+                                     existing files (overwriting them)
+  -c,  --continue                  resume getting a partially-downloaded file
+       --progress=TYPE             select progress gauge type
+  -T,  --timeout=SECONDS           set all timeout values to SECONDS
+       --limit-rate=RATE           limit download rate to RATE
+       --prefer-family=FAMILY      connect first to addresses of specified family,
+                                     one of IPv6, IPv4, or none
+       --password=PASS             set both ftp and http password to PASS
+
+Directories:
+  -nd, --no-directories            don't create directories
+  -P,  --directory-prefix=PREFIX   save files to PREFIX/..
+
+Recursive download:
+  -r,  --recursive                 specify recursive download
+  -l,  --level=NUMBER              maximum recursion depth (inf or 0 for infinite)
+
+Email bug reports, questions, discussions to <bug-wget@gnu.org>

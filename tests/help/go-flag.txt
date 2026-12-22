@@ -1,0 +1,12 @@
+Usage of staticserve:
+  -addr string
+    	address to listen on (default "localhost:8080")
+  -dir string
+    	folder to serve (default ".")
+  -log-level value
+    	one of: debug, info, warn, error (default info)
+  -timeout duration
+    	read timeout (default 5s)
+  -v	verbose output
+  -workers int
+    	number of workers (default 4)

@@ -1,0 +1,33 @@
+
+Usage:
+ ps [options]
+
+Basic options:
+ -A, -e               all processes
+ -a                   all with tty, except session leaders
+  a                   all with tty, including other users
+ -d                   all except session leaders
+ -N, --deselect       negate selection
+  r                   only running processes
+  T                   all processes on this terminal
+  x                   processes without controlling ttys
+
+Selection by list:
+ -C <command>         command name
+ -G, --Group <GID>    real group id or name
+ -p, p, --pid <PID>   process id
+        --ppid <PID>  parent process id
+ -u, U, --user <UID>  effective user id or name
+
+Output formats:
+ -F                   extra full
+ -f                   full-format, including command lines
+  f, --forest         ascii art process tree
+ -j                   jobs format
+ -o, o, --format <format>
+                      user-defined format
+ --sort <key>         specify sort order as: [+|-]key[,[+|-]key[,...]]
+ --cols, --columns, --width <num>
+                      set screen width
+
+For more details see ps(1).

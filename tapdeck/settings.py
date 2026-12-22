@@ -58,6 +58,8 @@ DEFAULTS = {
     "bars_in_apps": False,     # GNOME: the desktop's bars are back while an app is in front of Tapdeck
     "kiosk": "",               # who switched the GNOME extension on: "" | on_top | user | off (see startup.py)
     "github_token": "",        # only needed while the repository is private and gh is not logged in
+    "forms": [],               # saved command forms: {"name", "tool", "sub", "values", "root", "cwd"}
+    "form_last": {},           # program -> the values its form had when it ran last (never passwords)
     "app_opts": {},            # app id -> {"root": bool, "hold": "auto"|"wait", "args": str}
 }
 

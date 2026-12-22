@@ -18,8 +18,10 @@ def _short(path, home):
 
 
 class FilesPage:
-    def __init__(self, app, path=None):
-        self.app = app
+    def __init__(self, app, path=None, pick=None):
+        """pick: choose a file or folder for someone else: {"title", "want": "file" | "folder", "type":
+        offer typing, "done": fn(path or None, type_it)} (command forms)."""
+        self.app, self.picking = app, pick
         fs = app.files_backend
         self.home = fs.home()
         self.path = path or self.home
@@ -27,9 +29,9 @@ class FilesPage:
         top = tk.Frame(app.body, bg=p["bg"])
         top.pack(fill="x", padx=10, pady=(8, 2))
         parent = os.path.dirname(self.path.rstrip("/\\")) or "/"
-        Button(top, p, "Up", icon="back", command=lambda: app.go("files", path=parent), font=app.f_small,
+        Button(top, p, "Up", icon="back", command=lambda: self.open_dir(parent), font=app.f_small,
                height=44, width=86).pack(side="left")
-        mount = fs.removable_mount(self.path)
+        mount = None if pick else fs.removable_mount(self.path)
         if mount:
             Button(top, p, "Eject", icon="power", command=lambda: self._eject(mount), kind="primary",
                    font=app.f_small, height=44, width=100).pack(side="right")
@@ -38,11 +40,13 @@ class FilesPage:
         pl = tk.Frame(app.body, bg=p["bg"])
         pl.pack(fill="x", padx=10, pady=(4, 2))
         for i, (label, ppath) in enumerate(fs.places()[:5]):
-            Button(pl, p, label, command=lambda pp=ppath: app.go("files", path=pp),
+            Button(pl, p, label, command=lambda pp=ppath: self.open_dir(pp),
                    kind="primary" if os.path.normpath(ppath) == os.path.normpath(self.path) else "normal",
                    font=app.f_small, height=40, width=90).pack(side="left", expand=True, fill="x", padx=(0 if i == 0 else 4, 0))
         clip = getattr(app, "file_clip", None)
-        if clip and os.path.exists(clip[1]):
+        if pick:
+            self._pick_bar(pick)
+        elif clip and os.path.exists(clip[1]):
             bar = tk.Frame(app.body, bg=p["bg"])
             bar.pack(fill="x", padx=10, pady=(4, 2))
             verb = "Move" if clip[0] == "move" else "Paste"
@@ -54,6 +58,30 @@ class FilesPage:
         self.filter_lbl = tk.Label(app.body, text="", bg=p["bg"], fg=p["acc"], font=app.f_bold, anchor="w")
         self.area = app.scroll()
         self.render()
+
+    def open_dir(self, path):
+        self.app.go("files", path=path, **({"pick": self.picking} if self.picking else {}))
+
+    def _pick_bar(self, pick):
+        """What is being chosen, and the other ways to answer."""
+        app, p = self.app, self.app.pal
+        bar = tk.Frame(app.body, bg=p["bg"])
+        bar.pack(fill="x", padx=10, pady=(4, 2))
+        acts = [("This folder", lambda: pick["done"](self.path), pick["want"] == "folder"), ("New name…", self._pick_new, False)]
+        if pick["type"]:
+            acts.append(("Type it…", lambda: pick["done"](None, True), False))
+        acts.append(("Cancel", lambda: pick["done"](None), False))
+        for i, (label, fn, main) in enumerate(acts):
+            Button(bar, p, label, command=fn, kind="primary" if main else "normal", font=app.f_small, height=44,
+                   width=100).pack(side="left", expand=True, fill="x", padx=(0 if i == 0 else 4, 0))
+        tk.Label(app.body, text=f"Choose for “{pick['title']}”" + (": open a folder, then tap This folder" if
+                 pick["want"] == "folder" else ": tap a file, or This folder"), bg=p["bg"], fg=p["acc"], font=app.f_small,
+                 anchor="w").pack(fill="x", padx=14)
+
+    def _pick_new(self):
+        """A file that is still to be made, for example the archive to write."""
+        self.app.ask_text("New name", f"In {_short(self.path, self.home)}", ok_label="Use it", validate=files.valid_name,
+                          on_submit=lambda name, d: (d.close(), self.picking["done"](os.path.join(self.path, name.strip()))))
 
     def handle_key(self, e):
         """Typing filters this folder; Backspace deletes, Esc clears. False = not handled."""
@@ -137,7 +165,7 @@ class FilesPage:
             sub = "folder" if e["dir"] else f"{human_bytes(e['size'])} · {time.strftime('%d %b %H:%M', time.localtime(e['mtime']))}"
             row = Row(f, p, e["name"], sub, icon=KIND_ICON[k], font=app.f_bold, small=app.f_small,
                       chevron=e["dir"], height=58, width=500,
-                      command=(lambda e=e: app.go("files", path=e["path"])) if e["dir"] else (lambda e=e: self.tap(e)),
+                      command=(lambda e=e: self.open_dir(e["path"])) if e["dir"] else (lambda e=e: self.tap(e)),
                       on_long=lambda e=e: self.menu(e))
             row.pack(fill="x", before=before) if before is not None and before.winfo_exists() else row.pack(fill="x")
         self._rows_shown = end
@@ -173,13 +201,18 @@ class FilesPage:
     def tap(self, e):
         """Tap on a file: show it inside Tapdeck when it can be shown, else the action menu."""
         from .pages_viewer import viewable
-        if viewable(e):
+        if self.picking:
+            self.picking["done"](e["path"])
+        elif viewable(e):
             self.app.go("viewer", path=e["path"])
         else:
             self.menu(e)
 
     def menu(self, e):
         app = self.app
+        if self.picking:                          # hold = take it, a folder too
+            self.picking["done"](e["path"])
+            return
         k = files.kind(e)
         acts = []
         if e["dir"]:

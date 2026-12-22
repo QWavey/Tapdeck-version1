@@ -512,6 +512,36 @@ class PreviewStartup:
         return "#preview-autologin"
 
 
+class PreviewCli:
+    """Command forms from the bundled help texts of a few everyday tools; no program is run."""
+    folder = os.path.join(HERE, "preview_help")
+
+    def programs(self):
+        return sorted(f[:-4] for f in os.listdir(self.folder) if f.count(".") == 1 and "-" not in f)
+
+    def interfaces(self):
+        return ["eth0", "wlan0", "wlan1", "lo"]
+
+    def load(self, name, sub=(), fresh=False):
+        from . import cliform
+        time.sleep(0.3)
+
+        def read(fn):
+            try:
+                with open(os.path.join(self.folder, fn), encoding="utf-8") as fh:
+                    return fh.read()
+            except OSError:
+                return ""
+        base = "-".join([name] + list(sub))
+        text, full = read(base + ".txt"), read(base + ".all.txt")
+        if not text:
+            return cliform.make(name, sub, {"text": "", "short": "", "why": "There is no sample help text for it in the preview."})
+
+        def run(argv):
+            return (full if argv[-1] == "all" else text), True
+        return cliform.make(name, sub, cliform.read_help(name, sub, name, run=run))
+
+
 def _png(w, h, rows, color_type=2):
     """PNG file content in pure Python. rows: the pixel bytes of each line (type 2: RGB, 6: RGBA)."""
     import struct

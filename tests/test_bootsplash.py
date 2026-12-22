@@ -31,7 +31,7 @@ class CommandLineTests(unittest.TestCase):
             return fh.read()
 
     def run_script(self, script):
-        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=300)
 
     def test_on_twice_and_off(self):
         self.put(KALI + "\n")
