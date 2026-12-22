@@ -114,6 +114,7 @@ class TerminalPage:
         for label, key in KEYROW:
             b = Button(self.row, p, label, font=a.f_small, height=38, width=44, bg=CHROME,
                        command=lambda k=key: self._softkey(k))
+            b.sound = "nav" if key in term.ARROWS else ("key" if len(key) == 1 else "mod")
             b.pack(side="left", expand=True, fill="x", padx=1)
             if key in ("ctrl", "alt"):
                 self.mods[key] = b
@@ -178,6 +179,7 @@ class TerminalPage:
             return
         if s.command is None and s.alive:
             s.write(b"sudo -i\r")
+            self._wake()
             self._grab_keys()
             return
         cmd = s.command or ""
@@ -208,6 +210,7 @@ class TerminalPage:
                 s.write(b"\x1b[200~" + data.encode("utf-8") + b"\x1b[201~")
             else:
                 s.write(data.replace("\n", "\r").encode("utf-8"))
+            self._wake()
         self._grab_keys()
 
     def _snippets(self):
@@ -225,6 +228,7 @@ class TerminalPage:
         s = self.session()
         if s is not None and s.alive:
             s.write(text.encode("utf-8"))
+            self._wake()
         self._grab_keys()
 
     def _add_snippet(self):
@@ -293,6 +297,7 @@ class TerminalPage:
                 self.app.term_restart(s)
             return
         s.write(data)
+        self._wake()
 
     def _key(self, e):
         # always "break": if anything in here failed, Tk would hand the key on to Tapdeck's
@@ -514,12 +519,26 @@ class TerminalPage:
         if self.app._page_token is not self.token or not self.canvas.winfo_exists():
             return
         s = self.session()
-        if s is not None and s.dirty:
+        busy = s is not None and s.dirty
+        if busy:
             self._draw(s)
+            self._idle = 0
+        else:
+            self._idle = getattr(self, "_idle", 0) + 1
         if s is not None and not s.alive and getattr(self, "_shown_dead", None) is not s:
             self._shown_dead = s
             self._tabs()
-        self.app.root.after(40, self._loop)
+        # 25 looks per second while something happens; after 2 quiet seconds 8 (a key press wakes it at
+        # once), behind another app 2
+        ms = 500 if self.app.is_away() else 40 if self._idle < 50 else 125
+        self._loop_job = self.app.root.after(ms, self._loop)
+
+    def _wake(self):
+        """Something was typed: look for the answer right away, not at the next slow round."""
+        if getattr(self, "_idle", 0) >= 50 and getattr(self, "_loop_job", None):
+            self.app.root.after_cancel(self._loop_job)
+            self._loop_job = self.app.root.after(15, self._loop)
+        self._idle = 0
 
     def _draw(self, s):
         """Redraw only rows that changed since the last frame (smooth on the Pi)."""

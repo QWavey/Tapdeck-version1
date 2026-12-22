@@ -3,6 +3,7 @@ import glob
 import os
 import socket
 import subprocess
+import time
 
 
 def _read(path):
@@ -44,7 +45,48 @@ def ip_address():
         s.close()
 
 
+def _essid(iface):
+    """Name of the connected network, asked from the kernel directly (no helper program to start)."""
+    import array
+    import fcntl
+    import struct
+    buf = array.array("B", bytes(33))
+    addr, _ = buf.buffer_info()
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        req = struct.pack("16sPHH", iface.encode()[:15], addr, 32, 0).ljust(40, b"\0")
+        n = struct.unpack("16sPHH", fcntl.ioctl(s, 0x8B1B, req)[:struct.calcsize("16sPHH")])[2]    # SIOCGIWESSID
+        return bytes(buf[:min(n, 32)]).rstrip(b"\0").decode("utf-8", "replace")
+    finally:
+        s.close()
+
+
+_ssid_tool = [0.0, None]        # when the slow way was last used, and its answer
+
+
 def wifi_ssid():
+    """Runs every few seconds: the kernel is asked first; iwgetid/nmcli (new processes, which keep the Pi
+    warm) only where that does not work, and at most twice a minute."""
+    cards = [os.path.basename(os.path.dirname(p)) for p in sorted(glob.glob("/sys/class/net/*/wireless"))]
+    try:
+        for c in cards:
+            name = _essid(c)
+            if name:
+                return name
+        if cards:
+            return None
+    except (OSError, ImportError):
+        pass
+    if not cards and not glob.glob("/sys/class/net/*/phy80211") and os.path.isdir("/sys/class/net"):
+        return None                                  # no Wi-Fi card at all
+    now = time.monotonic()
+    if _ssid_tool[0] and now - _ssid_tool[0] < 30:
+        return _ssid_tool[1]
+    _ssid_tool[:] = [now, _ssid_from_tools()]
+    return _ssid_tool[1]
+
+
+def _ssid_from_tools():
     for argv in (["iwgetid", "-r"], ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "--rescan", "no"]):
         try:
             out = subprocess.run(argv, capture_output=True, text=True, timeout=2, encoding="utf-8",

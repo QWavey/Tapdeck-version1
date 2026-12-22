@@ -53,6 +53,12 @@ class Tapdeck(MainPages):
         root.bind("<Key>", self._key)
         root.bind_all("<FocusIn>", lambda e: setattr(self, "_last_focus", e.widget)
                       if isinstance(e.widget, tk.Widget) and e.widget is not self.root else None, add="+")
+        root.bind_class("TapdeckKeys", "<KeyPress>", self._key_sound)
+        self._hear_keys(root)
+        root.bind_all("<FocusIn>", lambda e: isinstance(e.widget, tk.Widget) and self._hear_keys(e.widget), add="+")
+        if self.s["tap_sound"] != "off" and os.name == "posix":
+            from . import sound as _sound
+            root.after(3000, lambda: _sound.warm(self.s["tap_sound"]))
         self.reload_apps()
         self.build()
         from .keynav import KeyNav
@@ -144,7 +150,9 @@ class Tapdeck(MainPages):
 
     def _regain_top(self, e=None):
         if time.monotonic() > getattr(self, "_aside_until", 0):
-            self._aside = False                     # you came back to Tapdeck
+            was, self._aside = getattr(self, "_aside", False), False     # you came back to Tapdeck
+            if was:
+                self._back_again()
         if self.s["on_top"] and time.monotonic() > getattr(self, "_aside_until", 0):
             try:
                 self.root.attributes("-topmost", True)
@@ -347,11 +355,26 @@ class Tapdeck(MainPages):
         if getattr(self, "_closing", False):
             return
 
+        away = self.is_away()
+
         def work():
             snap = self.snapshot()
             self.call_soon(self._set_status, snap)
         threading.Thread(target=work, daemon=True).start()
-        self._tick_job = self.root.after(10000, self._tick_status)
+        # behind an app nobody sees the status bar: only the battery warning still matters
+        self._tick_job = self.root.after(60000 if away else 10000, self._tick_status)
+
+    def is_away(self):
+        """Another app is in front (or the screen saver is on): do as little as possible, so games
+        and other apps get the processor and the Pi stays cooler."""
+        return bool(getattr(self, "_aside", False) or getattr(self, "_saver_on", False))
+
+    def _back_again(self):
+        """In front again after being away: show fresh values at once."""
+        if getattr(self, "_tick_job", None):
+            self.root.after_cancel(self._tick_job)
+            self._tick_job = None
+        self._tick_status()
 
     def _set_status(self, snap):
         self.status = snap
@@ -1128,9 +1151,40 @@ class Tapdeck(MainPages):
 
     def click_sound(self, kind="tap"):
         """Tap / key sound at the chosen level (Look & feel → Tap sound)."""
-        if self.s["tap_sound"] != "off":
-            from . import sound
-            sound.play(self.s["tap_sound"], kind)
+        if self.s["tap_sound"] == "off":
+            return
+        from . import sound
+        if not self.s["key_sounds"] and (kind == "key" or kind in sound.TYPING):
+            return
+        sound.play(self.s["tap_sound"], kind)
+
+    def _hear_keys(self, widget):
+        """Typing sounds: called first for every key press in `widget` (text fields and the terminal stop
+        a key event, so a normal window-wide binding would miss it)."""
+        try:
+            tags = widget.bindtags()
+            if "TapdeckKeys" not in tags:
+                widget.bindtags(("TapdeckKeys",) + tuple(tags))
+        except (tk.TclError, AttributeError):
+            pass
+
+    def _key_sound(self, e):
+        from . import sound
+        now = time.monotonic()
+        last, t = getattr(self, "_key_heard", (None, 0.0))
+        self._key_heard = (e.keysym, now)
+        if e.keysym == last and now - t < 0.065:
+            return                               # a key held down repeats: one sound is enough
+        if getattr(self, "_aside", False):
+            return
+        kind = sound.key_kind(e.keysym, e.char, e.state if isinstance(e.state, int) else 0)
+        page = getattr(self, "current_page", None)
+        typing = isinstance(e.widget, (tk.Entry, tk.Text)) or (
+            self.overlay is None and page is not None and (hasattr(page, "_key") or hasattr(page, "handle_key")))
+        if not typing and kind in ("nav", "enter", "space"):
+            return                               # moving around with the keys has its own sounds (keynav.py)
+        if kind:
+            self.click_sound(kind)
 
     def online(self):
         """True when the internet is reachable (TCP to a Debian mirror), False otherwise."""

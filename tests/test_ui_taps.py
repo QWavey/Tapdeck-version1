@@ -12,10 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 try:
     import tkinter as tk
-    _root = tk.Tk()
-    _root.destroy()
-    HAVE_TK = True
-except Exception:
+    HAVE_TK = os.name == "nt" or bool(os.environ.get("DISPLAY"))     # (opening a test window costs seconds)
+except ImportError:
     HAVE_TK = False
 
 

@@ -911,6 +911,9 @@ class MainPages:
         Segmented(f, p, [("off", "Off"), ("low", "Soft"), ("medium", "Medium"), ("high", "Loud")], self.s["tap_sound"],
                   lambda v: (self.s.set("tap_sound", v), v != "off" and __import__("tapdeck.sound", fromlist=["play"]).play(v)),
                   font=self.f_bold).pack(fill="x")
+        SwitchRow(f, p, "Typing sounds", "soft key sounds; backspace, enter, space and caps lock have their own",
+                  self.s["key_sounds"], lambda v: self.s.set("key_sounds", v), font=self.f_bold,
+                  small=self.f_small).pack(fill="x", pady=(4, 0))
         self._section(f, "Behaviour")
         for key, title, sub in (("animations", "Animations", "slides, switches, press feedback"),
                                 ("show_status", "Status bar", "network, temperature, clock at the top"),

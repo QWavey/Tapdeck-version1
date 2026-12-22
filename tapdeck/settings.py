@@ -34,6 +34,7 @@ DEFAULTS = {
     "tile_order": [],          # home tile labels in the user's order (others follow in default order)
     "hide_cursor": True,
     "tap_sound": "medium",      # off | low | medium | high
+    "key_sounds": True,         # typing sounds (physical and on-screen keyboard), as loud as the tap sound
     "osk_asked": False,
     "auto_update": True,
     "auto_install": False,

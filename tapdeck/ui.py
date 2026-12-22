@@ -1,6 +1,7 @@
 """Touch widget kit for Tk: line icons, tiles, rows, segmented controls and
 a drag-to-scroll area. A tap fires on release, and only if the finger did not drag."""
 import math
+import time
 import tkinter as tk
 
 from . import anim
@@ -224,6 +225,7 @@ class Pressable(tk.Canvas):
                 p._cancel_long()
                 p._animate_press(0.0, 120)
 
+    sound = "tap"      # which sound a tap makes (sound.py)
     tap_hook = None    # set by the app: plays the tap sound
     last_tap = None    # the control tapped last (for "you came from here" on Back)
 
@@ -241,7 +243,7 @@ class Pressable(tk.Canvas):
         self.pressed = True
         self._long_fired = False
         if Pressable.tap_hook and self.command:
-            Pressable.tap_hook()
+            Pressable.tap_hook(self.sound)
         self._animate_press(1.0, 70)
         if self.on_long:
             self._long_job = self._root().after(self.LONG_MS, self._fire_long)
@@ -627,18 +629,17 @@ class Spinner(tk.Canvas):
     def __init__(self, master, pal, size=36, bg=None):
         super().__init__(master, width=size, height=size, highlightthickness=0, bd=0, bg=bg or pal["bg"])
         self.pal, self.size, self.angle, self.running = pal, size, 0, True
+        s, w = size, max(3, size // 9)
+        self.create_oval(w, w, s - w, s - w, outline=pal["tile2"], width=w)
+        self._arc = self.create_arc(w, w, s - w, s - w, start=0, extent=100, style="arc", outline=pal["acc"], width=w)
         self._spin()
 
     def _spin(self):
         if not self.running or not self.winfo_exists():
             return
-        self.delete("all")
-        s, w = self.size, max(3, self.size // 9)
-        self.create_oval(w, w, s - w, s - w, outline=self.pal["tile2"], width=w)
-        self.create_arc(w, w, s - w, s - w, start=self.angle, extent=100, style="arc",
-                        outline=self.pal["acc"], width=w)
-        self.angle = (self.angle - 12) % 360
-        self._root().after(30, self._spin)
+        self.itemconfigure(self._arc, start=self.angle)
+        self.angle = (self.angle - 16) % 360
+        self._root().after(40, self._spin)
 
     def stop(self):
         self.running = False
@@ -682,54 +683,119 @@ KEY_LAYOUTS = {
 }
 
 
+class Key(Button):
+    """A key of the on-screen keyboard. Types when the finger lands (not when it lifts), so fast typing
+    keeps up; backspace repeats while held."""
+
+    def __init__(self, master, pal, text, command, sound="key", now=True, repeat=False, **kw):
+        self.now, self.repeat = now, repeat
+        self._rep = None
+        super().__init__(master, pal, text, command=command, bg=pal["bar"], **kw)
+        self.sound = sound
+
+    def _down(self, e):
+        super()._down(e)
+        if self.now and self.command:
+            if self.repeat:
+                self._rep = self._root().after(420, self._again)
+            self.command()
+
+    def _again(self):
+        self._rep = None
+        if self.pressed and self.winfo_exists():
+            if Pressable.tap_hook:
+                Pressable.tap_hook(self.sound)
+            self.command()
+            self._rep = self._root().after(70, self._again)
+
+    def _up(self, e):
+        if not self.now:
+            super()._up(e)
+            return
+        if self._rep:
+            self._root().after_cancel(self._rep)
+            self._rep = None
+        self.pressed = False
+        self._animate_press(0.0, 140)
+
+
 class Keyboard(tk.Frame):
-    """Full keyboard: letters, shift, symbols, backspace, space, enter.
+    """Full keyboard: letters, shift (twice = caps lock), symbols, backspace, space, enter.
     on_key(text) gets a character, or one of "\\b" (backspace) and "\\n" (enter)."""
 
     def __init__(self, master, pal, on_key, font=None, small=None, key_h=44, enter_label="Enter"):
         super().__init__(master, bg=pal["bar"])
         self.pal, self.on_key, self.font, self.small, self.key_h = pal, on_key, font, small, key_h
         self.enter_label = enter_label
-        self.layout = "lower"
+        self.layout, self.caps, self._shift_t = "lower", False, 0.0
         self.render()
 
     def render(self):
         for w in self.winfo_children():
             w.destroy()
-        p = self.pal
-        rows = KEY_LAYOUTS[self.layout]
-        for r, keys in enumerate(rows):
+        p, h = self.pal, self.key_h
+        self.keys, self.shift = [], None
+        sym = self.layout == "sym"
+        for r, keys in enumerate(KEY_LAYOUTS[self.layout]):
             fr = tk.Frame(self, bg=p["bar"])
             fr.pack(fill="x", padx=3, pady=(3, 0))
-            if r == 3 and self.layout != "sym":
-                Button(fr, p, "⇧", command=self._shift, kind="primary" if self.layout == "upper" else "normal",
-                       font=self.font, height=self.key_h, width=60, bg=p["bar"]).pack(side="left", padx=2)
-            for k in keys:
-                Button(fr, p, k, command=lambda k=k: self._press(k), font=self.font, height=self.key_h,
-                       width=40, bg=p["bar"]).pack(side="left", expand=True, fill="x", padx=2)
+            if r == 3 and not sym:
+                self.shift = Key(fr, p, "⇧", self._shift, sound="mod", font=self.font, height=h, width=60)
+                self.shift.pack(side="left", padx=2)
+            for c, k in enumerate(keys):
+                b = Key(fr, p, k, None, font=self.font, height=h, width=40)
+                b.command = lambda b=b: self._press(b.text)
+                b.pack(side="left", expand=True, fill="x", padx=2)
+                self.keys.append((b, r, c))
             if r == 3:
-                Button(fr, p, "⌫", command=lambda: self.on_key("\b"), font=self.font, height=self.key_h,
-                       width=60, bg=p["bar"]).pack(side="left", padx=2)
+                Key(fr, p, "⌫", lambda: self.on_key("\b"), sound="back", repeat=True, font=self.font, height=h,
+                    width=60).pack(side="left", padx=2)
         fr = tk.Frame(self, bg=p["bar"])
         fr.pack(fill="x", padx=3, pady=3)
-        Button(fr, p, "abc" if self.layout == "sym" else "#+=", command=self._sym, font=self.small,
-               height=self.key_h, width=80, bg=p["bar"]).pack(side="left", padx=2)
-        Button(fr, p, "space", command=lambda: self.on_key(" "), font=self.small, height=self.key_h,
-               width=200, bg=p["bar"]).pack(side="left", expand=True, fill="x", padx=2)
-        Button(fr, p, self.enter_label, command=lambda: self.on_key("\n"), kind="primary", font=self.small,
-               height=self.key_h, width=110, bg=p["bar"]).pack(side="left", padx=2)
+        Key(fr, p, "abc" if sym else "#+=", self._sym, sound="mod", now=False, font=self.small, height=h,
+            width=80).pack(side="left", padx=2)
+        Key(fr, p, "space", lambda: self.on_key(" "), sound="space", font=self.small, height=h,
+            width=200).pack(side="left", expand=True, fill="x", padx=2)
+        # Enter often closes the dialog: only when the finger lifts, so the lift can't hit what is below
+        Key(fr, p, self.enter_label, lambda: self.on_key("\n"), sound="enter", now=False, kind="primary",
+            font=self.small, height=h, width=110).pack(side="left", padx=2)
+        self._show_shift()
+
+    def _show_shift(self):
+        """Upper/lower case: only the letters change, nothing is rebuilt (no flicker)."""
+        rows = KEY_LAYOUTS[self.layout]
+        for b, r, c in self.keys:
+            if b.text != rows[r][c]:
+                b.text = rows[r][c]
+                b.redraw()
+        if self.shift is not None:
+            self.shift.text = "⇪" if self.caps else "⇧"
+            self.shift.kind = "primary" if self.layout == "upper" else "normal"
+            self.shift.redraw()
 
     def _press(self, k):
         self.on_key(k)
-        if self.layout == "upper":  # one-shot shift, like a phone
+        if self.layout == "upper" and not self.caps and self.winfo_exists():  # one-shot shift, like a phone
             self.layout = "lower"
-            self.render()
+            self._show_shift()
 
     def _shift(self):
-        self.layout = "lower" if self.layout == "upper" else "upper"
-        self.render()
+        now = time.monotonic()
+        if self.caps:
+            self.caps, self.layout = False, "lower"
+        elif self.layout == "upper" and now - self._shift_t < 0.45:
+            self.caps = True                                  # tapped twice: caps lock
+        else:
+            self.layout = "lower" if self.layout == "upper" else "upper"
+        self._shift_t = now
+        # the next tap on this key: the sound says what it will do
+        self.shift.sound = "caps_off" if self.caps else "mod"
+        self._show_shift()
+        if self.caps and Pressable.tap_hook:
+            Pressable.tap_hook("caps_on")
 
     def _sym(self):
+        self.caps = False
         self.layout = "lower" if self.layout == "sym" else "sym"
         self.render()
 

@@ -43,7 +43,6 @@ trap services_again EXIT
 online() { getent hosts http.kali.org >/dev/null 2>&1 || getent hosts deb.debian.org >/dev/null 2>&1; }
 
 heal() {   # $1 = attempt number
-    extra=
     if has 'temporary failure resolving|could not resolve|connection timed out|connection failed|unable to connect|could not connect|network is unreachable'; then
         say "Waiting for the internet connection"
         for _ in 1 2 3 4 5 6 7 8 9 10; do online && break; sleep 5; done
@@ -102,10 +101,10 @@ heal() {   # $1 = attempt number
 }
 
 try_apt() {   # try_apt CMD…: 0 = done (maybe after repairs), otherwise apt's exit code
-    n=1
+    n=1; extra=                    # extra: options a repair found necessary, also for the next tries
     while :; do
         echo "@@TRY $n"
-        run "$@"; rc=$?
+        run "$@" $extra; rc=$?
         [ "$rc" = 0 ] && return 0
         [ "$n" -ge 4 ] && return "$rc"
         heal "$n"

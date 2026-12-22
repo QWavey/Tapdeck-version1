@@ -6,5 +6,8 @@ CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 rm -rf "$DATA/tapdeck"
 rm -f "$HOME/.local/bin/tapdeck" "$DATA/applications/tapdeck.desktop" \
       "$DATA/icons/hicolor/scalable/apps/tapdeck.svg" "$CONF/autostart/tapdeck.desktop"
+if [ -e /etc/systemd/system/tapdeck-power.service ]; then       # the processor mode Tapdeck sets at startup
+  sudo sh -c 'systemctl disable tapdeck-power.service; rm -f /etc/systemd/system/tapdeck-power.service; systemctl daemon-reload' >/dev/null 2>&1 || true
+fi
 if [ "${1:-}" = "--purge" ]; then rm -rf "$CONF/tapdeck"; echo "settings removed"; fi
 echo "Tapdeck removed"

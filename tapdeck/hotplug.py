@@ -98,6 +98,20 @@ def scan(sysfs="/sys"):
     return found
 
 
+def signature(sysfs="/sys"):
+    """Cheap fingerprint (a few directory listings) that changes when hardware comes or goes."""
+    out = []
+    for d in ("class/net", "class/bluetooth", "block", "class/input", "bus/usb/devices"):
+        try:
+            names = sorted(os.listdir(os.path.join(sysfs, d)))
+        except OSError:
+            names = []
+        out.append(tuple(names))
+        if d == "block":                       # a card put into a reader that was already there
+            out.append(tuple(_read(os.path.join(sysfs, d, n, "size")) for n in names if n.startswith("sd")))
+    return out
+
+
 LABEL = {"keyboard": "Keyboard", "wifi": "Wi-Fi adapter", "bluetooth": "Bluetooth adapter", "drive": "USB drive", "sdr": "SDR",
          "flipper": "Flipper Zero", "usb": "USB device"}
 
@@ -128,12 +142,19 @@ class Watcher:
 
     def _run(self):
         try:
+            mark = signature(self.sysfs)
             last = scan(self.sysfs)
         except OSError:
             return
         prev = dict(last)
+        settled = 0
         while not self._stop.wait(self.interval):
             try:
+                new = signature(self.sysfs)
+                settled = settled + 1 if new == mark else 0
+                mark = new
+                if settled > 3:            # nothing was plugged in or out: no need to read every device again
+                    continue
                 now = scan(self.sysfs)
             except OSError:
                 continue

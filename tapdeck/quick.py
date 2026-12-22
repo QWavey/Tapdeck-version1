@@ -442,7 +442,8 @@ class QuickPanel(tk.Frame):
             ok, msg, script = res
             if not ok and script:
                 app.as_root("change the performance mode", script,
-                            lambda rc, o: app.toast("Mode: " + name if rc == 0 else o[-90:]))
+                            lambda rc, o: (app.toast("Mode: " + name if rc == 0 else o[-90:]), self.refresh("perf")),
+                            on_cancel=lambda: self.refresh("perf"))
             else:
                 app.toast("Mode: " + name if ok else msg[:90])
         app.bg(lambda: perf.set_mode(d.get("how"), mode), done)
