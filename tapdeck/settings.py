@@ -36,6 +36,7 @@ DEFAULTS = {
     "tap_sound": "medium",      # off | low | medium | high
     "key_sounds": True,         # typing sounds (physical and on-screen keyboard), as loud as the tap sound
     "osk_asked": False,
+    "update_seen": "",          # end of the last system update whose result was shown
     "saver_secs": 300,          # Tapdeck's own screen saver after this many quiet seconds (0 = never)
     "saver_lock": False,        # ask for the password when the screen saver ends
     "keep_cool": True,          # the desktop's invisible background work pauses while Tapdeck runs (cool.py)

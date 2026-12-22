@@ -4,11 +4,13 @@ They are not `app.overlay` (pages and background work may close that at any time
 lock screen gets touches and keys. Like every lock screen that is an ordinary window it keeps other people
 off the device in daily life; it is no protection against someone who restarts it.
 """
+import json
 import os
 import time
 import tkinter as tk
 
 from . import anim
+from .keynav import type_into
 from .ui import Button, Keyboard, Pressable, draw_icon, round_rect
 
 SAVER_OPTS = [(0, "Never"), (120, "2 min"), (300, "5 min"), (600, "10 min"), (1800, "30 min")]
@@ -66,8 +68,8 @@ class Cover:
         self.prompt = None           # the power button window
         self.jobs = {}
         self.since = 0.0
-        self.fails = 0
-        self.blocked_until = 0.0
+        self.before = None           # the text field or terminal that had the keyboard
+        self.fails, self.blocked_until = self._load_fails()
 
     # ------------------------------------------------------------ helpers
     def _after(self, name, ms, fn):
@@ -80,9 +82,40 @@ class Cover:
             if job:
                 self.root.after_cancel(job)
 
+    def _load_fails(self):
+        """Wrong tries so far: restarting Tapdeck must not start counting anew."""
+        if self.app.preview:
+            return 0, 0.0
+        try:
+            with open(lock_file()) as fh:
+                d = json.load(fh)
+            return int(d["fails"]), min(float(d["until"]), time.monotonic() + 60)
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0, 0.0
+
+    def open(self):
+        return self.win is not None or self.prompt is not None
+
+    def hold(self, focus=False):
+        """Something opened in Tapdeck meanwhile: what covers it stays on top."""
+        top = self.prompt or self.win
+        for w in (self.win, self.prompt):
+            if w is not None and w.winfo_exists():
+                tk.Misc.tkraise(w)
+        if focus and top is not None and top.winfo_exists():
+            (self.entry if self.mode == "lock" and self.prompt is None else
+             self.canvas if self.mode in ("saver", "off") and self.prompt is None else top).focus_force()
+
     def _come_front(self):
         """Over an app that is in front, too."""
         app = self.app
+        last = getattr(app, "_last_focus", None)
+        if last is not None and last.winfo_exists() and not any(
+                w is not None and str(last).startswith(str(w)) for w in (self.win, self.prompt)):
+            self.before = last
+        ov = app.overlay
+        if ov is not None and (hasattr(ov, "hide") or hasattr(ov, "under")):
+            app.close_overlay(animate=False)     # quick panel and floating windows hold the touch screen
         self.was_aside = self.was_aside or bool(getattr(app, "_aside", False))
         try:
             self.root.deiconify()
@@ -93,20 +126,26 @@ class Cover:
             pass
 
     def _go_back(self):
-        """Nothing of ours is open any more: the app that was in front comes back."""
-        if self.win is None and self.prompt is None and self.was_aside:
-            self.was_aside = False
+        """Nothing of ours is open any more: the app that was in front comes back, and Tapdeck is above
+        other windows only if you want it to be."""
+        if self.open():
+            return
+        aside, self.was_aside = self.was_aside, False
+        if aside:
             self.app.step_aside()
-            try:
-                self.root.attributes("-topmost", False)
+        try:
+            self.root.attributes("-topmost", bool(self.app.s["on_top"]) and not aside)
+            if aside:
                 self.root.lower()
-            except tk.TclError:
-                pass
+        except tk.TclError:
+            pass
 
     def _frame(self, bg):
         f = tk.Frame(self.root, bg=bg)
         f.place(relx=0, rely=0, relwidth=1, relheight=1)
         tk.Misc.tkraise(f)
+        if Pressable.gestures:
+            Pressable.gestures.sheet = None
         self._grab(f)
         return f
 
@@ -144,7 +183,8 @@ class Cover:
         cv.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.canvas, self.place_n = cv, 0
         cv.bind("<Configure>", lambda e: self._draw_clock(move=False))
-        cv.bind("<ButtonRelease-1>", lambda e: self.wake())
+        for w in (cv, f):                        # (f gets the taps on anything that opened under it)
+            w.bind("<ButtonRelease-1>", lambda e: self.wake())
         cv.bind("<KeyPress>", lambda e: (self.wake(), "break")[1])
         cv.focus_force()
         if off:
@@ -235,6 +275,7 @@ class Cover:
         self.msg = tk.Label(mid, text="Your login password", bg=p["bar"], fg=p["mut"], font=app.f_small)
         self.msg.pack(pady=(2, 0))
         Keyboard(f, p, self._key, font=app.f_bold, small=app.f_small, key_h=42, enter_label="Unlock").pack(side="bottom", fill="x")
+        self.entry.bind("<KeyPress>", lambda e: self._after("idle", 60000, self.show_saver))
         self.entry.bind("<Return>", lambda e: (self._try(), "break")[1])
         self.entry.bind("<Escape>", lambda e: (self.show_saver(), "break")[1])
         self.entry.focus_force()
@@ -247,10 +288,10 @@ class Cover:
         if k == "\n":
             self._try()
             return
-        self.var.set(self.var.get()[:-1] if k == "\b" else self.var.get() + k)
-        self.entry.icursor("end")
+        type_into(self.entry, k)
 
     def _try(self):
+        self._after("idle", 60000, self.show_saver)
         wait = self.blocked_until - time.monotonic()
         pw = self.var.get()
         if self.busy or not pw or wait > 0:
@@ -260,9 +301,9 @@ class Cover:
         win = self.win
 
         def done(ok):
-            self.busy = False
             if self.win is not win or self.mode != "lock":
                 return
+            self.busy = False
             if ok is True:
                 self.fails = 0
                 self.unlock()
@@ -271,6 +312,7 @@ class Cover:
             self.fails += 1
             pause = 0 if self.fails < 3 else min(60, 5 * 2 ** (self.fails - 3))
             self.blocked_until = time.monotonic() + pause
+            self._remember(True)
             self.msg.configure(text="Wrong password" + (f". Try again in {pause} s" if pause else ""), fg="#f0524f")
         self.app.check_login(pw, done)
 
@@ -316,7 +358,7 @@ class Cover:
             if on:
                 os.makedirs(os.path.dirname(lock_file()), exist_ok=True)
                 with open(lock_file(), "w") as fh:
-                    fh.write("1")
+                    json.dump({"fails": self.fails, "until": self.blocked_until}, fh)
             elif os.path.exists(lock_file()):
                 os.remove(lock_file())
         except OSError:
@@ -335,19 +377,12 @@ class Cover:
         self._go_back()
 
     def _refocus(self):
-        app = self.app
         try:
-            last = getattr(app, "_last_focus", None)
+            last, self.before = self.before, None
             (last if last is not None and last.winfo_exists() else self.root).focus_force()
         except tk.TclError:
             pass
-        if app.overlay is not None and hasattr(app.overlay, "grab_set"):
-            try:
-                if hasattr(app.overlay, "hide") or hasattr(app.overlay, "under"):
-                    app.overlay.grab_set()                # the quick panel or its window was open
-            except tk.TclError:
-                pass
-        app._back_again()
+        self.app._back_again()
 
     # ------------------------------------------------------------ power button
     def power_pressed(self):
@@ -384,6 +419,10 @@ class Cover:
                 if remember.value:
                     app.s.set("power_button", what)
                 self.close_prompt(back=what == "sleep")
+                if what != "sleep" and self.win is None:
+                    self.was_aside = False       # the password question may follow: Tapdeck stays in front
+                    self._refocus()
+                    self._go_back()
                 self.do(what)
             BigChoice(row, p, icon, text, pick, app.f_bold, danger=what == "poweroff").grid(
                 row=0, column=i, sticky="ew", padx=(0 if i == 0 else 5, 0 if i == 2 else 5))

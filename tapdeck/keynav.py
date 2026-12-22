@@ -1,15 +1,37 @@
 """Physical-keyboard navigation: arrows move a highlight between tiles and buttons,
 Tab / Shift+Tab step in reading order, Enter or Space presses, Backspace goes back.
 Text fields keep their own keys."""
+import time
 import tkinter as tk
 
 from .ui import Pressable, ScrollArea
 
 
+def type_into(entry, k):
+    """A key of the on-screen keyboard: like a real one, at the cursor and over a marked part."""
+    if entry.selection_present():
+        entry.delete("sel.first", "sel.last")
+        if k == "\b":
+            return
+    if k == "\b":
+        i = entry.index("insert")
+        if i > 0:
+            entry.delete(i - 1)
+    else:
+        entry.insert("insert", k)
+    if entry.index("insert") == entry.index("end"):
+        entry.xview_moveto(1.0)
+
+
 class KeyNav:
+    PRESS = ("Return", "KP_Enter", "space")
+
     def __init__(self, app):
         self.app = app
         self.focus = None
+        self._held, self._up = (None, 0.0), None
+        for key in self.PRESS:
+            app.root.bind(f"<KeyRelease-{key}>", lambda e: setattr(self, "_up", e.time), add="+")
         r = app.root
         for key, fn in (("<Up>", lambda: self.move(0, -1)), ("<Down>", lambda: self.move(0, 1)),
                         ("<Left>", lambda: self.move(-1, 0)), ("<Right>", lambda: self.move(1, 0)),
@@ -29,12 +51,25 @@ class KeyNav:
                 return "break"       # the Terminal page: arrows, Enter, Backspace go to the shell
             if getattr(self.app, "page_key", None) and self.app.page_key(e):
                 return "break"       # e.g. Backspace edits the Files filter
+            if e.keysym in self.PRESS:
+                # a key held down repeats: it presses once, not also the first button of the next page
+                # (X11 sends a release and a press at the same moment for that, Windows only presses)
+                (last, t), up = self._held, self._up
+                self._held, self._up = (e.keysym, time.monotonic()), None
+                if last == e.keysym and time.monotonic() - t < 1.0 and (up is None or 0 <= e.time - up < 4):
+                    return "break"
             fn()
             return "break"
         return handler
 
     # ---------------- candidates
+    def _prompt(self):
+        """The power button window: then the keys belong to it alone."""
+        return getattr(getattr(self.app, "cover", None), "prompt", None)
+
     def _scope(self):
+        if self._prompt() is not None:
+            return self._prompt()
         return self.app.overlay if self.app.overlay is not None else self.app.root
 
     def candidates(self):
@@ -98,7 +133,7 @@ class KeyNav:
     def _quick(self):
         """The quick-settings panel, when it is the open overlay."""
         q = getattr(self.app, "quick_ctl", None)
-        return q if q and self.app.overlay is not None and q.get("ov") is self.app.overlay else None
+        return q if q and self._prompt() is None and self.app.overlay is not None and q.get("ov") is self.app.overlay else None
 
     def move(self, dx, dy):
         cands = self.candidates()
@@ -109,7 +144,7 @@ class KeyNav:
             quick["close"]()
             return
         # Up on the top row of a page slides the quick panel down, like swiping down
-        if dy < 0 and self.app.overlay is None and self._valid() and \
+        if dy < 0 and self.app.overlay is None and self._prompt() is None and self._valid() and \
                 self._best(cands, *self._center(self.focus), dx, dy) is None:
             self.app.open_quick()
             return
@@ -162,9 +197,10 @@ class KeyNav:
             w.press_t = 1.0
             w.redraw()
             w._animate_press(0.0, 200)
+            Pressable.last_tap = w              # Back marks it again, like after a tap
             self.app.root.after(60, w._fire)
         else:
-            self.move(0, 1)
+            self.step(1)
 
     def _reveal(self, w):
         area = self._area(w)
@@ -200,4 +236,4 @@ class KeyNav:
             self._set(best, sound=False)
 
     def reset(self):
-        self.focus = None
+        self._set(None)                         # also takes the ring off the nav bar and the quick panel

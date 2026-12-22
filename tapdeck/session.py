@@ -61,18 +61,27 @@ def desktop_can_lock():
 
 def saver_settings():
     """{setting: value}: the desktop's own screen saver and lock stay off while Tapdeck has its own."""
-    from .guard import GSetting, KSetting, XfSetting
+    from .guard import GSetting, KSetting, XBlank, XfSetting
     d = _desktop()
+    x = {XBlank(): XBlank.OFF}             # X11's own timer would switch the screen off earlier
     if "GNOME" in d:
-        return {GSetting("org.gnome.desktop.session", "idle-delay"): "uint32 0",
+        return {**x, GSetting("org.gnome.desktop.session", "idle-delay"): "uint32 0",
                 GSetting("org.gnome.desktop.screensaver", "idle-activation-enabled"): "false",
                 GSetting("org.gnome.desktop.screensaver", "lock-enabled"): "false"}
     if "XFCE" in d:
-        return {XfSetting("xfce4-screensaver", "/saver/enabled", "bool"): "false",
+        return {**x, XfSetting("xfce4-screensaver", "/saver/enabled", "bool"): "false",
                 XfSetting("xfce4-power-manager", "/xfce4-power-manager/dpms-enabled", "bool"): "false"}
     if "KDE" in d:
-        return {KSetting("kscreenlockerrc", ["Daemon"], "Autolock"): "false"}
-    return {}
+        return {**x, KSetting("kscreenlockerrc", ["Daemon"], "Autolock"): "false"}
+    return x
+
+
+def saver_reload():
+    """KDE's lock reads its settings only when told."""
+    tool = shutil.which("qdbus6") or shutil.which("qdbus")
+    if "KDE" in _desktop() and tool:
+        return [[tool, "org.kde.screensaver", "/ScreenSaver", "configure"]]
+    return []
 
 
 def logout():
@@ -165,17 +174,21 @@ def screenshot():
 
 
 # ------------------------------------------------------------ connection test
-def _gateway():
+def _gateway(path="/proc/net/route"):
+    """Address of the router; "" = connected without one (a VPN, a cable to another computer)."""
+    best, direct = None, False
     try:
-        with open("/proc/net/route") as fh:
+        with open(path) as fh:
             for line in fh.readlines()[1:]:
                 f = line.split()
-                if len(f) > 2 and f[1] == "00000000":
-                    g = int(f[2], 16)
-                    return socket.inet_ntoa(g.to_bytes(4, "little"))
-    except OSError:
+                if len(f) > 7 and f[1] == "00000000" and f[7] == "00000000":
+                    if f[2] == "00000000":
+                        direct = True
+                    elif best is None or int(f[6]) < best[0]:
+                        best = int(f[6]), socket.inet_ntoa(int(f[2], 16).to_bytes(4, "little"))
+    except (OSError, ValueError):
         pass
-    return None
+    return best[1] if best else "" if direct else None
 
 
 def _ping(host):
@@ -194,7 +207,7 @@ def connection_test():
     if gw:
         ok, d = _ping(gw)
         res.append(("Router " + gw, ok, d))
-    else:
+    elif gw is None:
         res.append(("Router", False, "no default route (not connected?)"))
     try:
         t0 = time.monotonic()

@@ -28,7 +28,7 @@ class UserService:
         if value == "off":
             return ["systemctl", "--user", "mask", "--runtime", "--now", u]
         # started again only when it belongs to this login anyway
-        return ["sh", "-c", f"systemctl --user unmask --runtime {u}; systemctl --user start {u}"]
+        return ["sh", "-c", f"systemctl --user unmask --runtime {u} && {{ systemctl --user start {u}; true; }}"]
 
 
 class Baloo:

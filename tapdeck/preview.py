@@ -373,6 +373,12 @@ class PreviewMonitor:
 
 
 class PreviewSession:
+    def saver_settings(self):
+        return {}
+
+    def saver_reload(self):
+        return []
+
     def lock(self):
         time.sleep(0.3)
         return True, ""

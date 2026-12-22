@@ -5,6 +5,7 @@ Tapdeck crashed or was killed, so the desktop never stays changed without Tapdec
 """
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -44,11 +45,36 @@ class XfSetting:
         if not shutil.which("xfconf-query"):
             return None
         rc, out = run_user(["xfconf-query", "-c", self.channel, "-p", self.prop], timeout=5)
-        return out.strip() if rc == 0 else ""            # "" = not set
+        if rc == 0:
+            return out.strip()
+        return "" if "does not exist" in out else None    # "" = not set; anything else: hands off
 
     def write(self, value):
         base = ["xfconf-query", "-c", self.channel, "-p", self.prop]
         return base + (["-r"] if value == "" else ["-n", "-t", self.kind, "-s", value])
+
+
+class XBlank:
+    """X11: the X server's own screen saver and screen-off timer (xset), as one value."""
+    id = "xset"
+    OFF = "0 0 no 0 0 0 off"          # timeout, cycle, blank, standby, suspend, off, enabled
+
+    def read(self):
+        if os.environ.get("XDG_SESSION_TYPE") == "wayland" or not os.environ.get("DISPLAY") or not shutil.which("xset"):
+            return None
+        rc, out = run_user(["xset", "q"], timeout=5)
+        s = re.search(r"timeout:\s*(\d+)\s+cycle:\s*(\d+)", out)
+        if rc != 0 or not s:
+            return None
+        d = re.search(r"Standby:\s*(\d+)\s+Suspend:\s*(\d+)\s+Off:\s*(\d+)", out)
+        blank = re.search(r"prefer blanking:\s*(yes|no)", out)
+        return " ".join([*s.groups(), blank.group(1) if blank else "yes", *(d.groups() if d else "000"),
+                         "on" if "DPMS is Enabled" in out else "off"])
+
+    def write(self, value):
+        t, c, blank, a, b, o, on = value.split()
+        return ["sh", "-c", f"xset s {t} {c}; xset s {'blank' if blank == 'yes' else 'noblank'}; "
+                            f"xset dpms {a} {b} {o}; xset {'+' if on == 'on' else '-'}dpms; true"]
 
 
 class KSetting:
@@ -79,6 +105,7 @@ class Guard:
         self.before = {}            # id -> [setting's write command for the old value]
         self.inhibit = None         # what logind must leave to us, e.g. "handle-power-key"
         self.after = []             # extra commands to run after restoring
+        self.closed = False         # Tapdeck is closing: change nothing any more
 
     def _load(self):
         """Old values a crashed or killed Tapdeck did not get to put back (e.g. the battery ran empty)."""
@@ -107,6 +134,8 @@ class Guard:
             self.wait_for_old()
             self.before = self._load().get("before") or {}
         changed, todo = [], []
+        if self.closed:
+            return changed
         for st, value in wanted.items():
             now = st.read()
             if now is None:
@@ -123,11 +152,16 @@ class Guard:
                 self.after.append(list(cmd))
         self._watch()                       # first the one who restores, then the change
         for cmd in todo:
+            if self.closed:
+                break
             run_user(cmd, timeout=6)
         return changed
 
     def give_back(self, ids):
         """Restore only these settings now (e.g. the user switched the feature off)."""
+        if self.proc is None and not self.before:       # what a crashed Tapdeck or a power cut left
+            self.wait_for_old()
+            self.before = self._load().get("before") or {}
         for i in ids:
             cmd = self.before.pop(i, None)
             if cmd:
@@ -135,8 +169,13 @@ class Guard:
         self._watch()
 
     def script(self):
-        cmds = [shlex.join(c) + " >/dev/null 2>&1" for c in list(self.before.values()) + self.after]
-        return "\n".join(['r=$(cat)', '[ "$r" = keep ] && exit 0'] + cmds + ["rm -f " + shlex.quote(self.state)])
+        # At logout or power off everything gets a TERM at the same moment: ignore it and finish. When a
+        # value could not be put back any more, the state file stays and the next Tapdeck does it.
+        quiet = " >/dev/null 2>&1"
+        return "\n".join(["trap '' TERM HUP INT", "r=$(cat)", '[ "$r" = keep ] && exit 0', "ok=1"]
+                         + [shlex.join(c) + quiet + " || ok=0" for c in self.before.values()]
+                         + [shlex.join(c) + quiet for c in self.after]
+                         + ["[ $ok = 1 ] && rm -f " + shlex.quote(self.state)])
 
     def _watch(self):
         """(Re)start the waiting process with the present list."""
@@ -156,7 +195,14 @@ class Guard:
                 tmp = self.state + ".new"
                 with open(tmp, "w", encoding="utf-8") as fh:
                     json.dump({"pid": self.proc.pid, "before": self.before}, fh)
+                    fh.flush()
+                    os.fsync(fh.fileno())           # on the disk before anything is changed (power cut)
                 os.replace(tmp, self.state)
+        elif old is not None:                       # everything is given back: forget the old values
+            try:
+                os.remove(self.state)
+            except OSError:
+                pass
         if old is not None:
             self._end(old, b"keep")
 

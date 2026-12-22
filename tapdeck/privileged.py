@@ -4,11 +4,15 @@ The sudo password is typed into Tapdeck once, checked with `sudo -v`, and kept i
 for this session only (never written to disk). It is handed to sudo on stdin (`sudo -S`).
 """
 import os
+import re
 import subprocess
 import threading
 
 AUTH_ERRORS = ("not authorized", "insufficient privileges", "permission denied", "operation not permitted",
                "not permitted", "access denied")
+
+
+REJECTED = re.compile(r"^sudo: .*incorrect password attempt")
 
 
 def _is_root():
@@ -66,6 +70,7 @@ class Root:
         stdin_text reaches the script's stdin (after sudo has read the password line), so
         secrets can be passed with `read -r VAR` instead of on a command line."""
         argv, stdin = self._argv(script)
+        used = self.password if stdin else None
         if stdin_text:
             stdin = (stdin or "") + stdin_text
         full_env = dict(os.environ, **PARSE_ENV, **(env or {}))
@@ -88,6 +93,10 @@ class Root:
             except OSError as exc:
                 lines.append(str(exc))
                 rc = 127
+            if used is not None and rc == 1 and any(REJECTED.match(line) for line in lines):
+                if self.password == used:
+                    self.password = None            # it was changed: ask again next time
+                lines = ["Your password was changed. Try again, Tapdeck asks for the new one."]
             if on_done:
                 _safe_after(self.tk, on_done, rc, "\n".join(lines))
         threading.Thread(target=work, daemon=True).start()

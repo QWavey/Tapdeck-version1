@@ -144,6 +144,34 @@ class GuardTests(unittest.TestCase):
         p.stdout.close()
         self.until("a", "'interactive'")
 
+    def test_nothing_left_means_no_state_file(self):
+        g = guard.Guard(self.dir.name + "/state.json")
+        g.take({self.a: "'nothing'"})
+        g.give_back([self.a.id])
+        self.assertFalse(os.path.exists(g.state))
+        self.put("a", "'suspend'")                         # the user's own new choice
+        g.take({self.a: "'nothing'"})
+        g.release(wait=3)
+        self.until("a", "'suspend'")
+
+    def test_switched_off_after_a_power_cut(self):
+        state = self.dir.name + "/state.json"
+        with open(state, "w") as fh:
+            json.dump({"pid": 999999999, "before": {self.a.id: self.a.write("'interactive'")}}, fh)
+        self.put("a", "'nothing'")
+        guard.Guard(state).give_back([self.a.id])
+        self.assertEqual(self.get("a"), "'interactive'")
+
+    def test_logout_signals_do_not_stop_the_restoring(self):
+        import signal
+        g = guard.Guard(self.dir.name + "/state.json")
+        g.take({self.a: "'nothing'"})
+        time.sleep(0.2)
+        os.killpg(g.proc.pid, signal.SIGTERM)
+        time.sleep(0.2)
+        g.release(wait=3)
+        self.until("a", "'interactive'")
+
     def test_power_cut_keeps_the_real_old_value(self):
         state = self.dir.name + "/state.json"
         with open(state, "w") as fh:
@@ -173,6 +201,39 @@ class CoolTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    def test_router(self):
+        head = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+        rows = {"192.168.1.1": "wlan0 00000000 0101A8C0 0003 0 0 600 00000000 0 0 0\n",
+                "10.0.0.1": "eth0 00000000 0100000A 0003 0 0 100 00000000 0 0 0\n"}
+        vpn = "tun0 00000000 00000000 0001 0 0 50 00000080 0 0 0\ntun0 00000000 00000000 0001 0 0 50 00000000 0 0 0\n"
+        with tempfile.TemporaryDirectory() as d:
+            for text, want in ((head, None), (head + vpn, ""), (head + vpn + "".join(rows.values()), "10.0.0.1"),
+                               (head + rows["192.168.1.1"], "192.168.1.1")):
+                with open(d + "/route", "w") as fh:
+                    fh.write(text)
+                self.assertEqual(session._gateway(d + "/route"), want)
+
+    def test_x11_timer_there_and_back(self):
+        x = guard.XBlank()
+        q = ("Screen Saver:\n  prefer blanking:  yes    allow exposures:  yes\n  timeout:  600    cycle:  300\n"
+             "DPMS (Display Power Management Signaling):\n  Standby: 700    Suspend: 800    Off: 900\n  DPMS is Enabled\n")
+        with mock.patch.object(guard.shutil, "which", lambda n: "/usr/bin/" + n), \
+                mock.patch.dict(os.environ, {"DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"}), \
+                mock.patch.object(guard, "run_user", lambda *a, **k: (0, q)):
+            self.assertEqual(x.read(), "600 300 yes 700 800 900 on")
+        self.assertIn("xset dpms 700 800 900; xset +dpms", x.write("600 300 yes 700 800 900 on")[-1])
+        self.assertIn("xset -dpms", x.write(x.OFF)[-1])
+
+    def test_biggest_partition(self):
+        from tapdeck.app import biggest_partition
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(biggest_partition("sda", d), "sda")
+            for n, size in (("sda1", 500), ("sda2", 90000), ("sda3", 7)):
+                os.makedirs(f"{d}/sda/{n}")
+                with open(f"{d}/sda/{n}/size", "w") as fh:
+                    fh.write(str(size))
+            self.assertEqual(biggest_partition("sda", d), "sda2")
+
     def test_display_power_per_desktop(self):
         with mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n):
             with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "GNOME", "XDG_SESSION_TYPE": "wayland"}):
@@ -308,6 +369,77 @@ class CoverTests(unittest.TestCase):
         c.wake()
         self.assertEqual(c.mode, "lock")
         c.unlock()
+
+    def test_leaves_no_trace(self):
+        """Not above other windows afterwards, and the text field has the keyboard again."""
+        a, c = self.app, self.app.cover
+        a.ask_text("Name", "Your name", on_submit=lambda t, d: None)
+        self.pump(0.2)
+        entry = self.root.focus_get()
+        for show, end in ((c.show_saver, c.wake), (c.show_prompt, c.close_prompt), (c.show_lock, c.unlock)):
+            show()
+            self.pump(0.2)
+            self.assertIsNot(self.root.focus_get(), entry)
+            end()
+            self.pump(0.2)
+            self.assertFalse(bool(self.root.attributes("-topmost")))
+            self.assertIs(self.root.focus_get(), entry)
+
+    def test_keys_belong_to_the_power_window(self):
+        a, c = self.app, self.app.cover
+        a.go("terminal")
+        self.pump(0.4)
+        sent = []
+        a.current_page.session().write = sent.append
+        c.show_prompt()
+        self.pump(0.3)
+        for k in ("a", "Return"):                              # Return chooses the first button
+            c.prompt.event_generate(f"<KeyPress-{k}>")
+            c.prompt.event_generate(f"<KeyRelease-{k}>")
+        self.assertEqual((sent, a.stack[-1][0]), ([], "terminal"))
+        self.assertIs(a.keynav.focus, self.choice("Shut down"))
+        c.prompt.event_generate("<KeyPress-Right>")
+        self.assertIs(a.keynav.focus, self.choice("Sleep"))
+        c.prompt.event_generate("<KeyPress-BackSpace>")
+        self.assertIsNone(c.prompt)
+
+    def test_dialog_under_the_saver(self):
+        c = self.app.cover
+        c.show_saver()
+        self.app.confirm("From the background", "text", "OK", lambda: None)
+        self.pump(0.2)
+        self.assertEqual(self.root.winfo_children()[-1] is c.win or self.root.focus_get() is c.canvas, True)
+        c.win.event_generate("<ButtonRelease-1>", x=5, y=5)
+        self.assertIsNone(c.mode)
+
+    def test_cancel_runs_once_however_a_dialog_goes(self):
+        a, n = self.app, []
+        def ask(**kw):  # noqa: E306
+            return a.ask_text("t", "p", on_submit=lambda t, d: d.close(), on_cancel=lambda: n.append(1), **kw)
+        for leave, times in ((lambda d: d.cancel(), 1), (lambda d: a.back(), 1), (lambda d: a.go("wifi"), 1),
+                             (lambda d: a.confirm("x", "y", "z", lambda: None), 1), (lambda d: d.submit(), 0)):
+            n.clear()
+            leave(ask())
+            self.pump(0.1)
+            self.assertEqual(len(n), times)
+
+    def test_on_screen_keys_type_at_the_cursor(self):
+        d = self.app.ask_text("t", "p", on_submit=lambda t, d: None, initial="abcd")
+        d.entry.icursor(2)
+        d.key("X")
+        d.key("\b")
+        d.key("\b")
+        self.assertEqual(d.var.get(), "acd")
+        d.entry.selection_range(0, 2)
+        d.key("Z")
+        self.assertEqual(d.var.get(), "Zd")
+
+    def test_same_page_twice_is_one_step(self):
+        a = self.app
+        a.go("home", reset=True)
+        a.go("wifi")
+        a.go("wifi")
+        self.assertEqual([p for p, _ in a.stack], ["home", "wifi"])
 
     def test_hidden_quick_panel_never_peeks_out(self):
         from tapdeck.quick import panel
