@@ -48,7 +48,8 @@ class TerminalPage:
         # top bar: tabs, new, keyboard, more
         self.top = tk.Frame(app.body, bg=CHROME)
         self.top.pack(fill="x")
-        self.canvas = tk.Canvas(app.body, bg=TBG, highlightthickness=0, takefocus=1)
+        # takefocus=0: Tab in a dialog over this page must not lead here (a password would go to the shell)
+        self.canvas = tk.Canvas(app.body, bg=TBG, highlightthickness=0, takefocus=0)
         self.bottom = tk.Frame(app.body, bg=CHROME)
         self.bottom.pack(side="bottom", fill="x")
         self.canvas.pack(fill="both", expand=True)
@@ -60,6 +61,8 @@ class TerminalPage:
         self.canvas.bind("<B1-Motion>", self._drag)
         self.canvas.bind("<ButtonRelease-1>", self._release)
         self._grab_keys()
+        for s in app.sessions:
+            s.hold_view(False)                   # a marking ends with the page it was made on
         if not app.sessions:
             app.term_new("Shell", None, show=False)
         self._tabs()
@@ -82,6 +85,8 @@ class TerminalPage:
 
     # ---------------- bars
     def _tabs(self):
+        if not self.top.winfo_exists():
+            return                               # asked for by _draw just before the page was left
         a, p = self.app, self.app.pal
         for w in self.top.winfo_children():
             w.destroy()
@@ -97,7 +102,7 @@ class TerminalPage:
                    height=36, width=92, bg=CHROME, command=lambda i=i: self._switch(i),
                    on_long=lambda s=s: self._tab_menu(s)).pack(side="left", padx=(4, 0), pady=3)
         Button(self.top, p, "+", font=a.f_bold, height=36, width=40, bg=CHROME,
-               command=lambda: (a.term_new("Shell", None, show=False), self._switch(len(a.sessions) - 1))).pack(side="left", padx=4)
+               command=self._new_tab).pack(side="left", padx=4)
         Button(self.top, p, "⋯", font=a.f_bold, height=36, width=44, bg=CHROME, command=self._more).pack(side="right", padx=(0, 4))
         Button(self.top, p, "Kill", kind="danger", font=a.f_small, height=36, width=52, bg=CHROME,
                command=self._kill).pack(side="right", padx=(4, 0))
@@ -105,6 +110,12 @@ class TerminalPage:
                command=self._elevate).pack(side="right", padx=(4, 0))
         Button(self.top, p, "", icon="kbd", kind="primary" if self.kb_on else "normal", font=a.f_bold, height=36,
                width=50, bg=CHROME, command=self._toggle_kb).pack(side="right", padx=4)
+
+    def _new_tab(self):
+        a = self.app
+        a.term_new("Shell", None, show=False)
+        # (with six tabs the oldest finished one was closed, and that built this page anew)
+        a.current_page._switch(a.term_cur)
 
     def _keyrow(self):
         a, p = self.app, self.app.pal
@@ -175,15 +186,18 @@ class TerminalPage:
         a, s = self.app, self.session()
         if s is None:
             return
-        if getattr(s, "is_root", False):
+        if s.alive and getattr(s, "is_root", False):
             a.toast("This session already runs as root")
             return
         if s.command is None and s.alive:
+            if not (s.at_shell() or term.on_input_line(s.screen)):       # (the second: a shell in a shell)
+                a.toast("A program is running here. Leave it first, or open a new tab.")
+                return
             s.write(b"sudo -i\r")
             self._wake()
             self._grab_keys()
             return
-        cmd = s.command or ""
+        cmd = "sudo -i" if s.command is None else s.command
         if not cmd.startswith("sudo "):
             cmd = "sudo " + cmd
         a.term_new(f"# {s.title}", cmd)
@@ -217,11 +231,20 @@ class TerminalPage:
             self._wake()
         self._grab_keys()
 
-    def _snippets(self):
+    @staticmethod
+    def _snippet_page(snips, start, kind, tap, turn):
+        """8 commands fit in the window; with more: 7 and a button that shows the next ones."""
+        shown = snips if len(snips) <= 8 else snips[start:start + 7]
+        acts = [(c if len(c) <= 34 else c[:33] + "…", kind, lambda c=c: tap(c)) for c in shown]
+        if len(snips) > 8:
+            acts.append(("More…", "normal", lambda: turn(start + 7 if start + 7 < len(snips) else 0)))
+        return acts
+
+    def _snippets(self, start=0):
         """Your own saved commands: tap one to type it (no Enter, so you can still edit it)."""
         a = self.app
         snips = list(a.s["snippets"])
-        acts = [(c if len(c) <= 34 else c[:33] + "…", "normal", lambda c=c: self._type(c)) for c in snips[:8]]
+        acts = self._snippet_page(snips, start, "normal", self._type, self._snippets)
         acts.append(("Save a new command…", "primary", self._add_snippet))
         if snips:
             acts.append(("Remove one…", "normal", self._remove_snippet))
@@ -246,11 +269,13 @@ class TerminalPage:
                 a.toast("Saved: Terminal ⋯ → Saved commands")
         a.ask_text("Save a command", "The command, exactly as you would type it", on_submit=done, ok_label="Save")
 
-    def _remove_snippet(self):
+    def _remove_snippet(self, start=0):
         a = self.app
-        acts = [(c if len(c) <= 34 else c[:33] + "…", "danger",
-                 lambda c=c: (a.s.set("snippets", [x for x in a.s["snippets"] if x != c]), a.toast("Removed")))
-                for c in a.s["snippets"][:8]]
+
+        def remove(c):
+            a.s.set("snippets", [x for x in a.s["snippets"] if x != c])
+            a.toast("Removed")
+        acts = self._snippet_page(list(a.s["snippets"]), start, "danger", remove, self._remove_snippet)
         a.sheet("Remove a saved command", "", acts, close_label="Cancel")
 
     def _save(self):
@@ -304,6 +329,8 @@ class TerminalPage:
         self._wake()
 
     def _key(self, e):
+        if self.app.overlay is not None or self.app.cover.prompt is not None:
+            return None                          # the keys belong to the dialog on top (KeyNav, Esc)
         # always "break": if anything in here failed, Tk would hand the key on to Tapdeck's
         # "type to search" (that is how typing ended up in Search instead of the shell)
         try:
@@ -337,7 +364,7 @@ class TerminalPage:
             return
         s = self.session()
         if key in term.ARROWS or key in term.SPECIAL:
-            data = term.key_bytes(key, "", app_cursor=bool(s and s.app_cursor()))
+            data = term.key_bytes(key, "", ctrl=self.ctrl, alt=self.alt, app_cursor=bool(s and s.app_cursor()))
         else:
             data = term.key_bytes("", key, ctrl=self.ctrl, alt=self.alt)
         self._send(data)
@@ -395,6 +422,12 @@ class TerminalPage:
         start = self._cell(e)
         self._hold_job = self.app.root.after(450, lambda: self._start_mark(start))
 
+    def _drawn(self, r):
+        """The cells of a row as they are on the display right now (what you see is what you mark). Cells,
+        not a string: a wide character has an empty second one."""
+        rows = getattr(self, "_rows", None) or []
+        return [cell[0] for cell in rows[r]] if r < len(rows) and rows[r] else []
+
     def _start_mark(self, cell):
         self._hold_job = None
         # mark the whole word under the finger at once, so you see the hold worked; on empty space: Paste
@@ -403,8 +436,7 @@ class TerminalPage:
         s = self.session()
         a = b = c
         if s is not None:
-            with s.lock:
-                line = s.screen.display[r] if r < len(s.screen.display) else ""
+            line = self._drawn(r)
             if c < len(line) and not line[c].isspace():
                 while a > 0 and not line[a - 1].isspace():
                     a -= 1
@@ -429,11 +461,17 @@ class TerminalPage:
         c = self.canvas
         c.delete("selbox")
         sel = getattr(self, "_sel", None)
+        s = self.session() if sel else None
+        held = getattr(self, "_held", None)
+        if held is not s:                        # the lines stay in view as long as something is marked
+            self._held = s
+            for x, on in ((held, False), (s, True)):
+                if x is not None:
+                    x.hold_view(on)
         if not sel:
             self._copy_mark_btn(False)
             return
         (r1, c1), (r2, c2) = sorted(sel)
-        s = self.session()
         cols = s.screen.columns if s else 80
         for r in range(r1, r2 + 1):
             a = c1 if r == r1 else 0
@@ -498,13 +536,10 @@ class TerminalPage:
         if s is None or not sel:
             return
         (r1, c1), (r2, c2) = sorted(sel)
-        with s.lock:
-            disp = list(s.screen.display)
         lines = []
         for r in range(r1, r2 + 1):
-            row = disp[r] if r < len(disp) else ""
-            part = row[c1 if r == r1 else 0:(c2 + 1) if r == r2 else len(row)]
-            lines.append(part.rstrip())
+            row = self._drawn(r)
+            lines.append("".join(row[c1 if r == r1 else 0:(c2 + 1) if r == r2 else len(row)]).rstrip())
         text = "\n".join(lines)
         self.app.root.clipboard_clear()
         self.app.root.clipboard_append(text)
@@ -603,11 +638,10 @@ class TerminalPage:
         c = self.canvas
         with s.lock:
             s.dirty = False
-            buf = s.screen.buffer
             rows, cols = s.screen.lines, s.screen.columns
             cur = s.screen.cursor
-            lines = [[(ch.data, ch.fg, ch.bg, ch.bold, ch.reverse, ch.underscore) for ch in (buf[y][x] for x in range(cols))]
-                     for y in range(rows)]
+            lines = [[(ch.data, ch.fg, ch.bg, ch.bold, ch.reverse, ch.underscore) for ch in (row[x] for x in range(cols))]
+                     for row in s.screen.view()]
             # a root shell (after sudo -i / sudo su): paint 'root' green and mark the tab.
             # Prompts: bash 'root@host:~#', Kali zsh '┌──(root㉿kali)-[~]' on the line above the cursor.
             def mark(line):
@@ -620,24 +654,31 @@ class TerminalPage:
                     return True
                 return False
             rootish = [mark(line) for line in lines]
-            near = [y for y in (cur.y, cur.y - 1) if 0 <= y < rows]
-            cur_text = "".join(c[0] for c in lines[cur.y]) if 0 <= cur.y < rows else ""
+            at_bottom = not s.screen.back
             was_root = getattr(s, "is_root", False)
-            s.is_root = any(rootish[y] for y in near) or cur_text.lstrip().startswith("#") and "@" not in cur_text
-            if s.is_root != was_root:
+            # (a full-screen program or old lines say nothing about the shell: '#' starts comments too)
+            if at_bottom and s.screen.main is None and 0 <= cur.y < rows:
+                near = [y for y in (cur.y, cur.y - 1) if y >= 0]
+                before = "".join(c[0] for c in lines[cur.y][:cur.x])
+                # the bare '# ' prompt of sh, and what is typed after it
+                bare = before.strip() == "#" or was_root and before.startswith("# ") and "@" not in before
+                s.is_root = any(rootish[y] for y in near) or bare
+            if getattr(s, "is_root", False) != was_root:
                 self.app.root.after(0, self._tabs)
             cx, cy, hidden = cur.x, cur.y, cur.hidden
-            at_bottom = not getattr(s.screen, "history", None) or s.screen.history.position >= s.screen.history.size
         cache = getattr(self, "_rows", None)
         if cache is None or getattr(self, "_rows_for", None) is not s or len(cache) != rows:
             c.delete("all")
             cache = self._rows = [None] * rows
             self._rows_for = s
         ox, oy = 4, 3
+        sel, gone = sorted(getattr(self, "_sel", None) or ()), False
         for y, line in enumerate(lines):
             sig = tuple(line)
             if cache[y] == sig:
                 continue
+            if sel and cache[y] and sel[0][0] <= y <= sel[1][0] and [d[0] for d in cache[y]] != [d[0] for d in sig]:
+                gone = True
             cache[y] = sig
             tag = f"r{y}"
             c.delete(tag)
@@ -666,6 +707,9 @@ class TerminalPage:
                     c.create_text(px, py, text=t, anchor="nw", fill=fg, font=self.bold if bold else self.font, tags=tag)
                     if under:
                         c.create_line(px, py + self.ch - 2, px + len(t) * self.cw, py + self.ch - 2, fill=fg, tags=tag)
+        if gone and not getattr(self, "_selecting", False):
+            self._sel = None                     # other text is there now: the marking would copy that
+            self._show_mark()
         c.delete("cursor", "overlay")
         c.tag_raise("selbox")
         if not hidden and s.alive and at_bottom:
@@ -677,7 +721,7 @@ class TerminalPage:
         if not s.alive:
             w, h = c.winfo_width(), c.winfo_height()
             c.create_rectangle(0, h - 56, w, h, fill=CHROME, outline="", tags="overlay")
-            msg = "finished" if s.exit_code == 0 else f"ended (exit {s.exit_code})"
+            msg = "finished" if s.exit_code == 0 else "ended" if s.exit_code is None else f"ended (exit {s.exit_code})"
             c.create_text(12, h - 28, text=f"{s.title} {msg}", anchor="w", fill=TFG, font=self.app.f_bold, tags="overlay")
             c.create_text(w * 0.62, h - 28, text="Restart", fill="#4d9bff", font=self.app.f_bold, tags="overlay")
             c.create_text(w * 0.86, h - 28, text="Close", fill="#4d9bff", font=self.app.f_bold, tags="overlay")

@@ -86,6 +86,9 @@ def build_script(title, command, hold="auto"):
     q_title = shlex.quote(title)
     lines = [
         "#!/usr/bin/env bash",
+        # first, not last: a command with `exec` or a closed window never gets to the end (bash keeps the
+        # open file, so it can go already)
+        'rm -f -- "$0"',
         f"printf '\\033]0;%s\\007' {q_title}",
         "start=$SECONDS",
         command,
@@ -96,7 +99,6 @@ def build_script(title, command, hold="auto"):
         lines.append(msg)
     elif hold == "auto":
         lines.append(f'if [ "$rc" -ne 0 ] || [ $((SECONDS-start)) -lt 3 ]; then {msg}; fi')
-    lines.append('rm -f -- "$0"')
     return "\n".join(lines) + "\n"
 
 

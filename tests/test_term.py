@@ -23,12 +23,17 @@ class KeyTests(unittest.TestCase):
         self.assertEqual(term.key_bytes("ISO_Left_Tab", ""), b"\x1b[Z")
         self.assertEqual(term.key_bytes("KP_End", ""), b"\x1b[F")
 
+    def test_ctrl_with_an_umlaut_is_no_control_code(self):
+        """Ctrl+ä was Ctrl+D (closes the shell), Ctrl+ß an error."""
+        for ch, name in (("ä", "adiaeresis"), ("ü", "udiaeresis"), ("ß", "ssharp")):
+            self.assertEqual(term.key_bytes(name, ch, ctrl=True), ch.encode())
+
 
 @unittest.skipIf(term.pyte is None, "pyte not installed")
 class ScreenTests(unittest.TestCase):
     def test_shrink_keeps_top_and_cursor(self):
         s = term._screen(30, 10)
-        st = term.pyte.ByteStream(s)
+        st = term._stream(s)
         st.feed(b"a\r\nb\r\nc\r\n$ ")
         term.resize_screen(s, 6, 30)
         self.assertEqual([l.rstrip() for l in s.display][:4], ["a", "b", "c", "$"])
@@ -40,15 +45,15 @@ class ScreenTests(unittest.TestCase):
     def test_bare_lf_keeps_column(self):
         """No LNM: vim/nano move down with a bare LF and expect the column to stay."""
         s = term._screen(20, 4)
-        term.pyte.ByteStream(s).feed(b"abc\nX")
+        term._stream(s).feed(b"abc\nX")
         self.assertEqual(s.display[1].rstrip(), "   X")
 
     def test_resize_while_scrolled_back(self):
         s = term._screen(20, 6)
-        st = term.pyte.ByteStream(s)
+        st = term._stream(s)
         st.feed(b"".join(b"line%d\r\n" % i for i in range(30)) + b"$ ")
         s.prev_page()                               # looking at history ...
-        self.assertNotEqual(s.history.position, s.history.size)
+        self.assertNotEqual(s.back, 0)
         term.resize_screen(s, 4, 20)                # ... when the on-screen keyboard opens
         self.assertEqual(s.display[-1].rstrip(), "$")
         self.assertEqual(s.display[-2].rstrip(), "line29")
@@ -60,12 +65,12 @@ class ScreenTests(unittest.TestCase):
         fake = type("S", (), {})()
         fake.screen = term._screen(20, 4)
         self.assertFalse(term.Session.app_cursor(fake))
-        term.pyte.ByteStream(fake.screen).feed(b"\x1b[?1h")      # vim / less turn it on
+        term._stream(fake.screen).feed(b"\x1b[?1h")      # vim / less turn it on
         self.assertTrue(term.Session.app_cursor(fake))
 
     def test_full_text_includes_scrollback(self):
         s = term._screen(30, 5)
-        term.pyte.ByteStream(s).feed(b"".join(b"line %d\r\n" % i for i in range(40)) + b"$ ")
+        term._stream(s).feed(b"".join(b"line %d\r\n" % i for i in range(40)) + b"$ ")
         text = term.screen_text(s)
         self.assertTrue(text.startswith("line 0\n"), text[:40])     # the first line scrolled out long ago
         self.assertIn("line 39\n$", text)
@@ -74,7 +79,7 @@ class ScreenTests(unittest.TestCase):
 
     def test_full_text_keeps_wide_old_lines(self):
         s = term._screen(60, 4)
-        st = term.pyte.ByteStream(s)
+        st = term._stream(s)
         st.feed(b"PORT     STATE SERVICE  VERSION 22/tcp open ssh OpenSSH 9.6\r\n" + b"x\r\n" * 6)
         term.resize_screen(s, 4, 30)                 # bigger text / rotation: fewer columns
         self.assertIn("OpenSSH 9.6", term.screen_text(s))
@@ -89,9 +94,273 @@ class ScreenTests(unittest.TestCase):
 
     def test_colours_parsed(self):
         s = term._screen(20, 2)
-        term.pyte.ByteStream(s).feed(b"\x1b[97m[\x1b[92m OK \x1b[97m]")
+        term._stream(s).feed(b"\x1b[97m[\x1b[92m OK \x1b[97m]")
         self.assertEqual(s.buffer[0][0].fg, "brightwhite")
         self.assertEqual(s.buffer[0][2].fg, "brightgreen")
+
+
+def shown(screen):
+    return [line.rstrip() for line in screen.display]
+
+
+@unittest.skipIf(term.pyte is None, "pyte not installed")
+class EmulatorTests(unittest.TestCase):
+    """What pyte itself lacks or gets wrong."""
+
+    def make(self, data=b"", cols=20, rows=5):
+        self.s = term._screen(cols, rows)
+        self.st = term._stream(self.s)
+        self.feed(data)
+        return self.s
+
+    def feed(self, data):
+        self.st.feed(data if isinstance(data, bytes) else data.encode())
+        self.assertIsNone(self.st.failed)
+
+    # ---------------- full-screen programs
+    def test_editor_gives_the_screen_back(self):
+        for on, off in (("1049", "1049"), ("1047", "1047"), ("47", "47"), ("1049", "47")):
+            with self.subTest(on):
+                s = self.make(b"".join(b"line %d\r\n" % i for i in range(8)) + b"$ \x1b[31mnano")
+                before, history = shown(s), len(s.history)
+                self.feed("\x1b[?%sh\x1b[2J\x1b[HGNU nano\x1b[2;4r\x1b[4;1H\n\n\n\x1b[0m\x1b[?25l" % on)
+                self.assertEqual(shown(s)[0], "GNU nano")
+                s.prev_page()
+                self.assertEqual(shown(s)[0], "GNU nano", "nothing to scroll back to in there")
+                text = term.screen_text(s)
+                self.assertTrue(text.startswith("line 0\nline 1\n"), text)      # saving shows both screens
+                self.assertIn("$ nano\nGNU nano", text)
+                self.feed("\x1b[?25h\x1b[?%sl" % off)
+                self.assertEqual((shown(s), len(s.history), s.margins), (before, history, None))
+                self.assertEqual((s.cursor.x, s.cursor.y, s.cursor.attrs.fg, s.cursor.hidden), (6, 4, "red", False))
+                self.assertFalse(any((m << 5) in s.mode for m in term.ALT_SCREEN))
+
+    def test_resize_inside_an_editor(self):
+        s = self.make(b"1\r\n2\r\n3\r\n4\r\n$ vi")
+        self.feed("\x1b[?1049h\x1b[2J\x1b[Hvi")
+        term.resize_screen(s, 3, 12)                 # the on-screen keyboard opens
+        self.feed("\x1b[?1049l")
+        self.assertEqual((s.lines, s.columns, shown(s)), (3, 12, ["3", "4", "$ vi"]))
+        self.assertEqual((s.cursor.x, s.cursor.y), (4, 2))
+        self.assertEqual(term.screen_text(s), "1\n2\n3\n4\n$ vi\n")
+        self.feed("\x1b[?1049h")
+        term.resize_screen(s, 6, 30)
+        self.feed("\x1b[?1049l")
+        self.assertEqual((s.lines, s.columns, shown(s)[:3]), (6, 30, ["3", "4", "$ vi"]))
+
+    def test_line_being_typed_after_an_editor(self):
+        s = self.make(b"\x1b[?2004h$ ls")
+        self.assertTrue(term.on_input_line(s))
+        self.feed("\x1b[?1049h\x1b[?2004h")
+        self.assertFalse(term.on_input_line(s))
+        self.assertIsNone(term.replace_keys(s, (0, 2), (0, 3)))
+        self.feed("\x1b[?1049l")
+        self.assertTrue(term.on_input_line(s))
+        self.assertEqual(term.replace_keys(s, (0, 2), (0, 3)), b"\x7f" * 2)
+
+    def test_reset_leaves_the_second_screen(self):
+        s = self.make(b"a\x1b[?1049hb\x1bc$ ")
+        self.assertIsNone(s.main)
+        self.assertEqual(shown(s)[0], "$")
+
+    def test_coloured_background_has_no_holes(self):
+        s = self.make(b"\x1b[?1049h\x1b[44m\x1b[2J\x1b[H\x1b[J")
+        self.assertEqual({s.buffer[y][x].bg for y in range(5) for x in range(20)}, {"blue"})
+
+    # ---------------- scrollback
+    def test_reading_back_while_a_program_prints(self):
+        s = self.make(b"".join(b"line %d\r\n" % i for i in range(20)))
+        s.prev_page()
+        view = shown(s)
+        self.feed(b"".join(b"more %d\r\n" % i for i in range(7)))
+        self.assertEqual(shown(s), view)
+        self.assertFalse(term.on_input_line(s))
+        for _ in range(9):
+            s.next_page()
+        self.assertEqual((s.back, shown(s)[3]), (0, "more 6"))
+        for _ in range(99):
+            s.prev_page()
+        self.assertEqual(shown(s)[0], "line 0")
+        text = term.screen_text(s)
+        self.assertEqual(text.split("\n")[:27], ["line %d" % i for i in range(20)] + ["more %d" % i for i in range(7)])
+
+    def test_marking_pins_the_view(self):
+        s = self.make(b"".join(b"line %d\r\n" % i for i in range(20)))
+        view = shown(s)
+        s.hold_view(True)
+        self.feed(b"x\r\ny\r\n")
+        self.assertEqual(shown(s)[:4], view[:4])
+        s.hold_view(False)
+        self.assertEqual(shown(s)[-3:], ["x", "y", ""])
+        s.hold_view(True)
+        s.prev_page()                                # scrolled by hand meanwhile: stays there
+        back = s.back
+        s.hold_view(False)
+        self.assertEqual(s.back, back)
+
+    def test_scrolling_back_after_the_text_got_bigger(self):
+        """pyte raised 'dictionary changed size during iteration' and lost the next output."""
+        s = self.make(b"".join(b"%d %s\r\n" % (i, b"x" * 50) for i in range(20)), cols=60)
+        term.resize_screen(s, 5, 40)
+        s.prev_page()
+        self.assertEqual(len(s.display[0]), 40)
+        self.feed(b"hello world")
+        s.next_page()
+        self.assertEqual(shown(s)[-1], "hello world")
+
+    def test_scrolling_up_in_a_program_leaves_nothing_behind(self):
+        s = self.make(b"".join(b"line %d\r\n" % i for i in range(9)) + b"\x1b[H\x1bM\x1bM\x1b[5;1H\x1b[K$ ls")
+        s.prev_page()
+        s.next_page()
+        self.assertEqual((s.back, shown(s)[-1], s.cursor.hidden), (0, "$ ls", False))
+        self.assertTrue(term.screen_text(s).endswith("$ ls\n"))
+
+    def test_only_whole_screen_scrolling_reaches_the_history(self):
+        s = self.make(b"top\x1b[2;4r\x1b[4;1Ha\r\nb\r\nc\r\nd")
+        self.assertEqual((len(s.history), shown(s)), (0, ["top", "b", "c", "d", ""]))
+
+    def test_tab_stops_after_the_text_got_smaller(self):
+        s = self.make(cols=20)
+        term.resize_screen(s, 5, 60)
+        self.feed(b"a\tb\tc\td\te\tf")
+        self.assertEqual(shown(s)[0], "a       b       c       d       e       f")
+        term.resize_screen(s, 5, 20)                 # narrower: none beyond the edge
+        self.feed(b"\x1b[H\x1b[2Ja\tb\tc\td")
+        self.assertEqual(shown(s)[0], "a       b       c  d")
+
+    def test_smaller_width_keeps_the_cursor_on_the_screen(self):
+        s = self.make(b"x" * 18, cols=20)
+        term.resize_screen(s, 5, 10)
+        self.feed(b"yz")
+        self.assertEqual(shown(s)[1], "yz")
+
+    # ---------------- sequences
+    def test_scroll_and_repeat(self):
+        s = self.make(b"1\r\n2\r\n3\r\n4\r\n5\x1b[2S")
+        self.assertEqual(shown(s), ["3", "4", "5", "", ""])
+        self.assertEqual([l[0].data for l in s.history], ["1", "2"])
+        self.feed(b"\x1b[T")
+        self.assertEqual(shown(s), ["", "3", "4", "5", ""])
+        self.feed(b"\x1b[2;3r\x1b[S")
+        self.assertEqual(shown(s), ["", "4", "", "5", ""])
+        s = self.make(b"-\x1b[9bX\x1b[4b\x1b[ZY")
+        self.assertEqual(shown(s)[0], "-" * 8 + "Y-XXXXX")
+        self.feed(b"\x1b[9999b")                      # as much as the screen holds, not more
+
+    def test_line_drawing(self):
+        s = self.make("\x1b(0lqk\x1b(B qé✅ \x0eq".encode())
+        self.assertEqual(shown(s)[0], "┌─┐ qé✅ q")
+        self.make("\x1b)0\x0ex\x0fx".encode())      # the older way (vt100)
+        self.assertEqual(shown(self.s)[0], "│x")
+
+    def test_answers(self):
+        s = self.make()
+        got = []
+        s.write_process_input = got.append
+        self.feed(b"ab\x1b[6n\x1b[5n\x1b[c\x1b[>c\x1b[?6n\x1b[?1;2c" + b"x" * 18 + b"\x1b[6n")
+        self.assertEqual(got, ["\x1b[1;3R", "\x1b[0n", "\x1b[?6c", "\x1b[1;20R"])
+
+    def test_private_sequences(self):
+        s = self.make(b"\x1b[?1049h\x1b[?1001r\x1b[?1049l$ ")          # Midnight Commander on exit
+        self.assertEqual((shown(s)[0], s.main), ("$", None))
+        self.feed(b"\x1b[>4;2mhello\x1b[?4m\x1b[<u\x1b[=1;1u\x1b[>1u\x1b[!p\x1b[2 q\x1b[?2026$p\x1bPzz\x1b\\.")
+        self.assertEqual(shown(s)[0], "$ hello.")
+        self.assertFalse(s.buffer[0][3].underscore)
+        self.feed(b"\x1b[?3h\x1b[?3;4l")                              # `reset`: no 132 columns
+        self.assertEqual((s.columns, shown(s)[0]), (20, "$ hello."))
+
+    def test_colours_with_colons(self):
+        s = self.make(b"\x1b[31;4:3ma\x1b[4:0mb\x1b[38:2::255:0:16mc\x1b[48:5:1md\x1b[58:2::1:2:3me")
+        line = s.buffer[0]
+        self.assertEqual([(line[x].underscore, line[x].fg) for x in range(3)],
+                         [(True, "red"), (False, "red"), (False, "ff0010")])
+        self.assertEqual((line[3].bg, line[4].fg, shown(s)[0]), ("cd0000", "ff0010", "abcde"))
+
+    def test_every_cut_gives_the_same_screen(self):
+        data = ("\x1b[1;31mé✅\x1b[0m\x1b(0q\x1b(B\x1b]0;title\x07\x1b[>4;2mz\x1bPx\x1b\\"
+                "\x1b[?1049hq\x1b[?1049l\x1b[2;3Hw").encode()
+        whole = self.make(data)
+        for i in range(1, len(data)):
+            s = self.make(data[:i])
+            self.feed(data[i:])
+            self.assertEqual((shown(s), s.cursor.x, s.title), (shown(whole), whole.cursor.x, "title"), i)
+
+    def test_an_error_loses_only_its_own_sequence(self):
+        s = self.make()
+        self.st.feed(b"a\x1b[1;2;3;4Hb\x1b[?1049h\x1b[1;2;3;4H\x1b[?1049l\r\n$ ")
+        self.assertIn("TypeError", self.st.failed)          # kept for the log
+        self.assertEqual(shown(s)[:2], ["ab", "$"])
+        self.feed(b"ok")
+
+    # ---------------- wide and invisible characters
+    def test_emoji_selector_and_control_bytes_do_not_swallow_text(self):
+        s = self.make("⚠️ Warning \x01ok\r\nﾡ👩‍💻.".encode())
+        self.assertEqual(shown(s)[0], "⚠ Warning ok")
+        self.assertTrue(shown(s)[1].endswith("👩💻."))
+
+    def test_accents_join_their_letter(self):
+        s = self.make("e\u0301 漢\u0301x".encode())
+        self.assertEqual([s.buffer[0][x].data for x in range(5)], ["é", " ", "漢\u0301", "", "x"])
+
+    def test_half_overwritten_wide_character(self):
+        for what, want in (("\rX", "X scanning"), ("\r\x1b[1CX", " Xscanning"), ("\r\x1b[X", "  scanning"),
+                           ("\r\x1b[P", " scanning"), ("\r\x1b[1C\x1b[P", " scanning"), ("\r\x1b[1C\x1b[K", ""),
+                           ("\r\x1b[1C\x1b[@", "   scanning"), ("\r漢", "漢scanning"), ("\r\x1b[1C漢", " 漢canning")):
+            with self.subTest(repr(what)):
+                s = self.make(("🔍scanning" + what).encode())
+                self.assertEqual(shown(s)[0], want)
+                self.assertEqual(term.screen_text(s).rstrip("\n"), want)
+
+    def test_wide_character_at_the_edge(self):
+        s = self.make("\x1b[?2004h$ 1234567漢z".encode(), cols=10)
+        self.assertEqual(shown(s)[:2], ["$ 1234567", "漢z"])
+        self.assertEqual(term.replace_keys(s, (0, 8), (0, 8)), b"\x1b[D" * 2 + b"\x7f")
+        self.make("\x1b[?7l123456789漢".encode(), cols=10)        # no line wrap
+        self.assertEqual(shown(self.s)[0], "12345678漢")
+
+    def test_random_bytes_never_break_it(self):
+        import random
+        rnd = random.Random(1)
+        parts = [b"\x1b[", b"\x1b", b"?", b";", b"1049", b"h", b"l", b"r", b"S", b"T", b"b", b"@", b"P", b"L", b"M", b"X",
+                 b"J", b"K", b"H", b"4h", b"2;4r", b"\n", b"\r", "漢".encode(), "🔍".encode(), b"abc", b"\x1bM", b"\t", b"m",
+                 b"9", b"\x1b7", b"\x1b8", b"?6h", b"?7l"]
+        s = self.make()
+        for i in range(3000):
+            self.st.feed(b"".join(rnd.choice(parts) for _ in range(rnd.randint(1, 12))) + b"\x1b[0m")
+            if i % 7 == 0:
+                term.resize_screen(s, rnd.randint(3, 9), rnd.randint(10, 30))
+                rnd.choice((s.prev_page, s.next_page))()
+            self.assertEqual(len(s.display), s.lines)
+            self.assertTrue(0 <= s.cursor.y < s.lines and 0 <= s.cursor.x <= s.columns, (s, s.cursor.y, s.cursor.x))
+        term.screen_text(s)
+
+    def test_preview_session_goes_live_when_you_type(self):
+        d = term.DemoSession("Shell", cols=40, rows=5)
+        d.scroll(-1)
+        self.assertTrue(d.screen.back)
+        d.write(b"l")
+        self.assertEqual(d.screen.back, 0)
+
+
+class ScriptTests(unittest.TestCase):
+    def test_launch_script_deletes_itself_first(self):
+        """A command with exec, or a closed window, never reaches the end of the script."""
+        from tapdeck import terminal
+        for hold in terminal.HOLD_MODES:
+            lines = terminal.build_script("X", "exec true", hold).splitlines()
+            self.assertEqual(next(l for l in lines[1:] if not l.startswith("#")), 'rm -f -- "$0"')
+
+    @unittest.skipUnless(os.name == "posix", "needs a POSIX shell")
+    def test_launch_script_runs_and_is_gone(self):
+        import subprocess
+        import tempfile
+        from unittest import mock
+        from tapdeck import terminal
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(terminal, "RUN_DIR", d):
+            path = terminal.write_script("X", "exec echo hi", "close")
+            out = subprocess.run([path], capture_output=True, text=True, timeout=20).stdout
+            self.assertTrue(out.endswith("hi\n"), out)
+            self.assertFalse(os.path.exists(path))
 
 
 class PasteTests(unittest.TestCase):
@@ -110,7 +379,7 @@ class ReplaceTests(unittest.TestCase):
 
     def keys(self, text, start, end, before="old output\r\n", cols=20, tail=""):
         screen = term._screen(cols, 6)
-        term.pyte.Stream(screen).feed(before + self.PROMPT + text + tail)
+        term._stream(screen).feed((before + self.PROMPT + text + tail).encode())
         return term.replace_keys(screen, start, end)
 
     def test_word_in_the_middle(self):
@@ -136,6 +405,196 @@ class ReplaceTests(unittest.TestCase):
         self.assertIsNone(self.keys("ping", (1, 8), (1, 12)), "only empty space")
         self.assertIsNone(self.keys("ping", (1, 2), (1, 5), tail="\x1b[?1049h"), "a full-screen program")
         self.assertIsNone(self.keys("ping", (1, 2), (1, 5), tail="\x1b[?2004l"), "a command is running")
+
+
+try:
+    import tkinter as tk
+    HAVE_TK = os.name == "nt" or bool(os.environ.get("DISPLAY"))
+except ImportError:
+    HAVE_TK = False
+
+
+@unittest.skipUnless(HAVE_TK and term.pyte is not None, "needs Tk with a display")
+class PageTests(unittest.TestCase):
+    """The terminal page and its tabs in preview mode (one window for all tests: opening it is slow)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import argparse
+        import tempfile
+        cls.cfg = tempfile.TemporaryDirectory()
+        os.environ["XDG_CONFIG_HOME"] = cls.cfg.name
+        from tapdeck.app import Tapdeck
+        cls.root = tk.Tk()
+        cls.errors = []
+        cls.root.report_callback_exception = lambda *a: cls.errors.append(a[1])
+        cls.app = Tapdeck(cls.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
+        cls.app.s.set("welcomed", True)
+        cls.pump(0.5)
+        cls.app.close_overlay()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.shutdown()
+        cls.cfg.cleanup()
+
+    @classmethod
+    def pump(cls, secs):
+        import time
+        end = time.time() + secs
+        while time.time() < end:
+            cls.root.update()
+            time.sleep(0.01)
+
+    def setUp(self):
+        app = self.app
+        app.sessions.clear()
+        app.home()
+        app.term_cur = 0
+        for name in "ABC":
+            app.term_new(name, None, show=False)
+        app.open_terminal()
+        self.pump(0.4)
+        self.page = app.current_page
+        self.sent = []
+        self.sess = self.page.session()
+        self.sess.write = self.sent.append
+
+    def tearDown(self):
+        self.app.close_overlay(animate=False)
+        self.assertEqual(self.errors, [])
+
+    def feed(self, data):
+        with self.sess.lock:
+            self.sess.stream.feed(data.encode())
+            self.sess.dirty = True
+        self.page._draw(self.sess)
+
+    def key(self, keysym, char=""):
+        from types import SimpleNamespace as NS
+        return self.page._key(NS(keysym=keysym, char=char, state=0, widget=self.page.canvas))
+
+    def test_keys_belong_to_the_dialog_on_top(self):
+        self.assertEqual((self.key("Return", "\r"), self.sent), ("break", [b"\r"]))
+        self.page._kill()
+        self.assertIsNone(self.key("Return", "\r"), "handed on to the dialog")
+        self.app.close_overlay(animate=False)
+        self.assertEqual(self.sent, [b"\r"])
+        self.assertEqual(str(self.page.canvas.cget("takefocus")), "0", "Tab in a password dialog must not lead here")
+
+    def test_touch_ctrl_and_alt_with_arrows(self):
+        self.page._softkey("ctrl")
+        self.page._softkey("Left")
+        self.page._softkey("alt")
+        self.page._softkey("Up")
+        self.page._softkey("Up")
+        self.assertEqual(self.sent, [b"\x1b[1;5D", b"\x1b[1;3A", b"\x1b[A"])
+
+    def test_closing_another_tab_keeps_the_one_in_front(self):
+        from unittest import mock
+        app = self.app
+        a, b, c = app.sessions
+        self.page._switch(1)
+        app.s.set("term_logs", True)
+        try:
+            with mock.patch.object(app, "_save_term_log") as save:
+                app.term_close(a)
+                self.pump(0.3)                       # its end is reported a moment later
+                self.assertEqual(save.call_count, 1, "saved once")
+        finally:
+            app.s.set("term_logs", False)
+        self.assertEqual((app.sessions, app.current_page.session()), ([b, c], b))
+        app.term_close(c)
+        self.assertIs(app.current_page.session(), b)
+
+    def test_plus_with_six_tabs_and_a_finished_one(self):
+        app = self.app
+        for _ in range(3):
+            app.term_new("Shell", None, show=False)
+        app.sessions[0].killed = True
+        app.sessions[0].kill()
+        self.page._new_tab()
+        self.assertEqual(len(app.sessions), 6)
+        self.assertEqual(app.term_cur, 5)
+        from tapdeck.ui import Button
+        tabs = [w for w in app.current_page.top.winfo_children() if isinstance(w, Button) and w.kind == "primary"]
+        self.assertEqual([t.text for t in tabs], ["Shell"])
+        self.assertIs(tabs[0], [w for w in app.current_page.top.winfo_children() if isinstance(w, Button)][3])
+
+    def test_root_button(self):
+        from unittest import mock
+        self.feed("\r\n$ ")
+        with mock.patch.object(self.sess, "at_shell", lambda: False):      # an editor is open
+            self.page._elevate()
+            self.assertEqual(self.sent, [])
+        self.page._elevate()
+        self.assertEqual(self.sent, [b"sudo -i\r"])
+        self.sess.kill()
+        self.sess.is_root = True                     # it was; nothing runs now
+        with mock.patch.object(self.app, "term_new") as new:
+            self.page._elevate()
+        new.assert_called_once_with("# " + self.sess.title, "sudo -i")
+
+    def test_root_mark_not_from_comments(self):
+        self.feed("\r\n# ")
+        self.assertTrue(self.sess.is_root)
+        self.feed("nano")
+        self.assertTrue(self.sess.is_root, "while a command is typed")
+        self.feed("\r\n$ \x1b[?1049h\x1b[H# ")
+        self.assertTrue(self.sess.is_root, "unknown while an editor is open")
+        self.feed("\x1b[?1049l")
+        self.assertFalse(self.sess.is_root)
+        self.feed("\r\n#!/bin/bash")
+        self.assertFalse(self.sess.is_root)
+
+    def test_marking_uses_cells_and_goes_when_the_text_changes(self):
+        page = self.page
+        self.feed("\x1b[2J\x1b[H✅ token: abc\r\n┌──(root㉿kali)-[~]")
+        page._start_mark((0, 11))
+        self.assertEqual(page._sel, ((0, 10), (0, 12)))
+        page._sel = ((0, 3), (0, 12))
+        page._copy_mark()
+        self.assertEqual(self.root.clipboard_get(), "token: abc")
+        page._selecting = False
+        page._sel = ((1, 10), (1, 13))
+        page._copy_mark()
+        self.assertEqual(self.root.clipboard_get(), "kali")
+        page._sel = ((0, 3), (0, 12))
+        page._show_mark()
+        self.feed("\r\nmore")
+        self.assertIsNotNone(page._sel, "output elsewhere")
+        self.feed("\x1b[H\x1b[2Kother")
+        self.assertIsNone(page._sel)
+
+    def test_marking_stays_on_its_text_while_a_program_prints(self):
+        page = self.page
+        self.feed("".join(f"line {i}\r\n" for i in range(60)))
+        page._start_mark((3, 6))
+        page._selecting = False
+        want = "".join(page._drawn(3)[5:7])
+        self.feed("".join(f"more {i}\r\n" for i in range(5)))
+        self.assertIsNotNone(page._sel)
+        page._copy_mark()
+        self.assertEqual(self.root.clipboard_get(), want)
+        self.assertEqual(self.sess.screen.back, 0, "live again")
+
+    def test_all_saved_commands_can_be_reached(self):
+        from unittest import mock
+        with mock.patch.object(self.app, "sheet") as sheet:
+            for count, pages in ((8, 1), (9, 2), (20, 3)):
+                snips = [f"cmd {i}" for i in range(count)]
+                self.app.s.set("snippets", snips)
+                for show in (self.page._snippets, self.page._remove_snippet):
+                    seen = []
+                    show()
+                    for i in range(pages):
+                        acts = sheet.call_args[0][2]
+                        self.assertLessEqual(len(acts), 10)
+                        seen += [a[0] for a in acts if a[0].startswith("cmd")]
+                        if pages > 1:
+                            next(a for a in acts if a[0] == "More…")[2]()
+                    self.assertEqual(seen, snips)
+            self.app.s.set("snippets", [])
 
 
 @unittest.skipUnless(os.name == "posix" and term.pyte is not None, "needs a pty (Linux)")
@@ -190,6 +649,85 @@ class RealShellTests(unittest.TestCase):
                     self.assertIsNone(term.replace_keys(sess.screen, (y, 0), (y, 3)), "the old line is output now")
                 finally:
                     sess.close()
+
+
+@unittest.skipUnless(os.name == "posix" and term.pyte is not None, "needs a pty (Linux)")
+class SessionEndTests(unittest.TestCase):
+    def wait(self, what, secs=6):
+        import time
+        end = time.monotonic() + secs
+        while not what() and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertTrue(what())
+
+    def test_exit_with_a_job_left_in_the_background(self):
+        """The job keeps the pty open; the tab stayed 'running' until it ended."""
+        ended = []
+        s = term.Session("Shell", "(trap '' HUP; exec sleep 20) & echo last words; exit 3", cols=40, rows=5, on_exit=ended.append)
+        self.wait(lambda: not s.alive)
+        self.assertEqual((s.exit_code, ended), (3, [s]))
+        self.assertIn("last words", s.full_text())
+
+    def test_all_output_of_a_quick_program(self):
+        s = term.Session("App", "seq 1 1500", cols=40, rows=5)
+        self.wait(lambda: not s.alive)
+        self.assertEqual(s.exit_code, 0)
+        self.assertEqual(s.full_text().split(), [str(i) for i in range(1, 1501)])
+
+    def test_program_that_lets_go_of_the_terminal_runs_on(self):
+        s = term.Session("App", "exec sleep 1 <&- >&- 2>&-", cols=40, rows=5)
+        self.wait(lambda: not s.alive)
+        self.assertEqual(s.exit_code, 0, "not hung up early")
+
+    def test_closing_hangs_up_a_program_we_may_not_signal(self):
+        """sudo runs as root: our signals fail, only the closed terminal reaches it."""
+        from unittest import mock
+        for how in ("close", "kill"):
+            with self.subTest(how):
+                s = term.Session("App", "exec sleep 30", cols=40, rows=5)
+                self.wait(s.at_shell)                              # it has its terminal now
+                denied = mock.Mock(side_effect=PermissionError)
+                with mock.patch.object(term.os, "kill", denied), mock.patch.object(term.os, "killpg", denied):
+                    self.assertIn(getattr(s, how)(), (None, False))
+                self.wait(lambda: not s.alive)
+                self.assertEqual(s.exit_code, -1)                  # SIGHUP
+
+    def test_closing_while_nothing_reads_the_keys(self):
+        s = term.Session("App", "stty raw; exec sleep 30", cols=40, rows=5)
+        s.write(b"x" * 300000)
+        s.close()
+        self.wait(lambda: not s.alive)
+
+    def test_program_gets_the_cursor_position(self):
+        s = term.Session("App", "stty raw -echo; printf 'ab\\033[6n'; head -c 6 | od -An -c; stty sane", cols=60, rows=5)
+        self.wait(lambda: not s.alive)
+        self.assertIn("[ 1 ; 3 R", " ".join(s.full_text().split()))
+
+    def test_at_shell(self):
+        s = term.Session("Shell", "bash --norc --noprofile -i", cols=60, rows=5)
+        try:
+            self.wait(s.bracketed_paste)
+            self.assertTrue(s.at_shell())
+            s.write(b"sleep 20\r")
+            self.wait(lambda: not s.at_shell())
+            s.write(b"\x03")
+            self.wait(s.at_shell)
+        finally:
+            s.close()
+
+    def test_editor_gives_the_screen_back(self):
+        import shutil
+        if not shutil.which("less"):
+            self.skipTest("no less")
+        s = term.Session("Shell", "bash --norc --noprofile -i", cols=60, rows=8)
+        try:
+            self.wait(s.bracketed_paste)
+            s.write(b"echo keep-$((40+2)); seq 100 | LESS= less\r")
+            self.wait(lambda: s.screen.main is not None and s.screen.display[0].strip() == "1")
+            s.write(b"q")
+            self.wait(lambda: s.screen.main is None and any("keep-42" in line for line in s.screen.display))
+        finally:
+            s.close()
 
 
 @unittest.skipUnless(os.name == "posix" and term.pyte is not None, "needs a pty (Linux)")
