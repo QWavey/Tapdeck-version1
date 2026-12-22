@@ -1,0 +1,183 @@
+"""The login screen's root script and check, on a copy of the system's folders (TAPDECK_ROOT)."""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tapdeck import logintheme, startup  # noqa: E402
+
+BASH = "/bin/bash" if os.name == "posix" else r"C:\Program Files\Git\bin\bash.exe"
+KALI = "[Theme]\nCurrent=breeze\n"         # what kali-themes puts into /etc/sddm.conf.d/kde_settings.conf
+DATA = logintheme.data_dir().replace("\\", "/")
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        if not os.path.exists(BASH):
+            self.skipTest("no bash")
+        self.root = tempfile.mkdtemp(prefix="tapdeck-login-").replace("\\", "/")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def put(self, path, text="", mode=0o644):
+        full = self.root + path
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        os.chmod(full, mode)
+
+    def read(self, path):
+        with open(self.root + path, encoding="utf-8", newline="") as fh:
+            return fh.read()
+
+    def has(self, path):
+        return os.path.exists(self.root + path)
+
+    def run_script(self, on, dm="sddm", ok=True):
+        r = subprocess.run([BASH, "-c", logintheme.login_theme_script(on, DATA, dm)], capture_output=True,
+                           text=True, encoding="utf-8", env=dict(os.environ, TAPDECK_ROOT=self.root))
+        self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
+        return r.stdout
+
+    def check(self, dm="sddm"):
+        with mock.patch.object(logintheme, "login_screen", lambda root="": dm):
+            return logintheme.login_theme_check(self.root, DATA)
+
+
+class SddmTests(Case):
+    def setUp(self):
+        super().setUp()
+        self.put("/usr/bin/sddm-greeter-qt6", "#!/bin/sh\n", 0o755)
+        self.put("/usr/lib/aarch64-linux-gnu/qt6/qml/QtQuick/qmldir")
+        self.put("/etc/sddm.conf.d/kde_settings.conf", KALI)
+
+    def test_plain_kali(self):
+        self.run_script(True)
+        self.assertEqual(logintheme.effective("Current", self.root), ("tapdeck", logintheme.THEME_CONF))
+        self.assertEqual(self.read("/etc/sddm.conf.d/kde_settings.conf"), KALI)     # read earlier: left alone
+        self.assertIn("QtVersion=6", self.read("/usr/share/sddm/themes/tapdeck/metadata.desktop"))
+        st = self.check()
+        self.assertTrue(st["ok"] and st["on"], st)
+        self.run_script(False)
+        self.assertEqual(logintheme.effective("Current", self.root)[0], "breeze")
+        self.assertFalse(self.has("/usr/share/sddm/themes/tapdeck") or self.has("/var/lib/tapdeck/login-theme"))
+
+    def test_sddm_conf_wins_until_repaired_and_comes_back_exactly(self):
+        # no newline at the end, Windows line end, a comment, the same key in another section
+        old = "[Autologin]\nCurrent=x\n[Theme]\r\n  Current = breeze  # mine\r\nCursorTheme=c\n[Theme]\nCurrent=maui"
+        self.put("/etc/sddm.conf", old)
+        self.put(logintheme.THEME_CONF, "[Theme]\nCurrent=tapdeck\n")               # what older Tapdecks wrote
+        shutil.copytree(DATA + "/sddm-tapdeck", self.root + "/usr/share/sddm/themes/tapdeck")
+        st = self.check()
+        self.assertEqual((st["ok"], st["action"]), (False, "repair"))
+        self.assertIn("/etc/sddm.conf says “maui”", st["text"])
+        for _ in range(2):                                                          # repairing twice changes nothing
+            self.run_script(True)
+            self.assertTrue(self.check()["ok"])
+            new = self.read("/etc/sddm.conf")
+            self.assertIn("#tapdeck-off   Current = breeze  # mine", new)
+            self.assertIn("[Autologin]\nCurrent=x\n", new)
+            self.assertIn("CursorTheme=c\n", new)
+        self.run_script(False)
+        self.assertEqual(self.read("/etc/sddm.conf"), old)
+
+    def test_undo_keeps_what_others_changed_meanwhile(self):
+        self.put("/etc/sddm.conf", "[Theme]\nCurrent=breeze\n")
+        self.run_script(True)
+        self.put("/etc/sddm.conf", self.read("/etc/sddm.conf") + "[Users]\nHideUsers=bob\n")
+        self.run_script(False)
+        self.assertEqual(self.read("/etc/sddm.conf"), "[Theme]\nCurrent=breeze\n[Users]\nHideUsers=bob\n")
+
+    def test_later_file_and_other_themes_folder(self):
+        self.put("/etc/sddm.conf.d/zzz.conf", "[Theme]\nCurrent=maya\nThemeDir=/opt/themes\n")
+        self.put("/etc/sddm.conf.d/a.conf", "[Theme]\nThemeDir=/srv/themes\n")
+        self.run_script(True)
+        self.assertEqual(logintheme.effective("Current", self.root)[0], "tapdeck")
+        self.assertEqual(logintheme.effective("ThemeDir", self.root)[0], logintheme.THEMES_DIR)
+        self.assertTrue(self.check()["ok"])
+        self.assertEqual(sorted(os.listdir(self.root + "/etc/sddm.conf.d")),       # no backups: SDDM would read them
+                         ["a.conf", "kde_settings.conf", "zz-tapdeck-theme.conf", "zzz.conf"])
+        self.run_script(False)
+        self.assertEqual(self.read("/etc/sddm.conf.d/zzz.conf"), "[Theme]\nCurrent=maya\nThemeDir=/opt/themes\n")
+
+    def test_missing_module_changes_nothing(self):
+        shutil.rmtree(self.root + "/usr/lib/aarch64-linux-gnu")
+        self.put("/etc/sddm.conf", KALI)
+        out = self.run_script(True, ok=False)
+        self.assertIn("qml6-module-qtquick", out.splitlines()[-1])
+        self.assertEqual(self.read("/etc/sddm.conf"), KALI)
+        self.assertFalse(self.has(logintheme.THEME_CONF) or self.has("/usr/share/sddm/themes/tapdeck"))
+
+    def test_check_names_a_missing_module_and_old_files(self):
+        self.run_script(True)
+        self.put("/usr/share/sddm/themes/tapdeck/Main.qml", "old")
+        self.assertIn("older", self.check()["text"])
+        shutil.rmtree(self.root + "/usr/lib/aarch64-linux-gnu")
+        self.assertIn("a Qt module is missing: qml6-module-qtquick", self.check()["text"])
+
+    def test_qt5_greeter(self):
+        os.remove(self.root + "/usr/bin/sddm-greeter-qt6")
+        self.put("/usr/bin/sddm-greeter", "#!/bin/sh\n", 0o755)
+        self.put("/usr/lib/aarch64-linux-gnu/qt5/qml/QtQuick.2/qmldir")
+        self.run_script(True)
+        self.assertNotIn("QtVersion", self.read("/usr/share/sddm/themes/tapdeck/metadata.desktop"))
+        self.assertTrue(self.check()["ok"])
+        self.put("/usr/bin/sddm-greeter-qt6", "#!/bin/sh\n", 0o755)                 # SDDM was updated since
+        self.assertIn("Qt 6", self.check()["text"])
+
+    @unittest.skipUnless(os.name == "posix", "file rights")
+    def test_rights_do_not_depend_on_umask(self):
+        old = os.umask(0o077)
+        try:
+            self.run_script(True)
+        finally:
+            os.umask(old)
+        folder = self.root + "/usr/share/sddm/themes/tapdeck"
+        self.assertEqual(os.stat(folder).st_mode & 0o777, 0o755)
+        self.assertEqual({os.stat(os.path.join(folder, f)).st_mode & 0o777 for f in os.listdir(folder)}, {0o644})
+        self.assertEqual(os.stat(self.root + logintheme.THEME_CONF).st_mode & 0o777, 0o644)
+
+
+class OtherLoginScreenTests(Case):
+    def test_lightdm_colours(self):
+        old = ("[greeter]\nbackground = /usr/share/desktop-base/kali-theme/login/background\ntheme-name = Kali-Light\n"
+               "keyboard = onboard\n")                                              # from kali-themes
+        self.put(logintheme.LIGHTDM_CONF, old)
+        self.assertIn("GTK", self.run_script(True, "lightdm", ok=False))
+        self.put("/usr/share/xgreeters/lightdm-gtk-greeter.desktop")
+        for _ in range(2):
+            self.run_script(True, "lightdm")
+            new = self.read(logintheme.LIGHTDM_CONF)
+            self.assertEqual(new.count("\nbackground=#17181b\n"), 1)
+            self.assertIn("#tapdeck-off theme-name = Kali-Light\nkeyboard = onboard\n", new)
+            self.assertTrue(self.check("lightdm")["ok"])
+        self.run_script(False)
+        self.assertEqual(self.read(logintheme.LIGHTDM_CONF), old)
+        self.assertFalse(self.has(logintheme.LIGHTDM_THEME))
+
+    def test_gdm_offers_the_switch(self):
+        st = self.check("gdm")
+        self.assertEqual((st["ok"], st["action"]), (False, "switch"))
+        self.assertIn("can't be themed", st["text"])
+        with self.assertRaises(ValueError):
+            logintheme.login_theme_script(True, DATA, "gdm")
+        self.assertIn("systemctl enable --force sddm.service", logintheme.switch_to_sddm_script())
+
+    @unittest.skipUnless(os.name == "posix", "links")
+    def test_systemd_decides_which_login_screen_runs(self):
+        os.makedirs(self.root + "/etc/systemd/system")
+        self.put("/etc/X11/default-display-manager", "/usr/sbin/lightdm\n")         # left over
+        os.symlink("/usr/lib/systemd/system/sddm.service", self.root + "/etc/systemd/system/display-manager.service")
+        self.assertEqual(logintheme.login_screen(self.root), "sddm")
+
+    def test_off_never_turns_autologin_on(self):
+        for script in (startup.login_theme_script(True), startup.login_theme_script(False),
+                       startup.switch_to_sddm_script()):
+            self.assertNotIn("utologin", script)
+
+
+if __name__ == "__main__":
+    unittest.main()

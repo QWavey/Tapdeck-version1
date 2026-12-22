@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Tapdeck
+Comment=Tapdeck's colours for the LightDM login screen
+
+[X-GNOME-Metatheme]
+GtkTheme=Tapdeck

@@ -1,0 +1,39 @@
+/* Tapdeck's colours for LightDM's GTK login screen: GTK's own dark theme with gold and finger-sized fields. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+* { font-family: "DejaVu Sans"; }
+
+#panel_window, #panel_window menubar, #panel_window menuitem {
+    background: #17181b;
+    color: #ebe8e2;
+    font-weight: bold;
+}
+#login_window, #shutdown_dialog, #restart_dialog {
+    background: #17181b;
+    color: #ebe8e2;
+    border: 1px solid #3a3d43;
+    border-radius: 16px;
+    box-shadow: none;
+}
+#login_window #content_frame, #login_window #buttonbox_frame { background: transparent; border: none; }
+#login_window entry, #login_window combobox button {
+    min-height: 50px;
+    background: #25272b;
+    color: #ebe8e2;
+    border: 2px solid #25272b;
+    border-radius: 12px;
+    box-shadow: none;
+}
+#login_window entry:focus { border-color: #f2c200; }
+#login_window button, #shutdown_dialog button, #restart_dialog button {
+    min-height: 50px;
+    background: #25272b;
+    color: #ebe8e2;
+    border: none;
+    border-radius: 12px;
+    box-shadow: none;
+    text-shadow: none;
+}
+#login_window #login_button { background: #f2c200; color: #141414; font-weight: bold; }
+#login_window button:active { background: #3a3d43; }
+#login_window #login_button:active { background: #d9ae00; }

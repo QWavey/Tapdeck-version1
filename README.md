@@ -41,7 +41,10 @@ If the **keyboard** disconnects, a notice says so right away and points to the r
 System → Startup → Advanced → **Block the desktop's edge swipes**: pulling down from the top then opens Tapdeck's panel instead of the desktop's bar. GNOME: installs a tiny bundled extension (*Tapdeck kiosk*, active after you log out and in); KDE: clears the top screen-edge action. Off again with the same switch.
 
 ### Login screen
-Optional Tapdeck-styled login screen (SDDM, KDE's login screen): System → Startup → Advanced → **Tapdeck login screen**, or `./install.sh --login-theme`. It still asks for user and password. Off again with the same switch, or `sudo rm /etc/sddm.conf.d/zz-tapdeck-theme.conf`.
+Optional login screen in Tapdeck's look, made for touch (big clock, its own on-screen keyboard, user list, desktop choice, restart and power off): System → Startup → Advanced → **Tapdeck login screen**, or `./install.sh --login-theme`. It still asks for user and password.
+- **SDDM** gets the full theme. If another setting names a theme too (for example in `/etc/sddm.conf`), Tapdeck turns that one line off; switching the login screen off puts everything back as it was.
+- **LightDM** gets Tapdeck's colours. **GDM** can't be themed: the page says so and offers to use SDDM instead.
+- If it doesn't show, the same page says why and has a **Repair** button.
 
 ### Quick settings
 **Drag down from the status bar** (the panel follows your finger) or **tap the status bar** (the ▾ on the right) and a panel slides down: big **Wi-Fi** and **Bluetooth** toggles (hold one to open its full page), **brightness** and **volume** sliders (tap the speaker to mute), **Power saver / Balanced / Performance**, and shortcuts to Update, Terminal, Display and Power. Tap outside it, the grip, or Back to close it.

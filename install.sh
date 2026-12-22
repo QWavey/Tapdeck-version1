@@ -3,6 +3,7 @@
 #   ./install.sh                 install, app menu, Desktop icon, start after login
 #   ./install.sh --boot          also keep Tapdeck full screen on top (login still asks for your password)
 #   ./install.sh --no-autostart  don't start Tapdeck after login
+#   ./install.sh --login-theme   also give the login screen Tapdeck's look
 #   ./install.sh --no-deps       don't install system packages (no sudo)
 set -uo pipefail
 
@@ -15,7 +16,7 @@ for a in "$@"; do
     --no-deps) DEPS=0 ;;
     --login-theme) LOGIN_THEME=1 ;;
     --extras) ;;   # kept for old instructions: helpers are always installed now
-    -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
     *) echo "Unknown option: $a"; exit 2 ;;
   esac
 done
@@ -96,7 +97,7 @@ else
   fail "could not copy the app to $DEST"
 fi
 install -m 644 "$SRC/data/tapdeck.svg" "$ICONS/tapdeck.svg" && ok "icon"
-mkdir -p "$DEST/data" && cp -r "$SRC/data/sddm-tapdeck" "$SRC/data/gnome-tapdeck-kiosk" "$DEST/data/" 2>/dev/null || true
+mkdir -p "$DEST/data" && rm -rf "$DEST/data/sddm-tapdeck" && cp -r "$SRC/data/sddm-tapdeck" "$SRC/data/lightdm-tapdeck" "$SRC/data/gnome-tapdeck-kiosk" "$DEST/data/" 2>/dev/null || true
 cp "$SRC/CHANGELOG.md" "$DEST/" 2>/dev/null || true      # for "What's new" after an update
 
 cat > "$BIN/tapdeck" <<EOF
@@ -133,20 +134,23 @@ if [ "$BOOT" = 1 ]; then
     && ok "full screen on top after login (login still asks for your password)" || fail "could not turn on on-top mode"
 fi
 
-if [ "$LOGIN_THEME" = 1 ]; then
-  if [ -d /usr/share/sddm ] || command -v sddm >/dev/null; then
-    T=/usr/share/sddm/themes/tapdeck
-    if sudo mkdir -p "$T" && sudo cp "$SRC"/data/sddm-tapdeck/* "$T/"; then
-      command -v sddm-greeter-qt6 >/dev/null && echo "QtVersion=6" | sudo tee -a "$T/metadata.desktop" >/dev/null
-      sudo mkdir -p /etc/sddm.conf.d && printf '[Theme]\nCurrent=tapdeck\n' | sudo tee /etc/sddm.conf.d/zz-tapdeck-theme.conf >/dev/null \
-        && ok "Tapdeck login screen (undo: sudo rm /etc/sddm.conf.d/zz-tapdeck-theme.conf)" || fail "could not select the login theme"
+# The login screen: switched on with --login-theme, or already on and then brought up to date
+theme_py() { (cd "$DEST" && python3 -c "from tapdeck import logintheme as t; $1"); }
+STATE="$(theme_py 'c = t.login_theme_check(); print(c["dm"], "on" if c["on"] else "off", c["action"] or "fine")')"
+case "$LOGIN_THEME $STATE" in
+  "1 sddm "*|"1 lightdm "*|*" on repair")
+    DM="$(set -- $STATE; echo "$1")"
+    # an update may run without a terminal to ask for the password in: then only if sudo needs none
+    ASK=; [ -t 0 ] || ASK=-n
+    if OUT="$(theme_py "print(t.login_theme_script(True, dm='$DM'))" | sudo $ASK bash 2>&1)"; then
+      ok "Tapdeck login screen (off again: System > Startup > Advanced)"
+    elif [ "$LOGIN_THEME" = 1 ] || [ -z "$ASK" ]; then
+      fail "login screen: $(printf '%s' "$OUT" | tail -n 1)"
     else
-      fail "could not install the login theme"
-    fi
-  else
-    fail "the Tapdeck login screen needs SDDM (KDE's login screen)"
-  fi
-fi
+      info "the login screen still has its old look: System > Startup > Advanced > Repair"
+    fi ;;
+  "1 "*) fail "the Tapdeck login screen needs SDDM or LightDM; GDM can't be themed (System > Startup > Advanced offers SDDM)" ;;
+esac
 
 # ---------------------------------------------------------------- final check
 if (cd "$DEST" && python3 -m tapdeck --doctor >/dev/null 2>&1); then ok "self-check (tapdeck --doctor)"; else fail "self-check failed: run tapdeck --doctor"; fi
