@@ -1,0 +1,361 @@
+"""Pages in preview mode: search, reset, monitor, rotation, long names, and taps that come too late.
+Skipped where Tk has no display."""
+import argparse
+import os
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace as NS
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+try:
+    import tkinter as tk
+    HAVE_TK = os.name == "nt" or bool(os.environ.get("DISPLAY"))
+except ImportError:
+    HAVE_TK = False
+
+
+@unittest.skipUnless(HAVE_TK, "needs Tk with a display")
+class PageTests(unittest.TestCase):
+    """One window for all tests: opening one costs seconds."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cfg = tempfile.TemporaryDirectory()
+        os.environ["XDG_CONFIG_HOME"] = cls.cfg.name
+        from tapdeck.app import Tapdeck
+        cls.root = tk.Tk()
+        cls.errors = []
+        cls.root.report_callback_exception = lambda *a: cls.errors.append(a[1])
+        cls.app = Tapdeck(cls.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
+        cls.pump(0.8)
+        cls.app.s.set("welcomed", True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.shutdown()
+        cls.cfg.cleanup()
+
+    def setUp(self):
+        self.errors.clear()
+        self.app.close_overlay()
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [])
+
+    @classmethod
+    def pump(cls, seconds):
+        cls.root.after(int(seconds * 1000), cls.root.quit)
+        cls.root.mainloop()
+
+    def wait(self, cond, seconds=5.0):
+        for _ in range(int(seconds / 0.05)):
+            if cond():
+                return
+            self.pump(0.05)
+        self.fail("did not happen in time")
+
+    def all(self, w=None):
+        out = []
+        for c in (w or self.app.body).winfo_children():
+            out += [c] + self.all(c)
+        return out
+
+    def rows(self):
+        from tapdeck.ui import Row
+        return [w for w in self.all() if isinstance(w, Row)]
+
+    def text_of(self, canvas):
+        return [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
+
+    # ------------------------------------------------------------ search
+    def search(self, text, files):
+        """Search page whose file index arrives only when the returned function is called."""
+        app = self.app
+        self.arrive = None
+
+        def bg(fn, done=None):
+            self.arrive = lambda: done(files)
+        with mock.patch.object(app, "bg", bg):
+            app.go("search", initial=text, direction=0)
+        self.pump(0.1)
+        return next(w for w in self.all() if isinstance(w, tk.Entry))
+
+    def labels(self):
+        return [w.cget("text") for w in self.all() if isinstance(w, tk.Label)]
+
+    def test_search_files_and_enter(self):
+        app = self.app
+        entry = self.search("zqreport", [("zqreport.pdf", "/home/kali/zqreport.pdf")])
+        self.assertIn("No match.", self.labels())
+        self.arrive()
+        self.assertNotIn("No match.", self.labels())
+        self.assertEqual([r.title for r in self.rows()], ["zqreport.pdf"])
+        opened = []
+        with mock.patch.object(app, "_open_found", opened.append):
+            entry.focus_force()
+            entry.event_generate("<Return>")
+        self.assertEqual(opened, ["/home/kali/zqreport.pdf"])
+
+    def test_search_enter_opens_a_setting_when_no_app_matches(self):
+        app = self.app
+        entry = self.search("hotspot", [])
+        ran = []
+        with mock.patch.object(app, "run_action", ran.append):
+            entry.focus_force()
+            entry.event_generate("<Return>")
+        self.assertEqual([a[1] for a in ran], ["Hotspot"])
+
+    def test_search_arrow_keys_walk_the_results(self):
+        app = self.app
+        entry = self.search("re", [("report.txt", "/home/kali/report.txt")])
+        entry.focus_force()
+        entry.event_generate("<Down>")
+        entry.event_generate("<Down>")
+        rows = self.rows()
+        self.assertIs(app.keynav.focus, rows[1])
+        self.arrive()                                       # the file index: nothing jumps
+        self.assertIs(app.keynav.focus, rows[1])
+        self.assertTrue(rows[1].winfo_exists())
+        self.assertEqual(self.rows()[-1].title, "report.txt")
+        fired = []
+        rows[1].command = lambda: fired.append(1)
+        entry.event_generate("<Return>")
+        self.pump(0.2)
+        self.assertEqual(fired, [1])
+        entry.event_generate("<Up>")
+        entry.event_generate("<Up>")
+        self.assertIsNone(app.keynav.focus, "above the first result is the text again")
+
+    # ------------------------------------------------------------ settings
+    def test_reset_applies_to_what_runs(self):
+        app, calls = self.app, []
+        app.s.set("on_top", True)
+        with mock.patch.object(app, "apply_settings", lambda: calls.append(app.s["on_top"]), create=True):
+            app._reset()
+        self.assertEqual(calls, [False], "called once, with the new values")
+
+    def test_autostart_failure_is_told_and_switches_go_back(self):
+        app, said = self.app, []
+        from tapdeck import autostart
+        app.s.set("on_top", False)
+        app.go("sys_startup", direction=0)
+        with mock.patch.object(app, "preview", False), mock.patch.object(app, "toast", said.append), \
+                mock.patch.object(autostart, "set_enabled", lambda on: (False, "disk full")), \
+                mock.patch.object(autostart, "enabled", lambda: False):
+            app._kiosk_all()
+            self.assertEqual((said, app.s["on_top"]), (["disk full"], False))
+            app._login_row.switch._toggle()
+            self.assertFalse(app._login_row.switch.value)
+
+    def test_edge_swipe_error_text(self):
+        app, said = self.app, []
+        app._edge_row = NS(switch=NS(winfo_exists=lambda: True, set=said.append))
+        with mock.patch.object(app, "preview", False), mock.patch.object(app, "toast", said.append), \
+                mock.patch.object(app, "bg", lambda fn, done: done((False, "No space left", False))):
+            app._edge_block(True)
+        self.assertEqual(said, [False, "No space left"])
+
+    def test_screenshot_install_button_names_the_package(self):
+        app, acts = self.app, []
+        msg = ("No screenshot tool found, and python3-gi is missing (sudo apt install python3-gi). "
+               "Install one: sudo apt install scrot")
+        with mock.patch.object(app, "preview", False), mock.patch.object(app.root, "after", lambda ms, fn: fn()), \
+                mock.patch.object(app, "bg", lambda fn, done: done((False, msg))), \
+                mock.patch.object(app, "sheet", lambda t, s, a, **k: acts.extend(a)):
+            app.take_screenshot()
+        self.assertEqual([a[0] for a in acts], ["Install python3-gi"])
+
+    def test_power_off_warns_while_an_update_runs(self):
+        app, asked = self.app, []
+        with mock.patch.object(app, "confirm", lambda title, text, *a, **k: asked.append(text)):
+            app._confirm_power("Reboot", "reboot")
+            for kind in ("update", "check"):
+                app.update_job = NS(state="running", kind=kind, progress=0.5)
+                app._confirm_power("Reboot", "reboot")
+            app.update_job = None
+        self.assertEqual(["still running" in t for t in asked], [False, True, False])
+
+    # ------------------------------------------------------------ monitor
+    def test_monitor_rests_and_keeps_its_rows(self):
+        from tapdeck.ui import Expander
+        app = self.app
+        app.go("monitor", direction=0)
+        self.wait(lambda: any(isinstance(w, Expander) for w in self.all()))
+        ex = next(w for w in self.all() if isinstance(w, Expander))
+        page = ex.build.__self__
+        self.wait(lambda: page.sampler is not None and page.fan_lbl is not None)
+        ex.toggle(animate=False)
+        self.wait(lambda: page.adv["rows"])
+        first = list(page.adv["rows"])
+        procs = [{"pid": 9, "user": "kali", "cpu": 50.0, "mem": 1.0, "name": "hashcat"}] + app.monitor.procs[:2]
+        first[0].pressed = True
+        page._show_procs(procs)
+        self.assertNotEqual(first[0].title, "hashcat", "not while a finger is on a row")
+        first[0].pressed = False
+        page._show_procs(procs)
+        self.assertEqual(page.adv["rows"], first[:3])
+        self.assertEqual((first[0].title, first[0].right_text), ("hashcat", "50% cpu"))
+        # drawer closed: the hidden part is not drawn
+        ex.toggle(animate=False)
+        self.pump(0.1)
+        with mock.patch.object(page, "_adv_update") as upd:
+            page._show(page.sampler.sample())
+            self.assertFalse(upd.called)
+        # away: nothing is read
+        reads = []
+        with mock.patch.object(app, "is_away", lambda: True), mock.patch.object(app, "bg", lambda *a: reads.append(a)):
+            page._tick()
+            page._fan_tick()
+        self.assertEqual(reads, [])
+
+    def test_fan_is_polled_by_one_timer(self):
+        from tapdeck.pages_extra import MonitorPage
+        jobs, stopped = [], []
+        root = NS(after=lambda ms, fn: jobs.append(fn) or len(jobs), after_cancel=stopped.append)
+        page = NS(alive=lambda: True, app=NS(root=root, pal={}), fan_lbl=mock.Mock(), _fan_job=None, _fan_tick=None)
+        st = {"present": True, "rpm": 0, "level": 0, "max": 4, "percent": 0, "profile": "auto"}
+        for _ in range(3):
+            MonitorPage._fan_show(page, st)
+        self.assertEqual((len(jobs), stopped), (3, [1, 2]))
+
+    # ------------------------------------------------------------ rotation
+    def rotation_page(self):
+        from tapdeck.pages_extra import DisplayPage
+        app = self.app
+        app.go("display", direction=0)
+        page = DisplayPage.__new__(DisplayPage)
+        page.app, page.alive, page.render = app, lambda: True, mock.Mock()
+        page.rot = {"how": "xrandr", "output": "DPI-1", "value": "normal"}
+        page.rot_seg = mock.Mock()
+        return page
+
+    def test_failed_rotation_and_failed_way_back(self):
+        app, said = self.app, []
+        page = self.rotation_page()
+        now = lambda fn, done: done(fn())                                     # noqa: E731
+        with mock.patch.object(app, "bg", now), mock.patch.object(app, "toast", said.append), \
+                mock.patch.object(app.screen, "set_rotation", lambda i, v: (False, "xrandr failed")):
+            page._rotate("left")
+            page.rot_seg.set_value.assert_called_with("normal")
+            page.rot["value"], page._revert_old = "left", "normal"
+            page._revert()
+        self.assertEqual(page.rot["value"], "left", "the picture is still turned")
+        self.assertEqual(said, ["xrandr failed", "xrandr failed"])
+
+    def test_rotation_turns_back_when_another_window_takes_over(self):
+        app = self.app
+        page = self.rotation_page()
+        page._revert = mock.Mock()
+        page._ask_keep("normal")
+        app.sheet("Something else", "", [])
+        self.wait(lambda: page._revert.called, 3)
+
+    def test_kept_rotation_is_set_again_at_start(self):
+        app, done = self.app, []
+        page = self.rotation_page()
+        page.rot["value"] = "left"
+        scr = NS(rotation=lambda: {"how": "xrandr", "output": "DPI-1", "value": "normal"},
+                 set_rotation=lambda i, v: (done.append((i["output"], v)), (True, ""))[1])
+        with mock.patch.object(app, "preview", False), mock.patch.object(app, "screen", scr), \
+                mock.patch.object(app, "bg", lambda fn, cb: cb(fn())), mock.patch.object(app, "_geometry") as geo:
+            app.restore_rotation()
+            self.assertEqual(done, [], "nothing was kept yet")
+            page._kept()
+            app.restore_rotation()
+        self.assertEqual((done, geo.call_count), ([("DPI-1", "left")], 1))
+        app.s.set("rotation", "")
+
+    # ------------------------------------------------------------ widgets
+    def test_long_names_end_with_dots(self):
+        from tapdeck.ui import Row, Tile
+        app = self.app
+        app.go("home", direction=0)
+        name = "a-very-long-download-name-" * 5 + ".tar.gz"
+        r = Row(app.body, app.pal, name, "sub", font=app.f_bold, small=app.f_small, right_text="12 MB")
+        r.place(x=0, y=0, width=600, height=60)
+        t = Tile(app.body, app.pal, "wifi", "Wi-Fi", "A-network-with-a-32-letter-name", font=app.f_tile, small=app.f_small)
+        t.place(x=0, y=70, width=147, height=140)
+        self.root.update()
+        title = self.text_of(r)[0]
+        self.assertTrue(title.endswith("…"), title)
+        self.assertEqual(r.title, name, "the full name stays known")
+        x0, _, x1, _ = r.bbox(next(i for i in r.find_all() if r.type(i) == "text"))
+        self.assertLess(x1, 600 - 34)
+        self.assertTrue(self.text_of(t)[1].endswith("…"))
+
+    def test_switch_row_ignores_a_finger_that_slid_off(self):
+        from tapdeck.ui import SwitchRow
+        app, got = self.app, []
+        app.go("home", direction=0)
+        row = SwitchRow(app.body, app.pal, "Title", "sub", False, got.append, font=app.f_bold, small=app.f_small)
+        row.place(x=0, y=0, width=500)
+        self.root.update()
+        x, y = row.winfo_rootx() + 30, row.winfo_rooty()
+        row._row_tap(NS(x_root=x, y_root=y + 200))
+        self.assertEqual(got, [])
+        row._row_tap(NS(x_root=x, y_root=y + 20))
+        self.assertEqual(got, [True])
+
+    def test_late_taps_on_a_page_that_leaves(self):
+        from tapdeck.ui import Button, Pressable
+        app, got = self.app, []
+        app.go("home", direction=0)
+        b = Button(app.body, app.pal, "Open", command=lambda: got.append("tap"), on_long=lambda: got.append("long"))
+        b.pressed = True
+        Pressable.leaving = str(app.body)
+        b._fire()
+        b._fire_long()
+        self.assertEqual(got, [])
+        Pressable.leaving = None
+        b._fire()
+        self.assertEqual(got, ["tap"])
+        b.destroy()
+        b._fire_long()                              # held while its page was replaced
+        self.assertEqual(got, ["tap"])
+
+    def test_finger_that_rests_does_not_throw_the_list(self):
+        from tapdeck.ui import Pressable
+        g, thrown = Pressable.gestures, []
+        area = NS(fling=thrown.append)
+        for rest, want in ((20, 1), (300, 1)):       # lifted at once: thrown; after a rest: not again
+            g.start, g.dragging, g.sheeting, g.area, g.vel, g.t_last = (0, 0), True, False, area, 1.0, 1000
+            g._release(NS(time=1000 + rest, y_root=0))
+            self.assertEqual(len(thrown), want)
+        g.dragging, g.area = False, None
+
+    def test_progress_bar_stands_still(self):
+        from tapdeck.ui import ProgressBar
+        app = self.app
+        app.go("home", direction=0)
+        bar = ProgressBar(app.body, app.pal)
+        bar.place(x=0, y=0, width=300)
+        bar.set(0.5)
+        self.wait(lambda: bar._job is None)
+        with mock.patch.object(bar, "_draw") as draw:
+            self.pump(0.2)
+            self.assertFalse(draw.called, "nothing moves, nothing is drawn")
+        bar.set(0.6)
+        self.assertIsNotNone(bar._job)
+        self.wait(lambda: bar._job is None)
+        self.assertAlmostEqual(bar.shown, 0.6, places=2)
+
+    def test_terminal_log_fits_the_screen(self):
+        from tapdeck.pages_diag import DiagPage
+        app = self.app
+        home = tempfile.mkdtemp()
+        os.makedirs(os.path.join(home, ".cache", "tapdeck"))
+        with open(os.path.join(home, ".cache", "tapdeck", "terminal.log"), "w", encoding="utf-8") as fh:
+            fh.write("Traceback: something went wrong here\n" * 200)
+        with mock.patch("os.path.expanduser", lambda p: home):
+            DiagPage._log(NS(app=app))
+        self.pump(0.4)
+        box = app.overlay.winfo_children()[0]
+        self.assertGreaterEqual(box.winfo_y(), 0)
+        self.assertLessEqual(box.winfo_y() + box.winfo_height(), app.root.winfo_height() + 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

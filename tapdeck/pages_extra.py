@@ -3,7 +3,7 @@ and an Advanced drawer with per-core load, clock, network rate and top processes
 import tkinter as tk
 
 from .monitor import human_bytes, human_duration
-from .ui import Expander, Row, Spark, SwitchRow
+from .ui import Expander, Pressable, Row, Spark, SwitchRow
 
 GREEN, YELLOW, RED = "#2fbf71", "#f2a200", "#f0524f"
 
@@ -63,6 +63,7 @@ class MonitorPage:
         self.fan_box.pack(fill="x", pady=(6, 0))
         self.fan_lbl = None
         self.fan_rpm = None
+        self._fan_job = None
         app.bg(self._fan_status, self._fan_show)
         SwitchRow(f, p, "Keep cool", "Pauses the desktop's file indexing and animations while Tapdeck runs",
                   app.s["keep_cool"], lambda v: (app.s.set("keep_cool", v), app.apply_cool()), font=app.f_bold,
@@ -118,7 +119,18 @@ class MonitorPage:
                      wraplength=560).pack(fill="x", pady=(4, 0))
         self.fan_lbl.configure(text=fan.describe(st))
         self.fan_rpm = st.get("rpm")
-        self.app.root.after(2000, lambda: self.alive() and self.app.bg(self._fan_status, self._fan_show))
+        if self._fan_job:                      # one timer, also when the card was drawn again meanwhile
+            app.root.after_cancel(self._fan_job)
+        self._fan_job = app.root.after(2000, self._fan_tick)
+
+    def _fan_tick(self):
+        self._fan_job = None
+        if not self.alive():
+            return
+        if self.app.is_away():                 # nobody looks: read nothing
+            self._fan_job = self.app.root.after(2000, self._fan_tick)
+            return
+        self.app.bg(self._fan_status, self._fan_show)
 
     def _fan_set(self, profile):
         from . import fan
@@ -157,6 +169,9 @@ class MonitorPage:
     def _tick(self):
         if not self.alive():
             return
+        if self.app.is_away():                 # screen saver, or another app in front: rest
+            self.app.root.after(2000, self._tick)
+            return
         self.app.bg(self.sampler.sample, self._show)
 
     def _show(self, s):
@@ -193,7 +208,10 @@ class MonitorPage:
                 text += f" · about {h} h {m:02d} min " + ("until full" if bat["status"] == "Charging" else "left")
         self.info.configure(text=text)
         if self.adv and self.adv["frame"].winfo_exists():
-            self._adv_update(s)
+            if self.adv["frame"].winfo_viewable():
+                self._adv_update(s)
+            else:
+                self.adv["n"] = 4              # drawer closed: the processes are read again when it opens
         self.app.root.after(self.INTERVAL, self._tick)
 
     # ---------------- advanced
@@ -210,7 +228,7 @@ class MonitorPage:
         app._section(fr, "Top processes (tap to end one)")
         procs = tk.Frame(fr, bg=p["bg"])
         procs.pack(fill="x")
-        self.adv = {"frame": fr, "cores": cores, "net": netl, "procs": procs, "n": 0}
+        self.adv = {"frame": fr, "cores": cores, "net": netl, "procs": procs, "rows": [], "n": 0}
         self._load_procs()
 
     def _adv_update(self, s):
@@ -238,13 +256,22 @@ class MonitorPage:
         if not self.adv or not self.adv["procs"].winfo_exists() or not isinstance(procs, list):
             return
         app, p = self.app, self.app.pal
-        holder = self.adv["procs"]
-        for w in holder.winfo_children():
-            w.destroy()
-        for pr in procs:
-            Row(holder, p, pr["name"], f"pid {pr['pid']} · {pr['user']} · mem {pr['mem']:.1f}%", icon="sys",
-                font=app.f_bold, small=app.f_small, right_text=f"{pr['cpu']:.0f}% cpu",
-                command=lambda pr=pr: self._end(pr), height=56, width=500).pack(fill="x")
+        holder, rows = self.adv["procs"], self.adv["rows"]
+        if any(r.pressed or r is Pressable.last_tap for r in rows):
+            return                             # a finger is on one: it must not become another process
+        # the rows stay and only change their text: the keyboard highlight and taps survive that
+        for r in rows[len(procs):]:
+            r.destroy()
+        del rows[len(procs):]
+        for i, pr in enumerate(procs):
+            if i == len(rows):
+                rows.append(Row(holder, p, "", icon="sys", font=app.f_bold, small=app.f_small, height=56, width=500))
+                rows[i].pack(fill="x")
+            r = rows[i]
+            r.title, r.sub = pr["name"], f"pid {pr['pid']} · {pr['user']} · mem {pr['mem']:.1f}%"
+            r.right_text = f"{pr['cpu']:.0f}% cpu"
+            r.command = lambda pr=pr: self._end(pr)
+            r.redraw()
 
     def _end(self, pr):
         app = self.app
@@ -343,7 +370,8 @@ class DisplayPage:
                      anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4, pady=(4, 0))
             app._section(body, "Rotation" + ("" if self.rot["how"] else " (not supported in this session)"))
             if self.rot["how"]:
-                Segmented(body, p, ROT_LABELS, self.rot["value"], self._rotate, font=app.f_small, height=50).pack(fill="x")
+                self.rot_seg = Segmented(body, p, ROT_LABELS, self.rot["value"], self._rotate, font=app.f_small, height=50)
+                self.rot_seg.pack(fill="x")
                 tk.Label(body, text=f"Output {self.rot['output']} · the touchscreen is turned with it. A wrong choice "
                                     f"turns back by itself after {self.REVERT_S} s.", bg=p["bg"], fg=p["mut"],
                          font=app.f_small, anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4, pady=(4, 0))
@@ -402,9 +430,11 @@ class DisplayPage:
             return
 
         def applied(res):
-            ok, msg = res
+            ok, msg = res[0], str(res[1])
             if not ok:
                 app.toast(msg[:100] or "Rotation failed")
+                if self.alive() and self.rot_seg.winfo_exists():
+                    self.rot_seg.set_value(old)      # still the old one
                 return
             self.rot["value"] = value
             self._ask_keep(old)
@@ -413,14 +443,17 @@ class DisplayPage:
     def _ask_keep(self, old):
         app = self.app
         left = {"n": self.REVERT_S}
+        self._keep = False
         app.confirm("Keep this rotation?", f"Turning back in {left['n']} s…", "Keep", lambda: self._kept())
+        ov = app.overlay
         msg = [w for w in app.overlay.winfo_children()[0].winfo_children() if isinstance(w, tk.Label)][1]
         self._revert_old = old
 
         def tick():
-            if app.overlay is None or getattr(self, "_keep", False):
-                if app.overlay is None and not getattr(self, "_keep", False):
-                    self._revert()  # Cancel or Back = turn back now
+            if self._keep:
+                return
+            if app.overlay is not ov:       # Cancel or Back, or another window took its place
+                self._revert()
                 return
             left["n"] -= 1
             if left["n"] <= 0:
@@ -429,15 +462,43 @@ class DisplayPage:
                 return
             msg.configure(text=f"Turning back in {left['n']} s…")
             app.root.after(1000, tick)
-        self._keep = False
         app.root.after(1000, tick)
 
     def _kept(self):
         self._keep = True
+        if self.rot["how"] == "xrandr" and not self.app.preview:   # X11 forgets it at logout: set again at start (restore_rotation)
+            self.app.s.set("rotation", self.rot["value"])
         self.app.toast("Rotation kept")
 
     def _revert(self):
         app, old = self.app, self._revert_old
-        app.bg(lambda: app.screen.set_rotation(self.rot, old),
-               lambda res: (self.rot.__setitem__("value", old), app.toast("Rotation turned back"),
-                            self.alive() and self.render()))
+
+        def done(res):
+            if res[0]:
+                self.rot["value"] = old
+                app.toast("Rotation turned back")
+            else:
+                app.toast(str(res[1])[:100] or "Turning back failed")
+            if self.alive():
+                self.render()
+        app.bg(lambda: app.screen.set_rotation(self.rot, old), done)
+
+
+def restore_rotation(app):
+    """X11 forgets a rotation when the session ends: put the one that was kept back after start."""
+    want = app.s["rotation"]
+    if app.preview or not want:
+        return
+
+    def work():
+        info = app.screen.rotation()
+        if info["how"] != "xrandr" or info["value"] == want:
+            return False, ""
+        return app.screen.set_rotation(info, want)
+
+    def done(res):
+        if res[0]:
+            app._geometry()                    # the screen has other sides now
+        elif res[1]:
+            app.toast("Rotation: " + str(res[1])[:100])
+    app.bg(work, done)

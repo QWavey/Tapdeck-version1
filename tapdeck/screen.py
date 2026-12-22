@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 
+from .audio import Latest
 from .privileged import run_user
 
 
@@ -42,9 +43,14 @@ def _xrandr_output():
     return (name, bright if bright is not None else 1.0) if name else None
 
 
+# "Output: 1 DP-1 enabled"; newer versions write an id behind the name and "enabled" on the next line
+KDE_OUTPUT = re.compile(r"Output:\s*\d+\s+(\S+)(?:\s+[0-9a-fA-F-]{8,})?\s+enabled")
+KDE_BRIGHTNESS = re.compile(r"Brightness(?: control)?:\s*(?:supported, set to\s*)?(\d+)")
+
 SOFT_SCHEMA = "org.gnome.shell.extensions.soft-brightness-plus"
 SOFT_KEY = "current-brightness"
 _SOFT_CACHE = {}
+_NAME_CACHE = {}      # method -> screen output, found by status(): a slider step needs no search
 
 
 def _soft_args():
@@ -91,6 +97,7 @@ def _det_backlight():
 
 def _det_xrandr():
     xo = _xrandr_output()
+    _NAME_CACHE["xrandr"] = xo[0] if xo else None
     return {"mode": "xrandr", "value": max(0.0, min(1.0, xo[1])), "detail": xo[0]} if xo else None
 
 
@@ -99,8 +106,9 @@ def _det_kscreen():
         return None
     rc, out = run_user(["kscreen-doctor", "-o"], timeout=6)
     out = re.sub(r"\x1b\[[0-9;]*m", "", out)
-    name = re.search(r"Output:\s*\d+\s+(\S+)\s+enabled", out)
-    bri = re.search(r"Brightness:\s*(\d+)", out)
+    name = KDE_OUTPUT.search(out)
+    bri = KDE_BRIGHTNESS.search(out)
+    _NAME_CACHE["kscreen"] = name.group(1) if name else None
     if not name:
         return None
     return {"mode": "kscreen", "value": int(bri.group(1)) / 100 if bri else 1.0, "detail": name.group(1)}
@@ -138,7 +146,15 @@ def status(prefer="auto"):
 MIN_LEVEL = 0.08  # never go fully black from a slider
 
 
+_level = Latest()
+
+
 def set_level(mode, value):
+    """_set_level() for the sliders of the Display page and the quick panel, which share the screen."""
+    return _level.run(lambda: _set_level(mode, value), (True, "", None))
+
+
+def _set_level(mode, value):
     """Returns (ok, message, root_script_or_None). A root script is returned when the
     backlight file needs root and brightnessctl isn't available."""
     v = max(MIN_LEVEL, min(1.0, value))
@@ -166,17 +182,21 @@ def set_level(mode, value):
         except OSError:
             return False, "needs root", f"echo {int(level)} > {path}"
     if mode == "kscreen":
-        st = _det_kscreen() or {"detail": ""}
-        rc, out = run_user(["kscreen-doctor", f"output.{st['detail']}.brightness.{round(v * 100)}"], timeout=8)
+        if not _NAME_CACHE.get("kscreen") and not _det_kscreen():
+            return False, "no KDE screen found", None
+        rc, out = run_user(["kscreen-doctor", f"output.{_NAME_CACHE['kscreen']}.brightness.{round(v * 100)}"], timeout=8)
+        if rc != 0:
+            _NAME_CACHE.pop("kscreen", None)       # another screen by now? look again next time
         return rc == 0, out, None
     if mode == "ddc":
         rc, out = run_user(["ddcutil", "setvcp", "10", str(round(v * 100))], timeout=10)
         return rc == 0, out, None
     if mode == "xrandr":
-        xo = _xrandr_output()
-        if not xo:
+        if not _NAME_CACHE.get("xrandr") and not _det_xrandr():
             return False, "xrandr not available", None
-        rc, out = run_user(["xrandr", "--output", xo[0], "--brightness", f"{v:.2f}"])
+        rc, out = run_user(["xrandr", "--output", _NAME_CACHE["xrandr"], "--brightness", f"{v:.2f}"])
+        if rc != 0:
+            _NAME_CACHE.pop("xrandr", None)
         return rc == 0, out, None
     return False, "not adjustable", None
 
@@ -199,7 +219,7 @@ def _kde_output():
         return None
     rc, out = run_user(["kscreen-doctor", "-o"], timeout=6)
     out = re.sub(r"\x1b\[[0-9;]*m", "", out)
-    m = re.search(r"Output:\s*\d+\s+(\S+)\s+enabled", out)
+    m = KDE_OUTPUT.search(out)
     if not m:
         return None
     name = m.group(1)

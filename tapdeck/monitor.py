@@ -10,7 +10,7 @@ from .sysinfo import cpu_temp
 
 def _read(path):
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8", errors="replace") as fh:
             return fh.read()
     except OSError:
         return ""
@@ -34,7 +34,9 @@ def _net_bytes():
     rx = tx = 0
     for line in _read("/proc/net/dev").splitlines()[2:]:
         name, _, data = line.partition(":")
-        if name.strip() == "lo" or not data:
+        name = name.strip()
+        # only real adapters: what goes through a VPN or container counts again on the one below
+        if not data or not (name.startswith("ppp") or os.path.exists(f"/sys/class/net/{name}/device")):
             continue
         f = data.split()
         rx += int(f[0])
@@ -91,14 +93,30 @@ def throttled():
     return [txt for bit, txt in THROTTLE_BITS.items() if val & (1 << bit)]
 
 
-def top_processes(n=6):
-    rc, out = run_user(["ps", "-eo", "pid,user,pcpu,pmem,comm", "--sort=-pcpu", "--no-headers"], timeout=5)
-    res = []
-    for line in out.splitlines()[:n] if rc == 0 else []:
-        f = line.split(None, 4)
-        if len(f) == 5 and f[0].isdigit():
-            res.append({"pid": int(f[0]), "user": f[1], "cpu": float(f[2]), "mem": float(f[3]), "name": f[4]})
+def _proc_ticks():
+    """{pid: processor time used so far, in clock ticks}"""
+    res = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        f = _read(f"/proc/{pid}/stat").rpartition(")")[2].split()     # the name before it may hold spaces
+        if len(f) > 12:
+            res[int(pid)] = int(f[11]) + int(f[12])
     return res
+
+
+def top_processes(n=6):
+    """The busiest processes right now (takes a second). ps alone only knows the average since each started."""
+    before, t0 = _proc_ticks(), time.monotonic()
+    time.sleep(1)
+    after, took = _proc_ticks(), time.monotonic() - t0
+    rc, out = run_user(["ps", "-eo", "pid,user,pmem,comm", "--no-headers"], timeout=5)
+    res = []
+    for line in out.splitlines() if rc == 0 else []:
+        f = line.split(None, 3)
+        if len(f) == 4 and f[0].isdigit() and int(f[0]) in before and int(f[0]) in after:
+            pid = int(f[0])
+            cpu = 100 * max(0, after[pid] - before[pid]) / os.sysconf("SC_CLK_TCK") / max(0.1, took)
+            res.append({"pid": pid, "user": f[1], "cpu": cpu, "mem": float(f[2]), "name": f[3]})
+    return sorted(res, key=lambda r: -r["cpu"])[:n]
 
 
 def end_process(pid):

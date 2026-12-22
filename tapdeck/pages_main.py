@@ -1,18 +1,19 @@
 """Home, app lists, search and System pages (mixed into the Tapdeck class)."""
 import os
+import shlex
 import sys
 import tkinter as tk
 
 from . import anim, catalog, setupwrap, terminal
 from . import files as files_mod
 from .pages_conn import BluetoothPage, UpdatePage, WifiPage
-from .pages_extra import DisplayPage, MonitorPage
+from .pages_extra import DisplayPage, MonitorPage, restore_rotation
 from .pages_files import FilesPage
 from .pages_form import FormMixin
 from .pages_term import TerminalPage
 from . import term as termmod
 from .settings import ACCENTS, THEMES
-from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
+from .ui import Button, Expander, Keyboard, ProgressBar, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
 
 
 class MainPages(FormMixin):
@@ -112,13 +113,15 @@ class MainPages(FormMixin):
     def app_command(self, app, args=None):
         """What actually runs: the menu command, or program + arguments; with sudo if asked."""
         o = self.app_opts(app)
+        first, cmd = "", app.command()
         if args:
-            cmd = app.program() + " " + args
-        else:
-            cmd = app.command()
+            first, cmd = app.start()             # first = a "cd …" that the program needs
+            if any(c.isspace() for c in cmd):
+                cmd = shlex.quote(cmd)
+            cmd += " " + args
         if o["root"] and not cmd.startswith("sudo "):
             cmd = "sudo " + cmd
-        return cmd
+        return first + cmd
 
     def launch(self, app, args=None):
         self._note_recent(app)
@@ -539,9 +542,10 @@ class MainPages(FormMixin):
         def indexed(idx):                        # the file index arrives from a worker thread
             if isinstance(idx, list):
                 state["files"] = idx
-                # redraw only when it adds something to what you see (keeps your scroll position)
-                if results.inner.winfo_exists() and files_mod.find_names(idx, var.get()):
-                    render()
+                # only added below what you see: scroll position and marked row stay
+                # (while a redraw is pending the rows are from an older text: it adds the files itself)
+                if results.inner.winfo_exists() and not pending["job"]:
+                    show_files(files_mod.find_names(idx, var.get()))
         self.bg(lambda: files_mod.index_names(self.files_backend.home()), indexed)
 
         def render(*_):
@@ -552,6 +556,8 @@ class MainPages(FormMixin):
                 w.destroy()
             found = catalog.search(self.apps, var.get())
             acts = self.search_actions(var.get())
+            hits = files_mod.find_names(state["files"] or [], var.get())
+            state["none"] = None
             if acts:
                 tk.Label(results.inner, text="Settings & actions", bg=p["bg"], fg=p["mut"], font=self.f_small,
                          anchor="w").pack(fill="x", padx=4, pady=(4, 2))
@@ -564,15 +570,22 @@ class MainPages(FormMixin):
             if not var.get().strip():
                 tk.Label(results.inner, text="Type with the keyboard or tap the keys.", bg=p["bg"], fg=p["mut"],
                          font=self.f_body).pack(pady=12)
-            elif not found and not acts:
-                tk.Label(results.inner, text="No match.", bg=p["bg"], fg=p["mut"], font=self.f_body).pack(pady=12)
+            elif not found and not acts and not hits:
+                state["none"] = tk.Label(results.inner, text="No match.", bg=p["bg"], fg=p["mut"], font=self.f_body)
+                state["none"].pack(pady=12)
             for a in found[:20]:
                 self.app_row(results.inner, a)
             if len(found) > 20:
                 tk.Label(results.inner, text=f"{len(found) - 20} more: keep typing to narrow it down", bg=p["bg"],
                          fg=p["mut"], font=self.f_small).pack(pady=6)
-            hits = files_mod.find_names(state["files"] or [], var.get())
+            show_files(hits)
+            results.scroll_top()
+
+        def show_files(hits):
             if hits:
+                if state["none"] is not None:
+                    state["none"].destroy()
+                    state["none"] = None
                 tk.Label(results.inner, text="Files", bg=p["bg"], fg=p["mut"], font=self.f_small,
                          anchor="w").pack(fill="x", padx=4, pady=(8, 2))
                 home = self.files_backend.home()
@@ -580,15 +593,45 @@ class MainPages(FormMixin):
                     where = os.path.dirname(path).replace(home, "~", 1)
                     Row(results.inner, p, name, where, icon="doc", font=self.f_bold, small=self.f_small,
                         command=lambda path=path: self._open_found(path), height=56, width=500).pack(fill="x")
-            results.scroll_top()
+
+        def marked():
+            """The result that the arrow keys marked, or None."""
+            f = self.keynav.focus
+            return f if f in results.inner.winfo_children() and self.keynav._valid() else None
+
+        def mark(step):
+            """Arrow keys and Tab: walk through the results; up from the first one goes back to the text."""
+            if state["kb"]:
+                toggle_kb()             # the real keyboard is in use: give the results the room
+                self.root.update_idletasks()
+            rows = [w for w in results.inner.winfo_children() if isinstance(w, Row)]
+            cur = marked()
+            i = (rows.index(cur) if cur else -1) + step
+            if rows and i < len(rows):
+                self.keynav._set(rows[i] if i >= 0 else None)
+            return "break"
+
+        def enter():
+            """Open the marked result, else the first app, setting or file that matches."""
+            if marked() and not pending["job"]:       # (typed on since: the rows are old)
+                self.keynav.press()
+                return
+            text = var.get()             # (the rows can be a moment behind the text)
+            found = catalog.search(self.apps, text)
+            acts = self.search_actions(text)
+            hits = files_mod.find_names(state["files"] or [], text)
+            if found:
+                self.go("app", app_id=found[0].id)
+            elif acts:
+                self.run_action(acts[0])
+            elif hits:
+                self._open_found(hits[0][1])
 
         def key(k):
             if k == "\b":
                 var.set(var.get()[:-1])
             elif k == "\n":
-                found = catalog.search(self.apps, var.get())
-                if found:
-                    self.go("app", app_id=found[0].id)
+                enter()
                 return
             else:
                 var.set(var.get() + k)
@@ -625,7 +668,14 @@ class MainPages(FormMixin):
                 toggle_kb()  # typing on the real keyboard: give the results the room
 
         entry.bind("<Key>", physical)
-        entry.bind("<Return>", lambda e: key("\n"))
+        for seq, step in (("<Down>", 1), ("<Tab>", 1), ("<Up>", -1), ("<Shift-Tab>", -1), ("<ISO_Left_Tab>", -1)):
+            try:
+                entry.bind(seq, lambda e, step=step: mark(step))
+            except tk.TclError:
+                pass                     # ISO_Left_Tab is only known on X11
+        for seq in ("<Return>", "<KP_Enter>"):
+            entry.bind(seq, lambda e: key("\n"))
+
         def cancel_pending(_e=None):
             if pending["job"]:
                 self.root.after_cancel(pending["job"])
@@ -686,6 +736,7 @@ class MainPages(FormMixin):
         self.current_page = MonitorPage(self)
 
     def page_update(self):
+        ProgressBar.is_away = self.is_away
         self.current_page = UpdatePage(self)
 
     # ------------------------------------------------------------ system
@@ -821,7 +872,7 @@ class MainPages(FormMixin):
         sw = self._edge_row.switch
 
         def done(res):
-            ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
+            ok, msg = res[0], str(res[1])       # (a failed call comes back with three parts)
             if ok and _st.on_gnome():
                 self.s.set("kiosk", "user" if on else "off")     # your choice: on-top mode leaves it alone
             elif not ok and sw.winfo_exists():
@@ -942,7 +993,8 @@ class MainPages(FormMixin):
 
     def _kiosk_all(self):
         """Start at login + stay on top. The login screen still asks for user and password."""
-        self._autostart(True)
+        if not self._autostart(True):
+            return                             # it says why
         if self._login_row.winfo_exists():
             self._login_row.switch.set(True)
         self.s.set("on_top", True)
@@ -952,13 +1004,18 @@ class MainPages(FormMixin):
         self.toast("Done: after you log in, Tapdeck opens and stays on top")
 
     def _autostart(self, on):
+        """Returns whether it worked."""
         if self.preview:
             MainPages.preview_autostart = on
             self.toast("Preview: autostart " + ("on" if on else "off"))
-            return
+            return True
         from . import autostart
         ok, msg = autostart.set_enabled(on)
         self.toast(("Tapdeck starts at login" if on else "Autostart off") if ok else msg)
+        row = getattr(self, "_login_row", None)      # (the setup wizard comes here without that page)
+        if not ok and row is not None and row.winfo_exists():
+            row.switch.set(self._autostart_on())
+        return ok
 
     def _reload(self):
         self.reload_apps()
@@ -1034,6 +1091,8 @@ class MainPages(FormMixin):
     def _reset(self):
         self.s.reset()
         anim.ENABLED = self.s["animations"]
+        self.apply_settings()                  # window, power button, screen saver … follow at once
+        self.update_awake()
         self.build()
         self.go("home", reset=True, direction=0)
         self.toast("Settings reset")
@@ -1078,15 +1137,30 @@ class MainPages(FormMixin):
         Button(f, p, "Test terminal", icon="term", command=self.open_terminal, font=self.f_bold, height=60,
                width=300).pack(fill="x", pady=(8, 12))
 
+    def restore_rotation(self):
+        restore_rotation(self)
+
+    def update_running(self):
+        """A system update or repair is at work: switching off now can leave a system that does not start."""
+        from . import updater
+        job = self.update_job
+        kind = job.kind if job and job.state == "running" else None if self.preview else updater.running()
+        return kind in ("update", "repair")
+
+    def _confirm_power(self, title, what):
+        text = "Unsaved work in other apps is lost."
+        if self.update_running():
+            text = "The system update is still running. Switching off now can break the system: better wait " \
+                   "until it is done. " + text
+        self.confirm(title + "?", text, title, lambda: self._power(what), danger=True)
+
     def page_sys_power(self):
         self.header("Power")
         p = self.pal
         f = self.scroll().inner
         rows = [
-            ("refresh", "Reboot", "restart the PocketTerm", lambda: self.confirm(
-                "Reboot?", "Unsaved work in other apps is lost.", "Reboot", lambda: self._power("reboot"), danger=True)),
-            ("power", "Power off", "shut the PocketTerm down", lambda: self.confirm(
-                "Power off?", "Unsaved work in other apps is lost.", "Power off", lambda: self._power("poweroff"), danger=True)),
+            ("refresh", "Reboot", "restart the PocketTerm", lambda: self._confirm_power("Reboot", "reboot")),
+            ("power", "Power off", "shut the PocketTerm down", lambda: self._confirm_power("Power off", "poweroff")),
             ("moon", "Sleep", "screen off until you touch it or press the power button", self.sleep_now),
             ("lock", "Lock screen", "asks for your login password", self._lock),
             ("door", "Log out", "end this desktop session", lambda: self.confirm(
@@ -1158,7 +1232,7 @@ class MainPages(FormMixin):
                 self.toast("Saved " + r[1])
                 return
             import re as _re
-            m = _re.search(r"sudo apt install (\S+)", r[1])
+            m = _re.search(r"sudo apt install ([a-z0-9][a-z0-9+.-]*[a-z0-9+])", r[1])
             acts = []
             if m and not self.preview:
                 pkg = m.group(1)
@@ -1183,7 +1257,8 @@ class MainPages(FormMixin):
         def done(res):
             rc, out = res
             if rc != 0:
-                self.as_root(what, f"systemctl {what}", lambda rc2, o: rc2 == 0 or self.toast(o.strip()[:100]))
+                # -i: also when a running update asked to wait (Tapdeck warned about it before)
+                self.as_root(what, f"systemctl {what} -i", lambda rc2, o: rc2 == 0 or self.toast(o.strip()[:100]))
         self.bg(lambda: run_user(["systemctl", what], timeout=15), done)
 
     def _restart(self):

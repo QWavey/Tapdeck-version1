@@ -4,7 +4,7 @@ error. For finding problems on the device that can't be reproduced elsewhere."""
 import os
 import tkinter as tk
 
-from .ui import Button
+from .ui import Button, ScrollArea
 
 
 def keyboards(path="/proc/bus/input/devices"):
@@ -130,7 +130,24 @@ class DiagPage:
         path = os.path.join(os.path.expanduser("~"), ".cache", "tapdeck", "terminal.log")
         try:
             with open(path, encoding="utf-8") as fh:
-                text = fh.read()[-1200:]
+                text = fh.read()[-3000:].strip()
         except OSError:
-            text = "No terminal problems were logged."
-        self.app.sheet("Terminal log", text, [], close_label="Close")
+            text = ""
+        if not text:
+            self.app.sheet("Terminal log", "No terminal problems were logged.", [], close_label="Close")
+            return
+        # like a sheet, but the text scrolls: a log is longer than the screen is high
+        app, p = self.app, self.app.pal
+        box = tk.Frame(app._open_overlay(), bg=p["tile"], padx=16, pady=14)
+        tk.Label(box, text="Terminal log", bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w").pack(fill="x")
+        area = ScrollArea(box, bg=p["tile"])
+        area.pack(fill="x", pady=(4, 0))
+        lbl = tk.Label(area.inner, text=text, bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
+                       wraplength=600)
+        lbl.pack(fill="x")
+        area.canvas.configure(height=min(lbl.winfo_reqheight(), app.root.winfo_height() - 170))
+        Button(box, p, "Close", command=app.close_overlay, font=app.f_bold, height=56, width=400,
+               bg=p["tile"]).pack(fill="x", pady=(8, 0))
+        app._slide_in(box, relx=0, rely=1.0, relwidth=1, anchor="sw")
+        box.update_idletasks()
+        area.canvas.yview_moveto(1)                    # the newest entry is at the end

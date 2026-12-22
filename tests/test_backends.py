@@ -201,6 +201,30 @@ class MonitorTests(unittest.TestCase):
         self.assertAlmostEqual(r["cpu"], 50.0)  # 100 busy of 200 total ticks
         self.assertEqual(len(r["cores"]), 1)
 
+    def test_network_counts_only_real_adapters(self):
+        from tapdeck import monitor
+        line = "%6s: 1000 1 0 0 0 0 0 0 500 1 0 0 0 0 0 0\n"
+        dev = "head\nhead\n" + "".join(line % n for n in ("lo", "wlan0", "tun0", "docker0", "ppp0"))
+        with mock.patch.object(monitor, "_read", lambda p: dev), \
+                mock.patch.object(monitor.os.path, "exists", lambda p: p == "/sys/class/net/wlan0/device"):
+            self.assertEqual(monitor._net_bytes(), (2000, 1000))
+
+    def test_top_processes_shows_current_use(self):
+        from tapdeck import monitor
+        stat = "%d (a (b) c) S 1 1 1 0 -1 0 0 0 0 0 %d %d 0 0 20 0"
+        reads = {"10": iter([(90000, 0), (90001, 0)]),            # busy long ago, idle now
+                 "20": iter([(100, 50), (160, 70)])}              # 80 ticks in this second
+        clock = iter([0.0, 1.0])
+        ps = "   10 root  1.5 old one\n   20 kali  2.5 new\n   30 kali  0.1 ps\n"
+        with mock.patch.object(monitor.os, "listdir", lambda p: ["10", "20", "self"]), \
+                mock.patch.object(monitor, "_read", lambda p: stat % ((1,) + next(reads[p.split("/")[2]]))), \
+                mock.patch.object(monitor.os, "sysconf", lambda n: 100, create=True), \
+                mock.patch.object(monitor, "time", mock.Mock(monotonic=lambda: next(clock))), \
+                mock.patch.object(monitor, "run_user", lambda a, timeout=20: (0, ps)):
+            top = monitor.top_processes(6)
+        self.assertEqual([(t["pid"], t["name"], round(t["cpu"])) for t in top], [(20, "new", 80), (10, "old one", 1)])
+        self.assertEqual((top[0]["user"], top[0]["mem"]), ("kali", 2.5))
+
 
 class UpdateOptionTests(unittest.TestCase):
     def test_build_script_options(self):
@@ -251,6 +275,42 @@ class ScreenTests(unittest.TestCase):
                 mock.patch.object(screen, "run_user", lambda a, timeout=20: (0, out)), \
                 mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n):
             self.assertEqual(screen.blanking(), {"supported": True, "seconds": 600})
+
+    def test_kscreen_old_and_new_text(self):
+        from tapdeck import screen
+        old = "Output: 1 DP-1 enabled connected priority 1\n\tBrightness: 50\n\tRotation: 2\n"
+        new = ("Output: 1 DP-1 5c1e2f3a-0b1c-4d5e-8f90-a1b2c3d4e5f6\n\tenabled\n\tconnected\n\tRotation: 2\n"
+               "\tBrightness control: supported, set to 50% and dimming to 100%\n")
+        for out in (old, new):
+            with self.subTest(out=out), mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}), \
+                    mock.patch.object(screen, "run_user", lambda a, timeout=20: (0, out)), \
+                    mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n):
+                self.assertEqual(screen._det_kscreen(), {"mode": "kscreen", "value": 0.5, "detail": "DP-1"})
+                self.assertEqual(screen._kde_output(), ("DP-1", "left"))
+        off = new.replace("\tenabled", "\tdisabled")
+        self.assertIsNone(screen.KDE_OUTPUT.search(off))
+
+    def test_slider_newest_value_wins(self):
+        import threading
+        import time
+        from tapdeck import screen
+        done, gate = [], threading.Event()
+
+        def slow(mode, v):
+            if v == 0.1:
+                gate.wait(5)
+            done.append(v)
+            return True, "", None
+        with mock.patch.object(screen, "_set_level", slow):
+            ts = []
+            for v in (0.1, 0.2, 0.3, 0.6):
+                ts.append(threading.Thread(target=screen.set_level, args=("x", v)))
+                ts[-1].start()
+                time.sleep(0.05)
+            gate.set()
+            for t in ts:
+                t.join(5)
+        self.assertEqual(done, [0.1, 0.6], "the steps in between are left out, the last one is set last")
 
 
 class BluetoothAdvancedTests(unittest.TestCase):
@@ -350,10 +410,44 @@ class ProgramTests(unittest.TestCase):
         from tapdeck.catalog import App
         cases = {'sh -c "nmap;${SHELL:-bash}"': "nmap", "wireshark %f": "wireshark", "sudo -E wifite": "wifite",
                  'bash -c "msfconsole -q && exec bash"': "msfconsole", "env FOO=1 htop": "htop",
-                 "/usr/bin/kismet": "/usr/bin/kismet"}
+                 "/usr/bin/kismet": "/usr/bin/kismet",
+                 '/usr/share/kali-menu/exec-in-shell "nmap --help"': "nmap",
+                 'sh -c "cd /usr/share/foo && ./foo -x"': "./foo", 'sh -c "cd /tmp"': "cd"}
         for exec_line, prog in cases.items():
             with self.subTest(exec_line=exec_line):
                 self.assertEqual(App("x", "x", "", exec_line, True).program(), prog)
+
+    def test_percent_sign_in_exec(self):
+        from tapdeck.catalog import App
+        self.assertEqual(App("x", "x", "", 'sh -c "date +%%m-%%d" %U', True).command(), 'sh -c "date +%m-%d"')
+
+    def test_command_with_arguments(self):
+        from tapdeck.catalog import App
+        from tapdeck.pages_main import MainPages
+        page = mock.Mock(spec=MainPages)
+
+        def cmd(exec_line, root=False):
+            page.app_opts = lambda a: {"root": root, "hold": "", "args": ""}
+            return MainPages.app_command(page, App("x", "x", "", exec_line, True), "-a b")
+        self.assertEqual(cmd('sh -c "cd /usr/share/foo && ./foo"'), "cd /usr/share/foo && ./foo -a b")
+        self.assertEqual(cmd('sh -c "cd /usr/share/foo; ./foo"', root=True), "cd /usr/share/foo; sudo ./foo -a b")
+        self.assertEqual(cmd('"/opt/My App/bin/run" --x'), "'/opt/My App/bin/run' -a b")
+        self.assertEqual(cmd("nmap", root=True), "sudo nmap -a b")
+
+    def test_unreadable_app_folder_is_skipped(self):
+        import tempfile
+        from tapdeck import catalog
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "a.desktop"), "w", encoding="utf-8") as fh:
+                fh.write("[Desktop Entry]\nName=A\nExec=a\n")
+            real = os.listdir
+
+            def listdir(p):
+                if p == "/locked":
+                    raise PermissionError(13, "no")
+                return real(p)
+            with mock.patch.object(catalog.os, "listdir", listdir), mock.patch.object(catalog.os.path, "isdir", lambda p: True):
+                self.assertEqual([a.name for a in catalog.load_apps(["/locked", d])], ["A"])
 
 
 class EjectTests(unittest.TestCase):
@@ -571,6 +665,42 @@ class SettingsRecoveryTests(unittest.TestCase):
             fh.write("{broken")
         again = Settings(path)
         self.assertEqual(again["theme"], "light")       # from the backup: only the last change is lost
+
+
+class SettingsResetTests(unittest.TestCase):
+    def test_reset_keeps_what_tapdeck_did_to_the_system(self):
+        import tempfile
+        from tapdeck.settings import Settings
+        with tempfile.TemporaryDirectory() as d:
+            s = Settings(os.path.join(d, "settings.json"))
+            s.data.update(osk_disabled=["gnome"], kiosk="on_top", seen_version="1.12.0", theme="light", on_top=True)
+            s.reset()
+            again = Settings(s.path)
+        self.assertEqual((again["osk_disabled"], again["kiosk"], again["seen_version"]), (["gnome"], "on_top", "1.12.0"))
+        self.assertEqual((again["theme"], again["on_top"], again["welcomed"]), ("dark", False, True))
+
+
+class SystemKeyboardTests(unittest.TestCase):
+    def test_own_autostart_file_comes_back(self):
+        import tempfile
+        from tapdeck import osk
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "onboard-autostart.desktop")
+            own = "[Desktop Entry]\nName=my onboard\nExec=onboard --size 600x200\n"
+            with open(f, "w", encoding="utf-8") as fh:
+                fh.write(own)
+            text = osk._autostart("onboard")[1]
+            with mock.patch.object(osk, "_autostart", lambda n: (f, text)), mock.patch.object(osk.subprocess, "run"), \
+                    mock.patch.object(osk.subprocess, "Popen"), \
+                    mock.patch.object(osk.shutil, "which", lambda n: n if n == "onboard" else None):
+                for _ in range(2):                       # turned off twice: the copy must survive that
+                    self.assertTrue(osk.disable(["onboard"])[0])
+                    with open(f, encoding="utf-8") as fh:
+                        self.assertIn("Hidden=true", fh.read())
+                self.assertTrue(osk.enable(["onboard"])[0])
+                with open(f, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read(), own)
+                self.assertEqual(os.listdir(d), [os.path.basename(f)])
 
 
 class ConnectivityTests(unittest.TestCase):

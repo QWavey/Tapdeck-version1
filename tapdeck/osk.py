@@ -34,6 +34,20 @@ def detect():
     return on
 
 
+def _autostart(name):
+    """(file, text) of the entry that keeps this keyboard from starting at login."""
+    return (os.path.expanduser(f"~/.config/autostart/{name}-autostart.desktop"),
+            f"[Desktop Entry]\nType=Application\nName={name}\nHidden=true\n")
+
+
+BACKUP = ".tapdeck-backup"       # your own autostart file waits under this name (the desktop ignores it)
+
+
+def _is_ours(auto, text):
+    with open(auto, encoding="utf-8", errors="replace") as fh:
+        return fh.read() == text
+
+
 def disable(which):
     """Turn off what detect() found. Returns (ok, message)."""
     errors = []
@@ -52,11 +66,13 @@ def disable(which):
                 break
     for name in ("onboard", "squeekboard"):
         if name in which:
-            auto = os.path.expanduser(f"~/.config/autostart/{name}-autostart.desktop")
+            auto, text = _autostart(name)
             try:
                 os.makedirs(os.path.dirname(auto), exist_ok=True)
+                if os.path.exists(auto) and not _is_ours(auto, text):
+                    os.replace(auto, auto + BACKUP)
                 with open(auto, "w", encoding="utf-8") as fh:
-                    fh.write(f"[Desktop Entry]\nType=Application\nName={name}\nHidden=true\n")
+                    fh.write(text)
             except OSError as exc:
                 errors.append(str(exc))
             subprocess.run(["pkill", "-x", name], capture_output=True)
@@ -87,12 +103,12 @@ def enable(which=None):
                         break
     for name in ("onboard", "squeekboard"):
         if name in which or (not which and shutil.which(name)):
-            auto = os.path.expanduser(f"~/.config/autostart/{name}-autostart.desktop")
+            auto, text = _autostart(name)
             try:
-                if os.path.exists(auto):
-                    with open(auto, encoding="utf-8") as fh:
-                        if "Hidden=true" in fh.read():
-                            os.remove(auto)          # only the override Tapdeck wrote
+                if os.path.exists(auto) and _is_ours(auto, text):
+                    os.remove(auto)                  # only the override Tapdeck wrote
+                if os.path.exists(auto + BACKUP) and not os.path.exists(auto):
+                    os.replace(auto + BACKUP, auto)
             except OSError as exc:
                 errors.append(str(exc))
             if shutil.which(name):
