@@ -294,8 +294,7 @@ class RowTests(Base):
         app._set("theme", "light" if app.s["theme"] != "light" else "dark")        # destroys all widgets
         row = self.rows()["GIMP"]
         self.assertIs(row.picture, pics[("tapdeck-paint", 36)], "there at once, the same picture")
-        self.pump(0.5)
-        self.assertTrue(self.drawn(row))
+        self.wait(lambda: self.drawn(row))
         self.assertEqual(len(self.tk.tk.splitlist(self.tk.tk.call("image", "names"))), names)
         self.assertEqual(self.errors, [])
 

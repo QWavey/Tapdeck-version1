@@ -100,7 +100,8 @@ class FormTests(unittest.TestCase):
         for ch in "interface":
             self.assertEqual(app._key(ev(ch)), "break", "typing looks for an option, not for an app")
         self.pump(0.2)
-        self.tap(self.field("-I"))
+        self.assertNotEqual(pg.fields["-I"][0].title, "-I", "a letter alone says nothing: its meaning is the title")
+        self.tap(pg.fields["-I"][0])
         self.tap(self.find(Row, lambda r: r.title == "wlan0"))
         self.assertEqual(app.stack[-1][0], "form")
         self.assertTrue(app.page_key(type("E", (), {"widget": app.root, "keysym": "Escape", "char": "", "state": 0})()))

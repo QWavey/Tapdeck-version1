@@ -375,15 +375,18 @@ class CoverTests(unittest.TestCase):
         a, c = self.app, self.app.cover
         a.ask_text("Name", "Your name", on_submit=lambda t, d: None)
         self.pump(0.2)
-        entry = self.root.focus_get()
+        # (the widget that gets the keys when the window is in front; another window may be right now)
+        has = lambda: str(self.root.tk.call("focus", "-lastfor", "."))  # noqa: E731
+        entry = has()
+        self.assertIn("entry", entry)
         for show, end in ((c.show_saver, c.wake), (c.show_prompt, c.close_prompt), (c.show_lock, c.unlock)):
             show()
             self.pump(0.2)
-            self.assertIsNot(self.root.focus_get(), entry)
+            self.assertNotEqual(has(), entry)
             end()
             self.pump(0.2)
             self.assertFalse(bool(self.root.attributes("-topmost")))
-            self.assertIs(self.root.focus_get(), entry)
+            self.assertEqual(has(), entry)
 
     def test_keys_belong_to_the_power_window(self):
         a, c = self.app, self.app.cover
