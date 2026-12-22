@@ -269,3 +269,35 @@ def set_blanking(seconds):
         if rc != 0:
             return False, out
     return True, ""
+
+
+# ------------------------------------------------------------ screen off / on right now
+MUTTER_POWER = ["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.DisplayConfig", "--object-path",
+                "/org/gnome/Mutter/DisplayConfig", "--method", "org.freedesktop.DBus.Properties.Set",
+                "org.gnome.Mutter.DisplayConfig", "PowerSaveMode"]
+
+
+def display_power_command(on):
+    """The command that switches the display itself off or on in this kind of session, or None."""
+    d = os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
+    if _session() == "wayland":
+        if "GNOME" in d and shutil.which("gdbus"):
+            return MUTTER_POWER + ["<int32 0>" if on else "<int32 3>"]
+        if "KDE" in d and shutil.which("kscreen-doctor"):
+            return ["kscreen-doctor", "--dpms", "on" if on else "off"]
+        return None
+    if os.environ.get("DISPLAY") and shutil.which("xset"):
+        return ["xset", "dpms", "force", "on" if on else "off"]
+    return None
+
+
+def display_power(on):
+    """Without a way to switch it off, the black picture of the screen saver has to do."""
+    cmd = display_power_command(on)
+    if not cmd:
+        return False, "not possible in this session"
+    if cmd[0] == "xset" and not on:
+        run_user(["xset", "+dpms"])                 # may be off ("keep screen on"); no timer of its own
+        run_user(["xset", "dpms", "0", "0", "0"])
+    rc, out = run_user(cmd, timeout=8)
+    return rc == 0, out

@@ -109,8 +109,8 @@ class QuickPanel(tk.Frame):
         self._t = {"bright": 0.0, "vol": 0.0}
         self._build()
         self.bind("<ButtonPress-1>", self._outside)
-        self.update_idletasks()
-        self.place(x=0, y=-self.winfo_reqheight() - 4, relwidth=1)
+        self.place(x=0, relwidth=1)
+        self._park()
         self._show_known()
 
     # ------------------------------------------------------------ building
@@ -187,6 +187,11 @@ class QuickPanel(tk.Frame):
     def app_drag(self):
         return bool(Pressable.gestures and Pressable.gestures.was_drag())
 
+    def _park(self):
+        """Out of sight above the window, held by its LOWER edge: it gets taller when the performance row
+        arrives, and must not peek out then."""
+        self.place_configure(anchor="sw", y=-4)
+
     def _put(self, y):
         self.y = y
         self.place_configure(y=y)
@@ -202,6 +207,7 @@ class QuickPanel(tk.Frame):
         app.overlay = self
         app.overlay_cancel = None
         app.quick_ctl = {"follow": self.follow, "settle": self.settle, "close": self.close, "ov": self}
+        self.place_configure(anchor="nw")
         self._put(-self.h)
         tk.Misc.tkraise(self)
 
@@ -261,7 +267,7 @@ class QuickPanel(tk.Frame):
         self.state = "hidden"
         if self.app.overlay is self:
             self.app.overlay = None
-        self._put(-self.h - 4)
+        self._park()
         self.app.repaint()
 
     def _release_grab(self):

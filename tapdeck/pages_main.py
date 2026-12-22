@@ -987,7 +987,8 @@ class MainPages:
                 "Reboot?", "Unsaved work in other apps is lost.", "Reboot", lambda: self._power("reboot"), danger=True)),
             ("power", "Power off", "shut the PocketTerm down", lambda: self.confirm(
                 "Power off?", "Unsaved work in other apps is lost.", "Power off", lambda: self._power("poweroff"), danger=True)),
-            ("lock", "Lock screen", "the desktop's lock screen", self._lock),
+            ("moon", "Sleep", "screen off until you touch it or press the power button", self.sleep_now),
+            ("lock", "Lock screen", "asks for your login password", self._lock),
             ("door", "Log out", "end this desktop session", lambda: self.confirm(
                 "Log out?", "All apps in this session close.", "Log out", self._logout, danger=True)),
             ("key", "Forget sudo password", "Tapdeck keeps it in memory until you quit", self._forget_pw),
@@ -998,7 +999,18 @@ class MainPages:
             Row(f, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,
                 height=66, width=500, chevron=False).pack(fill="x")
 
+        from .powerbutton import CHOICES
+        self._section(f, "When the power button is pressed")
+        Segmented(f, p, CHOICES, self.s["power_button"], self._set_power_button, font=self.f_small, height=50).pack(fill="x")
+
         def adv(body):
+            SwitchRow(body, p, "Leave the power button to the desktop", "Tapdeck then does not notice it",
+                      self.s["power_button"] == "system",
+                      lambda v: (self._set_power_button("system" if v else "ask"), self.root.after(250, self.refresh)),
+                      font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 4))
+            Row(body, p, "Set up the power button again", "if pressing it still shows the desktop's own window", icon="power",
+                font=self.f_bold, small=self.f_small, height=62, width=500, chevron=False,
+                command=self.setup_power_button).pack(fill="x", pady=(0, 4))
             Row(body, p, "Really power off (Pi 5)", "if 'Power off' only sleeps and wakes up again", icon="power",
                 font=self.f_bold, small=self.f_small, height=62, width=500, chevron=False,
                 command=lambda: self.confirm(
@@ -1020,7 +1032,19 @@ class MainPages:
         self.as_root("change the Pi 5 power-off setting", script,
                      lambda rc, out: self.toast("Set. It applies after the next reboot." if rc == 0 else out.strip()[-110:]))
 
+    def _set_power_button(self, what):
+        before = self.s["power_button"]
+        self.s.set("power_button", what)
+        if what == "system":
+            self.stop_power_button()
+        elif before == "system" or getattr(self, "_power_btn", None) is None:
+            self.s.set("power_asked", False)        # not set up yet: offer it again
+            self.start_power_button()
+
     def _lock(self):
+        if self.can_check_password():
+            self.cover.lock_now()
+            return
         self.bg(self.session.lock, lambda r: None if r[0] else self.toast("Lock failed: " + r[1][:80]))
 
     def _logout(self):

@@ -59,6 +59,11 @@ class Tapdeck(MainPages):
         if self.s["tap_sound"] != "off" and os.name == "posix":
             from . import sound as _sound
             root.after(3000, lambda: _sound.warm(self.s["tap_sound"]))
+        from .cover import Cover
+        self.cover = Cover(self)          # screen saver, lock screen, power button window
+        self.touched()
+        root.bind_all("<ButtonPress>", self.touched, add="+")
+        root.bind_all("<KeyPress>", self.touched, add="+")
         self.reload_apps()
         self.build()
         from .keynav import KeyNav
@@ -73,6 +78,7 @@ class Tapdeck(MainPages):
         self.apply_on_top()
         self._start_hotplug()
         self._start_rescue()
+        self._start_cover()
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
         self.go("home", reset=True)
         self._tick_status()
@@ -313,6 +319,8 @@ class Tapdeck(MainPages):
         self.stage = tk.Frame(self.root, bg=p["bg"])
         self.stage.pack(side="top", fill="both", expand=True)
         self.body = None
+        if self.cover.mode is not None or self.cover.prompt is not None:
+            self.cover.rebuilt()
 
     NAV_ORDER = ("back", "home", "search", "term", "sys")
 
@@ -449,6 +457,12 @@ class Tapdeck(MainPages):
                 page.stop()                       # e.g. a song playing in the file viewer
             except Exception:
                 pass
+        for name in ("_dog", "_hp", "_idle_watch", "_power_btn"):
+            part = getattr(self, name, None)       # background watchers (a freeze watchdog that goes on
+            if part is not None:                   # would end the process 10 s later)
+                part.stop()
+        if getattr(self, "guard", None):
+            self.guard.release()                   # the desktop gets its own settings back
         if not self.preview and os.name == "posix":
             from . import rescue
             rescue.remove_pid()
@@ -938,6 +952,141 @@ class Tapdeck(MainPages):
                 self.toast("System keyboard off" if ok else msg[:80])
         self.bg((lambda: osk.enable(self.s["osk_disabled"])) if on else off, done)
 
+    # ------------------------------------------------------------ screen saver, lock, power button
+    def touched(self, e=None):
+        self._last_touch = time.monotonic()
+
+    def user_name(self):
+        if self.preview:
+            return "kali"
+        from .startup import current_user
+        return current_user()
+
+    def _start_cover(self):
+        from . import cover, guard, idle
+        self._idle_watch = idle.IdleWatch(
+            lambda: self.s["saver_secs"], lambda: self.call_soon(self._idle_now),
+            # what Tapdeck saw itself; behind another app it can't know
+            own=lambda: None if getattr(self, "_aside", False) else time.monotonic() - self._last_touch,
+            blocked=lambda: self.cover.mode is not None or self.cover.prompt is not None
+            or getattr(self, "_awake_on", False) or getattr(getattr(self, "current_page", None), "proc", None) is not None)
+        self._idle_watch.start()
+        if self.preview or os.name != "posix":
+            return
+        self.guard = guard.Guard()
+        if os.path.exists(cover.lock_file()):               # restarted while it was locked
+            self.root.after(50, lambda: self.can_check_password() and self.cover.show_lock())
+        self.root.after(1500, self.apply_saver)
+        self.root.after(1800, self.start_power_button)
+
+    def _idle_now(self):
+        if self.cover.mode is None and self.cover.prompt is None and self.s["saver_secs"]:
+            self.cover.show_saver()
+
+    def apply_saver(self):
+        """The desktop's screen saver and lock are off while Tapdeck's own is on (put back on quit)."""
+        if self.preview or not getattr(self, "guard", None):
+            return
+        on = self.s["saver_secs"] > 0
+
+        def work():
+            want = self.session.saver_settings()
+            with self._guard_lock:
+                if not on:
+                    self.guard.give_back([st.id for st in want])
+                    return
+                wake = self.screen.display_power_command(True)
+                self.guard.take(want, after=[wake] if wake and "gdbus" in wake else [])
+                blank = self.screen.blanking()
+                if blank["supported"] and blank["seconds"]:   # X11's own timer would switch the screen off earlier
+                    self.screen.set_blanking(0)
+        self.bg(work)
+
+    _guard_lock = threading.Lock()
+
+    def can_check_password(self):
+        """Never lock what could not be opened again."""
+        if self.preview:
+            return True
+        from . import pam
+        import shutil
+        return pam.available() or shutil.which("sudo") is not None
+
+    def check_login(self, pw, done):
+        """done(True/False) on the Tk thread."""
+        if self.preview:
+            self.root.after(400, done, pw != "wrong")
+            return
+        from . import pam
+
+        def checked(ok):
+            if ok is None or isinstance(ok, tuple):       # PAM can't be asked here: sudo knows the password too
+                self.root_runner.check_password(pw, done)
+            else:
+                done(ok)
+        self.bg(lambda: pam.check(self.user_name(), pw), checked)
+
+    def sleep_now(self):
+        """Screen off, everything quiet; a touch, a key or the power button wakes it."""
+        self.cover.show_saver(off=True)
+        if not self.preview:
+            from .privileged import run_user
+            self.bg(lambda: self.session.can_suspend() and run_user(["systemctl", "suspend"], timeout=30))
+
+    def start_power_button(self, asked=False):
+        """Hear the power button before the desktop does (see powerbutton.py)."""
+        if self.preview or not getattr(self, "guard", None):
+            return
+        from . import powerbutton as pb
+        if self.s["power_button"] == "system":
+            return
+
+        def found(devs):
+            if not isinstance(devs, list) or not devs or getattr(self, "_closing", False):
+                return
+            if any(d["readable"] for d in devs):
+                if getattr(self, "_power_btn", None) is None:
+                    self._power_btn = pb.Listener(lambda: self.call_soon(self.cover.power_pressed))
+                    self._power_btn.start()
+
+                def take():
+                    from .privileged import run_user
+                    with self._guard_lock:
+                        want = pb.desktop_settings()
+                        if self.guard.take(want, inhibit="handle-power-key", after=pb.desktop_reload()):
+                            for cmd in pb.desktop_reload():
+                                run_user(cmd, timeout=6)
+                self.bg(take)
+                if asked:
+                    self.toast("Ready: press the power button to try it")
+            elif asked:
+                self.toast("The power button can't be read yet. Restart the PocketTerm once.")
+            elif any(d["only_power"] for d in devs) and not self.s["power_asked"]:
+                self.s.set("power_asked", True)
+                self.notify("Tapdeck can ask what to do when you press the power button.", "Set up",
+                            self.setup_power_button, seconds=12)
+        self.bg(pb.devices, found)
+
+    def stop_power_button(self):
+        """Leave the button to the desktop again."""
+        from . import powerbutton as pb
+        b, self._power_btn = getattr(self, "_power_btn", None), None
+        if b is not None:
+            b.stop()
+
+        def give():
+            with self._guard_lock:
+                self.guard.inhibit = None
+                self.guard.give_back([st.id for st in pb.desktop_settings()])
+        if getattr(self, "guard", None):
+            self.bg(give)
+
+    def setup_power_button(self):
+        from . import powerbutton as pb
+        self.as_root("let Tapdeck hear the power button", pb.rule_script(pb.devices()),
+                     lambda rc, out: self.root.after(700, lambda: self.start_power_button(asked=True)) if rc == 0
+                     else self.toast(out.strip()[-100:]))
+
     # ------------------------------------------------------------ plugged-in devices
     def _start_hotplug(self):
         if self.preview:
@@ -1169,6 +1318,9 @@ class Tapdeck(MainPages):
             pass
 
     def _key_sound(self, e):
+        """The first to see every key: typing sounds, and nothing gets past the lock screen."""
+        if not self.cover.allows(e.widget):
+            return "break"
         from . import sound
         now = time.monotonic()
         last, t = getattr(self, "_key_heard", (None, 0.0))

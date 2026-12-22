@@ -322,6 +322,9 @@ class PreviewScreen:
         PreviewScreen.blank = seconds
         return True, ""
 
+    def display_power(self, on):
+        return True, ""
+
 
 class PreviewMonitor:
     """Sample readings that wander a little each second."""

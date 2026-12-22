@@ -34,6 +34,47 @@ def lock():
     return _try(cmds)
 
 
+def can_suspend():
+    """Real standby. Not on a Raspberry Pi: it has none that it wakes up from reliably, so there "Sleep"
+    means screen off and nothing to do."""
+    try:
+        with open("/proc/device-tree/model") as fh:
+            if "Raspberry" in fh.read():
+                return False
+    except OSError:
+        pass
+    if not shutil.which("busctl"):
+        return False
+    rc, out = run_user(["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1",
+                        "org.freedesktop.login1.Manager", "CanSuspend"], timeout=5)
+    return rc == 0 and '"yes"' in out
+
+
+def desktop_can_lock():
+    """GNOME can only lock when its own login screen (GDM) runs. With SDDM or LightDM its lock is just a
+    picture over the screen that opens without a password."""
+    if "GNOME" not in _desktop():
+        return True
+    from .startup import display_manager
+    return display_manager() == "gdm"
+
+
+def saver_settings():
+    """{setting: value}: the desktop's own screen saver and lock stay off while Tapdeck has its own."""
+    from .guard import GSetting, KSetting, XfSetting
+    d = _desktop()
+    if "GNOME" in d:
+        return {GSetting("org.gnome.desktop.session", "idle-delay"): "uint32 0",
+                GSetting("org.gnome.desktop.screensaver", "idle-activation-enabled"): "false",
+                GSetting("org.gnome.desktop.screensaver", "lock-enabled"): "false"}
+    if "XFCE" in d:
+        return {XfSetting("xfce4-screensaver", "/saver/enabled", "bool"): "false",
+                XfSetting("xfce4-power-manager", "/xfce4-power-manager/dpms-enabled", "bool"): "false"}
+    if "KDE" in d:
+        return {KSetting("kscreenlockerrc", ["Daemon"], "Autolock"): "false"}
+    return {}
+
+
 def logout():
     d = _desktop()
     cmds = []

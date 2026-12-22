@@ -309,7 +309,20 @@ class DisplayPage:
             tk.Label(f, text="Not adjustable: " + self.bri["detail"] + ". On GNOME, the extension Soft Brightness "
                              "Plus adds dimming that Tapdeck can control.", bg=p["bg"], fg=p["mut"], font=app.f_small,
                      anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4)
-        if self.blank["supported"]:
+        from .cover import SAVER_OPTS
+        app._section(f, "Screen saver (clock, then screen off)")
+
+        def saver(v):
+            app.s.set("saver_secs", v)
+            app.apply_saver()
+            self._adv_open = False
+            app.root.after(250, lambda: self.alive() and self.render())
+        Segmented(f, p, SAVER_OPTS, app.s["saver_secs"], saver, font=app.f_small, height=48).pack(fill="x")
+        SwitchRow(f, p, "Ask for the password afterwards", "your login password, after more than 5 seconds",
+                  app.s["saver_lock"], lambda v: app.s.set("saver_lock", v), font=app.f_bold,
+                  small=app.f_small).pack(fill="x", pady=(4, 0))
+        own = app.s["saver_secs"] > 0                    # then the desktop's own timers are off
+        if self.blank["supported"] and not own:
             tk.Frame(f, bg=p["bg"], height=8).pack()
             SwitchRow(f, p, "Keep screen on", "never blank or turn the display off", self.blank["seconds"] == 0,
                       lambda v: self._blank(0 if v else (app.s["blank_secs"] or 600)),
@@ -331,7 +344,7 @@ class DisplayPage:
                 tk.Label(body, text=f"Output {self.rot['output']} · the touchscreen is turned with it. A wrong choice "
                                     f"turns back by itself after {self.REVERT_S} s.", bg=p["bg"], fg=p["mut"],
                          font=app.f_small, anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4, pady=(4, 0))
-            if self.blank["supported"]:
+            if self.blank["supported"] and not own:
                 app._section(body, "Turn the screen off after")
                 cur = self.blank["seconds"] if self.blank["seconds"] in dict(BLANK_OPTS) else None
                 Segmented(body, p, BLANK_OPTS, cur, lambda v: (app.s.set("blank_secs", v), self._blank(v)),

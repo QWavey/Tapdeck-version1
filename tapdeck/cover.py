@@ -1,0 +1,414 @@
+"""What lies over everything else in Tapdeck: its screen saver, its lock screen and the power button window.
+
+They are not `app.overlay` (pages and background work may close that at any time). While locked, only the
+lock screen gets touches and keys. Like every lock screen that is an ordinary window it keeps other people
+off the device in daily life; it is no protection against someone who restarts it.
+"""
+import os
+import time
+import tkinter as tk
+
+from . import anim
+from .ui import Button, Keyboard, Pressable, draw_icon, round_rect
+
+SAVER_OPTS = [(0, "Never"), (120, "2 min"), (300, "5 min"), (600, "10 min"), (1800, "30 min")]
+CLOCK_SECONDS = 60          # the clock shows this long, then the screen turns off
+GRACE = 5                   # touched again right away: no password
+
+
+def lock_file():
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or os.path.expanduser("~/.cache/tapdeck"), "tapdeck-locked")
+
+
+class BigChoice(Pressable):
+    """Power button window: square button with an icon and a word."""
+
+    def __init__(self, master, pal, icon, text, command, font, danger=False):
+        self.pal, self.icon, self.text, self.font, self.danger = pal, icon, text, font, danger
+        super().__init__(master, command=command, bg=pal["tile"], width=160, height=126)
+
+    def draw(self, pressed):
+        p, w, h = self.pal, self.winfo_width(), self.winfo_height()
+        lit = "#d0433f" if self.danger else p["acc"]
+        round_rect(self, 0, 0, w, h, 18, fill=anim.mix(p["tile2"], lit, self.press_t), outline="")
+        fg = anim.mix(p["fg"], "#ffffff" if self.danger else p["on_acc"], self.press_t)
+        icon = anim.mix("#ef5d58" if self.danger else p["acc"], "#ffffff" if self.danger else p["on_acc"], self.press_t)
+        draw_icon(self, self.icon, (w - 48) / 2, h * 0.18, 48, icon)
+        self.create_text(w / 2, h * 0.76, text=self.text, fill=fg, font=self.font)
+
+
+class CheckRow(Pressable):
+    def __init__(self, master, pal, text, font):
+        self.pal, self.text, self.font, self.value = pal, text, font, False
+        super().__init__(master, command=self.toggle, bg=pal["tile"], width=300, height=50)
+
+    def toggle(self):
+        self.value = not self.value
+        self.redraw()
+
+    def draw(self, pressed):
+        p, h = self.pal, self.winfo_height()
+        y = (h - 28) / 2
+        round_rect(self, 4, y, 32, y + 28, 8, fill=p["acc"] if self.value else p["tile2"],
+                   outline=p["acc"] if self.value else p["mut"], width=2)
+        if self.value:
+            self.create_line(11, h / 2, 16, h / 2 + 6, 26, h / 2 - 7, fill=p["on_acc"], width=3, capstyle="round", joinstyle="round")
+        self.create_text(46, h / 2, text=self.text, anchor="w", fill=p["fg"], font=self.font)
+
+
+class Cover:
+    def __init__(self, app):
+        self.app, self.root = app, app.root
+        self.win = None              # the frame over everything (saver or lock)
+        self.mode = None             # None | "saver" | "off" | "lock"
+        self.locked = False
+        self.was_aside = False       # another app was in front: go back behind it afterwards
+        self.prompt = None           # the power button window
+        self.jobs = {}
+        self.since = 0.0
+        self.fails = 0
+        self.blocked_until = 0.0
+
+    # ------------------------------------------------------------ helpers
+    def _after(self, name, ms, fn):
+        self._cancel(name)
+        self.jobs[name] = self.root.after(ms, fn)
+
+    def _cancel(self, *names):
+        for n in names or list(self.jobs):
+            job = self.jobs.pop(n, None)
+            if job:
+                self.root.after_cancel(job)
+
+    def _come_front(self):
+        """Over an app that is in front, too."""
+        app = self.app
+        self.was_aside = self.was_aside or bool(getattr(app, "_aside", False))
+        try:
+            self.root.deiconify()
+            self.root.attributes("-topmost", True)
+            self.root.lift()
+            self.root.focus_force()
+        except tk.TclError:
+            pass
+
+    def _go_back(self):
+        """Nothing of ours is open any more: the app that was in front comes back."""
+        if self.win is None and self.prompt is None and self.was_aside:
+            self.was_aside = False
+            self.app.step_aside()
+            try:
+                self.root.attributes("-topmost", False)
+                self.root.lower()
+            except tk.TclError:
+                pass
+
+    def _frame(self, bg):
+        f = tk.Frame(self.root, bg=bg)
+        f.place(relx=0, rely=0, relwidth=1, relheight=1)
+        tk.Misc.tkraise(f)
+        self._grab(f)
+        return f
+
+    def _grab(self, f):
+        def grab():
+            try:
+                if f.winfo_exists() and f in (self.win, self.prompt):
+                    f.grab_set()
+            except tk.TclError:
+                self._after("grab", 200, grab)           # not visible yet
+        self.root.after_idle(grab)
+
+    def allows(self, widget):
+        """May this widget get a key? (Asked first for every key press.)"""
+        top = self.prompt or self.win
+        if top is None:
+            return True
+        return str(widget) == str(top) or str(widget).startswith(str(top) + ".")
+
+    # ------------------------------------------------------------ screen saver
+    def show_saver(self, off=False):
+        if self.mode in ("saver", "off"):
+            if off:
+                self._screen_off()
+            return
+        self.close_prompt(back=False)
+        self._cancel()
+        self._come_front()
+        self.app._saver_on = True
+        if self.win is not None:
+            self.win.destroy()
+        self.mode, self.since = "saver", time.monotonic()
+        self.win = f = self._frame("#000000")
+        cv = tk.Canvas(f, bg="#000000", highlightthickness=0, bd=0, takefocus=1)
+        cv.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.canvas, self.place_n = cv, 0
+        cv.bind("<Configure>", lambda e: self._draw_clock(move=False))
+        cv.bind("<ButtonRelease-1>", lambda e: self.wake())
+        cv.bind("<KeyPress>", lambda e: (self.wake(), "break")[1])
+        cv.focus_force()
+        if off:
+            self._after("off", 350, self._screen_off)
+        else:
+            self._after("off", CLOCK_SECONDS * 1000, self._screen_off)
+
+    def _draw_clock(self, move=True):
+        cv = getattr(self, "canvas", None)
+        if self.mode not in ("saver", "off") or cv is None or not cv.winfo_exists():
+            return
+        if self.mode == "saver":
+            app, p = self.app, self.app.pal
+            w, h = max(cv.winfo_width(), 300), max(cv.winfo_height(), 200)
+            # another place every minute: nothing burns in
+            spots = ((0.5, 0.42), (0.44, 0.34), (0.56, 0.52), (0.42, 0.56), (0.57, 0.36))
+            self.place_n += move
+            fx, fy = spots[self.place_n % len(spots)]
+            cv.delete("all")
+            x, y = w * fx, h * fy
+            size = -int(h * 0.27)
+            cv.create_text(x, y, text=time.strftime("%H:%M"), fill=p["acc"], font=(app.f_title[0], size, "bold"))
+            cv.create_text(x, y + h * 0.18, text=time.strftime("%A, %d %B").replace(" 0", " "), fill="#8f9399", font=app.f_body)
+            st = app.status or {}
+            bits = [f"{st['battery']} %" + (" charging" if st.get("charging") else "") if st.get("battery") is not None else "",
+                    "locked" if self.will_lock() else ""]
+            cv.create_text(x, y + h * 0.25, text="   ".join(b for b in bits if b), fill="#5c6066", font=app.f_small)
+        self._after("clock", int((60.5 - time.time() % 60) * 1000), self._draw_clock)
+
+    def _screen_off(self):
+        if self.mode != "saver":
+            return
+        self.mode = "off"
+        self.canvas.delete("all")
+        if not self.app.preview:
+            self.app.bg(lambda: self.app.screen.display_power(False))
+
+    def will_lock(self):
+        return self.locked or (self.app.s["saver_lock"] and time.monotonic() - self.since > GRACE)
+
+    def wake(self):
+        """Touched (or the power button was pressed) while the saver was on."""
+        if self.mode not in ("saver", "off"):
+            return
+        if self.mode == "off" and not self.app.preview:
+            self.app.bg(lambda: self.app.screen.display_power(True))
+        if self.will_lock() and self.app.can_check_password():
+            self.show_lock()
+        else:
+            self.close()
+
+    # ------------------------------------------------------------ lock screen
+    def lock_now(self):
+        """The "Lock screen" action: the password is needed from now on."""
+        self.show_lock()
+
+    def show_lock(self):
+        self._cancel()
+        self.close_prompt(back=False)
+        self._come_front()
+        self.app._saver_on = False
+        self.locked, self.mode = True, "lock"
+        self._remember(True)
+        if self.win is not None:
+            self.win.destroy()
+        app, p = self.app, self.app.pal
+        self.win = f = self._frame(p["bar"])
+        mid = tk.Frame(f, bg=p["bar"])
+        mid.pack(fill="both", expand=True, padx=16)
+        self.clock = tk.Label(mid, text=time.strftime("%H:%M"), bg=p["bar"], fg=p["acc"], font=(app.f_title[0], -52, "bold"))
+        self.clock.pack(pady=(6, 0))
+        tk.Label(mid, text=time.strftime("%A, %d %B").replace(" 0", " "), bg=p["bar"], fg=p["mut"], font=app.f_small).pack()
+        Button(f, p, "Screen off", command=lambda: self.show_saver(off=True), font=app.f_small, height=42, width=104,
+               bg=p["bar"]).place(relx=1.0, x=-12, y=10, anchor="ne")
+        who = tk.Frame(mid, bg=p["bar"])
+        who.pack(pady=(8, 2))
+        ic = tk.Canvas(who, width=30, height=30, bg=p["bar"], highlightthickness=0)
+        draw_icon(ic, "lock", 1, 0, 28, p["acc"])
+        ic.pack(side="left", padx=(0, 8))
+        tk.Label(who, text=app.user_name(), bg=p["bar"], fg=p["fg"], font=app.f_bold).pack(side="left")
+        row = tk.Frame(mid, bg=p["bar"])
+        row.pack(fill="x", pady=(4, 0))
+        self.var = tk.StringVar()
+        self.entry = tk.Entry(row, textvariable=self.var, show="•", font=app.f_title, bg=p["tile"], fg=p["fg"], justify="center",
+                              insertbackground=p["acc"], relief="flat", highlightthickness=2, highlightcolor=p["acc"],
+                              highlightbackground=p["line"])
+        self.entry.pack(fill="x", ipady=6)
+        self.msg = tk.Label(mid, text="Your login password", bg=p["bar"], fg=p["mut"], font=app.f_small)
+        self.msg.pack(pady=(2, 0))
+        Keyboard(f, p, self._key, font=app.f_bold, small=app.f_small, key_h=42, enter_label="Unlock").pack(side="bottom", fill="x")
+        self.entry.bind("<Return>", lambda e: (self._try(), "break")[1])
+        self.entry.bind("<Escape>", lambda e: (self.show_saver(), "break")[1])
+        self.entry.focus_force()
+        self.busy = False
+        self._after("watch", 1000, self._watch)
+        self._after("idle", 60000, self.show_saver)
+
+    def _key(self, k):
+        self._after("idle", 60000, self.show_saver)
+        if k == "\n":
+            self._try()
+            return
+        self.var.set(self.var.get()[:-1] if k == "\b" else self.var.get() + k)
+        self.entry.icursor("end")
+
+    def _try(self):
+        wait = self.blocked_until - time.monotonic()
+        pw = self.var.get()
+        if self.busy or not pw or wait > 0:
+            return
+        self.busy = True
+        self.msg.configure(text="Checking…", fg=self.app.pal["mut"])
+        win = self.win
+
+        def done(ok):
+            self.busy = False
+            if self.win is not win or self.mode != "lock":
+                return
+            if ok is True:
+                self.fails = 0
+                self.unlock()
+                return
+            self.var.set("")
+            self.fails += 1
+            pause = 0 if self.fails < 3 else min(60, 5 * 2 ** (self.fails - 3))
+            self.blocked_until = time.monotonic() + pause
+            self.msg.configure(text="Wrong password" + (f". Try again in {pause} s" if pause else ""), fg="#f0524f")
+        self.app.check_login(pw, done)
+
+    def unlock(self):
+        self.locked = False
+        self._remember(False)
+        self.close()
+
+    def _watch(self):
+        """Stays on top and keeps the keyboard, whatever else opens meanwhile."""
+        if self.mode != "lock":
+            return
+        if self.win is None or not self.win.winfo_exists():        # the window was rebuilt under it
+            self.win = None
+            self.show_lock()
+            return
+        try:
+            self.clock.configure(text=time.strftime("%H:%M"))
+            if self.prompt is None:
+                tk.Misc.tkraise(self.win)
+                f = self.root.focus_get()
+                if f is not self.entry:
+                    self.entry.focus_force()
+        except (tk.TclError, KeyError):
+            pass
+        self._after("watch", 1000, self._watch)
+
+    def rebuilt(self):
+        """The whole window was built anew (theme, text size): put back what lay over it."""
+        mode, self.win, self.prompt = self.mode, None, None
+        self._cancel()
+        self.mode = None
+        if self.locked:
+            self.show_lock()
+        elif mode in ("saver", "off"):
+            self.show_saver(off=mode == "off")
+
+    def _remember(self, on):
+        """Restarting Tapdeck must not open the lock."""
+        if self.app.preview:
+            return
+        try:
+            if on:
+                os.makedirs(os.path.dirname(lock_file()), exist_ok=True)
+                with open(lock_file(), "w") as fh:
+                    fh.write("1")
+            elif os.path.exists(lock_file()):
+                os.remove(lock_file())
+        except OSError:
+            pass
+
+    def close(self):
+        """Back to Tapdeck (or the app that was in front)."""
+        self._cancel()
+        self.mode = None
+        self.app._saver_on = False
+        win, self.win = self.win, None
+        if win is not None and win.winfo_exists():
+            win.destroy()
+        self.app.touched()
+        self._refocus()
+        self._go_back()
+
+    def _refocus(self):
+        app = self.app
+        try:
+            last = getattr(app, "_last_focus", None)
+            (last if last is not None and last.winfo_exists() else self.root).focus_force()
+        except tk.TclError:
+            pass
+        if app.overlay is not None and hasattr(app.overlay, "grab_set"):
+            try:
+                if hasattr(app.overlay, "hide") or hasattr(app.overlay, "under"):
+                    app.overlay.grab_set()                # the quick panel or its window was open
+            except tk.TclError:
+                pass
+        app._back_again()
+
+    # ------------------------------------------------------------ power button
+    def power_pressed(self):
+        """The device's power button. Screen off or saver: it only wakes the device, like a phone."""
+        if self.mode in ("saver", "off"):
+            self.wake()
+            return
+        if self.prompt is not None:
+            return
+        what = self.app.s["power_button"]
+        if what in ("poweroff", "reboot", "sleep"):
+            self.do(what)
+        else:
+            self.show_prompt()
+
+    def show_prompt(self):
+        app, p = self.app, self.app.pal
+        self._come_front()
+        self.prompt = f = self._frame(p["bar"])
+        f.bind("<Escape>", lambda e: (self.close_prompt(), "break")[1])
+        box = tk.Frame(f, bg=p["tile"], padx=20, pady=16)
+        head = tk.Frame(box, bg=p["tile"])
+        head.pack(fill="x", pady=(0, 14))
+        ic = tk.Canvas(head, width=38, height=38, bg=p["tile"], highlightthickness=0)
+        draw_icon(ic, "power", 2, 2, 34, p["acc"])
+        ic.pack(side="left", padx=(0, 10))
+        tk.Label(head, text="Power button was pressed", bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w").pack(side="left")
+        row = tk.Frame(box, bg=p["tile"])
+        row.pack(fill="x")
+        remember = None
+        for i, (what, icon, text) in enumerate((("poweroff", "power", "Shut down"), ("sleep", "moon", "Sleep"),
+                                                ("reboot", "refresh", "Reboot"))):
+            def pick(what=what):
+                if remember.value:
+                    app.s.set("power_button", what)
+                self.close_prompt(back=what == "sleep")
+                self.do(what)
+            BigChoice(row, p, icon, text, pick, app.f_bold, danger=what == "poweroff").grid(
+                row=0, column=i, sticky="ew", padx=(0 if i == 0 else 5, 0 if i == 2 else 5))
+            row.columnconfigure(i, weight=1, uniform="c")
+        remember = CheckRow(box, p, "Remember my decision", app.f_body)
+        remember.pack(fill="x", pady=(12, 6))
+        Button(box, p, "Cancel", command=self.close_prompt, font=app.f_bold, height=56, width=400, bg=p["tile"]).pack(fill="x")
+        self.remember = remember
+        app._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.92)
+        f.focus_force()
+
+    def close_prompt(self, back=True):
+        f, self.prompt = self.prompt, None
+        if f is None:
+            return
+        if f.winfo_exists():
+            f.destroy()
+        if self.win is not None and self.win.winfo_exists():
+            self._grab(self.win)
+        elif back:
+            self._refocus()
+            self._go_back()
+
+    def do(self, what):
+        if what == "sleep":
+            self.app.sleep_now()
+        else:
+            self.app._power(what)

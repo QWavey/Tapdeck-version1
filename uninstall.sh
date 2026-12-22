@@ -9,5 +9,6 @@ rm -f "$HOME/.local/bin/tapdeck" "$DATA/applications/tapdeck.desktop" \
 if [ -e /etc/systemd/system/tapdeck-power.service ]; then       # the processor mode Tapdeck sets at startup
   sudo sh -c 'systemctl disable tapdeck-power.service; rm -f /etc/systemd/system/tapdeck-power.service; systemctl daemon-reload' >/dev/null 2>&1 || true
 fi
+[ -e /etc/udev/rules.d/71-tapdeck-power-button.rules ] && sudo rm -f /etc/udev/rules.d/71-tapdeck-power-button.rules || true
 if [ "${1:-}" = "--purge" ]; then rm -rf "$CONF/tapdeck"; echo "settings removed"; fi
 echo "Tapdeck removed"
