@@ -129,6 +129,39 @@ class Bars {
     }
 }
 
+// The top bar over an app, when you want it: GNOME hides it as long as any full-screen window is there,
+// and Tapdeck still is, behind the app. Here it stops following full screen.
+class BarsOver {
+    on() {
+        this._bars ??= new Map();
+        const layout = Main.layoutManager;
+        for (const {actor, ...params} of [...layout._trackedActors]) {
+            if (!params.trackFullscreen)
+                continue;
+            if (!this._bars.has(actor))
+                this._bars.set(actor, {params, id: actor.connect('destroy', () => this._bars?.delete(actor))});
+            layout.untrackChrome(actor);
+            layout.trackChrome(actor, {...params, trackFullscreen: false});
+            actor.visible = true;
+        }
+    }
+
+    off() {
+        const layout = Main.layoutManager;
+        const bars = this._bars ?? new Map();
+        this._bars = null;
+        for (const [actor, {params, id}] of bars) {
+            attempt('let a bar follow full screen', () => {
+                actor.disconnect(id);
+                layout.untrackChrome(actor);
+                layout.trackChrome(actor, params);
+            });
+        }
+        if (bars.size)
+            layout._updateVisibility();
+    }
+}
+
 // The overview: whatever asks for it (Super, hot corner, swipe, a dock) ends in show().
 class Overview {
     on() {
@@ -240,7 +273,7 @@ export default class TapdeckKiosk extends Extension {
         this._settings = {on_top: false, bars_in_apps: false};
         this._windows = new Map();       // Tapdeck's windows -> their signal handlers
         this._parts = {
-            swipes: new Swipes(), bars: new Bars(), overview: new Overview(), banners: new Banners(),
+            swipes: new Swipes(), bars: new Bars(), barsOver: new BarsOver(), overview: new Overview(), banners: new Banners(),
             pill: new Pill(() => this._home()),
         };
         attempt('read the settings', () => this._watchSettings());
@@ -364,13 +397,21 @@ export default class TapdeckKiosk extends Extension {
         const want = {
             swipes: front || this._quiet,
             bars: this._quiet,
+            barsOver: app && barsInApps,
             overview: this._quiet,
             banners: front && onTop,
             popups: front && onTop,
             pill: app,
         };
-        for (const [name, part] of Object.entries(this._parts))
-            attempt(name, () => want[name] ? part.on() : part.off());
+        // first what ends, then what begins: both kinds of "bars" work on the same bar
+        for (const [name, part] of Object.entries(this._parts)) {
+            if (!want[name])
+                attempt(name, () => part.off());
+        }
+        for (const [name, part] of Object.entries(this._parts)) {
+            if (want[name])
+                attempt(name, () => part.on());
+        }
     }
 
     _home() {
