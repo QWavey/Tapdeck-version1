@@ -1,7 +1,8 @@
 {
   "uuid": "tapdeck-kiosk@tapdeck",
   "name": "Tapdeck kiosk",
-  "description": "Turns off the desktop's touch edge swipes (pull down from the top, swipe up from the bottom) so they reach Tapdeck instead. Disable this extension to get them back.",
-  "shell-version": ["45", "46", "47", "48", "49"],
+  "description": "While Tapdeck is on the screen: no top bar, dock, overview, banners or edge swipes of the desktop over it, and a gold pill at the bottom edge that leads back from an app. Everything returns when Tapdeck is closed. Disable this extension to get it all back for good.",
+  "version": 2,
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60"],
   "url": "https://github.com/QWavey/Tapdeck-version1"
 }

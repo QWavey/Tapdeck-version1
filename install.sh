@@ -131,6 +131,13 @@ fi
 if [ "$BOOT" = 1 ]; then
   (cd "$DEST" && python3 -c 'from tapdeck.settings import Settings; s = Settings(); s.set("on_top", True)') \
     && ok "full screen on top after login (login still asks for your password)" || fail "could not turn on on-top mode"
+  # GNOME finds a new extension only at login: put it there now, so the next login already has it
+  case "${XDG_CURRENT_DESKTOP:-}" in *GNOME*)
+    (cd "$DEST" && python3 -c 'from tapdeck import startup
+from tapdeck.settings import Settings
+s = Settings(); s.set("kiosk", startup.follow_on_top(True, s["kiosk"])[0])') \
+      && ok "GNOME's bars stay away while Tapdeck is open (after the next login)" || fail "could not set up the GNOME extension";;
+  esac
 fi
 
 if [ "$LOGIN_THEME" = 1 ]; then
