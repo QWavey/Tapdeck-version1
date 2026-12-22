@@ -3,6 +3,13 @@
 set -euo pipefail
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
+SRC="$(cd "$(dirname "$0")" && pwd)"
+[ -d "$SRC/tapdeck" ] || SRC="$DATA/tapdeck"
+# the login screen first: putting it back needs Tapdeck's own script
+if [ -e /usr/share/sddm/themes/tapdeck ] || [ -e /etc/sddm.conf.d/zz-tapdeck-theme.conf ] || [ -e /usr/share/themes/Tapdeck ]; then
+  (cd "$SRC" && python3 -c 'from tapdeck.logintheme import login_theme_script as s; print(s(False))') | sudo bash \
+    || echo "The login screen could not be put back; run this again with sudo rights."
+fi
 rm -rf "$DATA/tapdeck"
 if command -v gnome-extensions >/dev/null; then gnome-extensions disable tapdeck-kiosk@tapdeck 2>/dev/null || true; fi
 rm -rf "$HOME/.local/share/gnome-shell/extensions/tapdeck-kiosk@tapdeck"

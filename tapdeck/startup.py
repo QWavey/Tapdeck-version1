@@ -11,6 +11,9 @@ import shlex
 import shutil
 import threading
 
+from .logintheme import (login_theme_check, login_theme_on, login_theme_script,  # noqa: F401
+                         switch_to_sddm_script)
+
 USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 SDDM_FILE = "/etc/sddm.conf.d/zz-tapdeck-autologin.conf"
 LIGHTDM_FILE = "/etc/lightdm/lightdm.conf.d/50-tapdeck-autologin.conf"
@@ -56,9 +59,6 @@ def current_session():
             if os.path.exists(os.path.join(d, name + ".desktop")):
                 return name
     return None
-
-
-THEME_CONF = "/etc/sddm.conf.d/zz-tapdeck-theme.conf"
 
 
 KIOSK_UUID = "tapdeck-kiosk@tapdeck"
@@ -215,21 +215,6 @@ def follow_on_top(on, owner):
             edge_block(False)
             return "", ""
         return owner, ""
-
-
-def login_theme_on():
-    return os.path.exists(THEME_CONF)
-
-
-def login_theme_script(on, src_dir):
-    """Root script: install/select the Tapdeck SDDM theme, or go back to the previous theme."""
-    q = shlex.quote
-    if not on:
-        return f"rm -f {q(THEME_CONF)}"
-    return (f"mkdir -p /usr/share/sddm/themes/tapdeck && cp {q(src_dir)}/* /usr/share/sddm/themes/tapdeck/ && "
-            "(command -v sddm-greeter-qt6 >/dev/null && ! grep -q '^QtVersion' /usr/share/sddm/themes/tapdeck/metadata.desktop "
-            "&& echo QtVersion=6 >> /usr/share/sddm/themes/tapdeck/metadata.desktop || true) && "
-            f"mkdir -p /etc/sddm.conf.d && printf '[Theme]\\nCurrent=tapdeck\\n' > {q(THEME_CONF)}")
 
 
 def autologin_status():

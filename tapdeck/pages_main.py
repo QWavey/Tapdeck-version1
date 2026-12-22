@@ -742,10 +742,13 @@ class MainPages:
         tk.Frame(body, bg=p["bg"], height=4).pack()
         from . import startup as _st
         self._theme_row = SwitchRow(body, p, "Tapdeck login screen",
-                                    "SDDM theme in Tapdeck's look; still asks for user and password",
+                                    "Tapdeck's look; still asks for user and password",
                                     (not self.preview) and _st.login_theme_on(), self._login_theme,
                                     font=self.f_bold, small=self.f_small)
         self._theme_row.pack(fill="x", pady=(0, 6))
+        self._theme_note = tk.Frame(body, bg=p["bg"])      # what is wrong with it, and the way out
+        self._theme_note.pack(fill="x")
+        self._check_login_theme()
         self._edge_row = SwitchRow(body, p, "Block the desktop's edge swipes",
                                    "pull-down opens Tapdeck's panel, not the desktop bar", False, self._edge_block,
                                    font=self.f_bold, small=self.f_small)
@@ -810,27 +813,65 @@ class MainPages:
             self.toast(msg[:100])
         self.bg(lambda: _st.edge_block(on), done)
 
+    def _check_login_theme(self):
+        """Look whether the login screen really shows Tapdeck's look; when not, say why and offer the repair."""
+        from . import startup as _st
+        if self.preview:
+            return
+        note = self._theme_note
+
+        def show(st):
+            if not note.winfo_exists() or not isinstance(st, dict):
+                return
+            for w in note.winfo_children():
+                w.destroy()
+            tk.Frame(note, bg=self.pal["bg"], height=1).pack()      # an emptied frame would keep its height
+            self._theme_state = st
+            sw = self._theme_row.switch
+            sw.disabled = not st["on"] and st["dm"] not in ("sddm", "lightdm")
+            sw.set(st["on"], animate=False)
+            if st["ok"]:
+                return
+            tk.Label(note, text=st["text"], bg=self.pal["bg"], fg="#f2a200", font=self.f_small, wraplength=580,
+                     justify="left", anchor="w").pack(fill="x", padx=4, pady=(0, 4))
+            if st["action"]:
+                label, cmd = {"repair": ("Repair", lambda: self._login_theme(True)),
+                              "switch": ("Use SDDM instead…", self._switch_to_sddm)}[st["action"]]
+                Button(note, self.pal, label, font=self.f_bold, height=56, width=260, command=cmd).pack(
+                    anchor="w", pady=(0, 8))
+        self.bg(_st.login_theme_check, show)
+
     def _login_theme(self, on):
-        import os as _os
         from . import startup as _st
         if self.preview:
             self.toast("Preview: login theme " + ("on" if on else "off"))
             return
-        src = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "data", "sddm-tapdeck")
-        if on and not _os.path.isdir(src):
-            src = _os.path.expanduser("~/.local/share/tapdeck/data/sddm-tapdeck")
-        sw = self._theme_row.switch
+        dm = (getattr(self, "_theme_state", None) or {}).get("dm") or "sddm"
+        self._run_login_theme(_st.login_theme_script(on, dm=dm),
+                              "Login screen: " + ("Tapdeck" if on else "as before") + " (after logout)")
 
-        def back():
+    def _switch_to_sddm(self):
+        from . import startup as _st
+        self.confirm("Use SDDM as login screen?",
+                     "GDM is replaced by SDDM with Tapdeck's look from the next restart on (SDDM is installed when "
+                     "it is missing). You still log in with user and password. GNOME's own screen lock works only "
+                     "with GDM. Back again: sudo dpkg-reconfigure gdm3", "Use SDDM",
+                     lambda: self._run_login_theme(_st.switch_to_sddm_script(), "SDDM is used after a restart"))
+
+    def _run_login_theme(self, script, ok_text):
+        sw = self._theme_row.switch
+        sw.set_busy(True)
+
+        def end():
             if sw.winfo_exists():
-                sw.set(not on)
+                sw.set_busy(False)
+                self._check_login_theme()         # also puts the switch where the system really is
 
         def done(rc, out):
-            if rc != 0:
-                back()
-            self.toast(("Login screen: " + ("Tapdeck" if on else "default") + " (after logout)")
-                       if rc == 0 else out.strip()[-100:])
-        self.as_root("change the login screen", _st.login_theme_script(on, src), done, on_cancel=back)
+            end()
+            last = (out.strip().splitlines() or ["it did not work"])[-1]
+            self.toast(ok_text if rc == 0 else last[:160])
+        self.as_root("change the login screen", script, done, on_cancel=end)
 
     def _autologin(self, on, then=None):
         st = getattr(self, "_autologin_state", None)
