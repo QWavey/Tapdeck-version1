@@ -789,9 +789,9 @@ class MainPages:
 
         def done(res):
             ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
-            if ok:
+            if ok and _st.on_gnome():
                 self.s.set("kiosk", "user" if on else "off")     # your choice: on-top mode leaves it alone
-            elif sw.winfo_exists():
+            elif not ok and sw.winfo_exists():
                 sw.set(not on)
             self.toast(msg[:100])
         self.bg(lambda: _st.edge_block(on), done)

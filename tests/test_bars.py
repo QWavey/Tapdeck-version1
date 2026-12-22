@@ -215,7 +215,8 @@ class GnomeExtensionTests(unittest.TestCase):
         js = os.path.join(startup._kiosk_dest(), "extension.js")
         with open(js, "w") as fh:
             fh.write("// an old version")
-        self.assertEqual(startup.follow_on_top(True, owner), ("on_top", ""))
+        self.assertIn("next login", startup.follow_on_top(True, owner)[1])
+        self.assertEqual(startup.follow_on_top(True, owner), ("on_top", ""), "said once")
         self.assertGreater(os.path.getsize(js), 1000)
 
     def test_status_in_words(self):
@@ -224,11 +225,14 @@ class GnomeExtensionTests(unittest.TestCase):
         with open(os.path.join(startup._kiosk_dest(), "metadata.json")) as fh:
             self.info = f"  State: ACTIVE\n  Version: {json.load(fh)['version']}"
         self.assertEqual(note(), "works")
+        version = self.info.split()[-1]
         self.info = "  State: ACTIVE\n  Version: 1"
+        self.assertIn("works; its update", note())
+        self.info = "  State: OUT OF DATE"                  # the first version had no number at all
         self.assertIn("after your next login", note())
-        self.info = "  State: OUT OF DATE"
+        self.info = "  State: OUT OF DATE\n  Version: " + version
         self.assertIn("too new", note())
-        self.info = "  State: ERROR"
+        self.info = "  State: ERROR\n  Version: " + version
         self.assertIn("error", note())
 
 

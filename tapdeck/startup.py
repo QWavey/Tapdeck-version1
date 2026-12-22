@@ -73,6 +73,10 @@ def _kiosk_src():
     return None
 
 
+def on_gnome():
+    return "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
+
+
 def _kiosk_dest():
     return os.path.expanduser(f"~/.local/share/gnome-shell/extensions/{KIOSK_UUID}")
 
@@ -108,13 +112,14 @@ def _kiosk_note():
         return "starts after you log out and back in"       # Wayland: GNOME looks for new ones at login only
     state = re.search(r"State:\s*(.+)", out)
     state = state.group(1).strip().upper() if state else ""
+    running = re.search(r"Version:\s*(\d+)", out)
+    if (running and int(running.group(1))) != _kiosk_version(_kiosk_dest()):
+        # GNOME still has the copy from before the update (or refused that one)
+        return ("works; its update" if "ACTIVE" in state else "the updated one") + " starts after your next login"
     if "OUT OF DATE" in state:
         return "this GNOME version is too new for it: update Tapdeck"
     if "ERROR" in state:
         return "GNOME reports an error in it: update Tapdeck, then log out and back in"
-    running = re.search(r"Version:\s*(\d+)", out)
-    if (running and int(running.group(1))) != _kiosk_version(_kiosk_dest()):
-        return "works; its update starts after your next login"
     return "works"
 
 
@@ -122,7 +127,7 @@ def edge_block_status():
     """{"desktop": "gnome"|"kde"|None, "on": bool, "note": str} for "Block the desktop's edge swipes"."""
     from .privileged import run_user
     d = os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
-    if "GNOME" in d and shutil.which("gnome-extensions"):
+    if on_gnome() and shutil.which("gnome-extensions"):
         # the setting, not `gnome-extensions list`: that one leaves out what waits for the next login
         rc, out = run_user(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], timeout=8)
         on = rc == 0 and KIOSK_UUID in out
@@ -194,11 +199,11 @@ def follow_on_top(on, owner):
         if st["desktop"] != "gnome":
             bars.take_over() if on else bars.give_back()
             return owner, ""
-        if st["on"]:
-            kiosk_copy()
+        copied = kiosk_copy() if st["on"] else None
         if on and owner != "off":
             if st["on"]:
-                return owner or "user", ""
+                return owner or "user", ("The update of Tapdeck's GNOME extension starts after your next login"
+                                         if copied == "updated" else "")
             fresh = not os.path.isdir(_kiosk_dest())
             if owner == "on_top" and not fresh:
                 return "off", ""        # switched off in GNOME's Extensions app: that counts as well
