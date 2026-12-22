@@ -28,6 +28,8 @@ class HealTests(unittest.TestCase):
         cls.repo = tempfile.mkdtemp(prefix="tdrepo")
         os.chmod(cls.repo, 0o755)
         cls.saved = tempfile.mkdtemp(prefix="tdsources")
+        if os.path.exists(updater.POLICY_FILE):        # container images bring their own
+            os.unlink(updater.POLICY_FILE)
         for f in ("/etc/apt/sources.list", "/etc/apt/sources.list.d"):
             if os.path.exists(f):
                 shutil.move(f, cls.saved)

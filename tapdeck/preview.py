@@ -148,7 +148,8 @@ class PreviewBt:
     def status(self):
         time.sleep(0.3)
         return {"available": True, "controller": "B8:27:EB:00:00:00", "powered": self.powered,
-                "blocked": False, "name": "pocketterm"}
+                "blocked": False, "name": "pocketterm",
+                "connected": [d for d in self.devs if d["connected"]] if self.powered else []}
 
     def devices(self):
         return [dict(d) for d in self.devs] if self.powered else []

@@ -48,6 +48,7 @@ ICONS = {
     "sys": [("c", 20, 20, 6)] + [("l", 20 + 9 * math.cos(a), 20 + 9 * math.sin(a), 20 + 15 * math.cos(a), 20 + 15 * math.sin(a))
                                   for a in [i * math.pi / 4 for i in range(8)]],
     "tool": [("l", 8, 32, 24, 16), ("c", 28, 12, 7), ("l", 8, 32, 11, 35)],
+    "camera": [("l", 6, 13, 13, 13, 16, 8, 24, 8, 27, 13, 34, 13, 34, 31, 6, 31, 6, 13), ("c", 20, 21, 6)],
     "image": [("r", 5, 8, 30, 24), ("l", 5, 28, 15, 18, 23, 26, 28, 21, 35, 28), ("d", 27, 15, 2.5)],
     "media": [("c", 20, 20, 15), ("l", 16, 13, 16, 27, 27, 20, 16, 13)],
     "game": [("r", 4, 12, 32, 17), ("l", 11, 17, 11, 24), ("l", 7.5, 20.5, 14.5, 20.5), ("d", 27, 18, 2), ("d", 31, 23, 2)],
@@ -113,6 +114,8 @@ class Gestures:
         self.area = None
         self.vel = 0.0
         self.t_last = 0
+        self.sheet = None            # the open quick panel: a finger moving up pushes it away
+        self.sheeting = False
         root.bind_all("<ButtonPress-1>", self._press, add="+")
         root.bind_all("<B1-Motion>", self._motion, add="+")
         root.bind_all("<ButtonRelease-1>", self._release, add="+")
@@ -147,7 +150,8 @@ class Gestures:
     def _press(self, e):
         self.start = (e.x_root, e.y_root)
         self.last = e.y_root
-        self.dragging = False
+        self.dragging = self.sheeting = False
+        self.captured = getattr(e.widget, "captures_drag", False)
         self.vel = 0.0
         self.t_last = e.time
         self.area = None if getattr(e.widget, "captures_drag", False) else self._find_area(e.widget)
@@ -161,16 +165,26 @@ class Gestures:
         if not self.dragging and abs(dy_total) > DRAG_SLOP and self.area and self.area.scrollable():
             self.dragging = True
             Pressable.cancel_all()
-        if self.dragging and self.area:
+        if not self.dragging and self.sheet is not None and not self.area and not self.captured and dy_total < -DRAG_SLOP:
+            self.dragging = self.sheeting = True
+            Pressable.cancel_all()
+        if self.dragging:
             dy = e.y_root - self.last
             dt = max(1, e.time - self.t_last)
             self.vel = 0.7 * self.vel + 0.3 * (dy / dt)
-            self.area.scroll_by(-dy)
+            if self.sheeting:
+                if self.sheet is not None:
+                    self.sheet.sheet_drag(dy_total + DRAG_SLOP)
+            elif self.area:
+                self.area.scroll_by(-dy)
         self.last = e.y_root
         self.t_last = e.time
 
     def _release(self, e):
-        if self.dragging and self.area and abs(self.vel) > 0.25:
+        if self.sheeting:
+            if self.sheet is not None and self.start is not None:
+                self.sheet.sheet_drop(e.y_root - self.start[1] + DRAG_SLOP, self.vel)
+        elif self.dragging and self.area and abs(self.vel) > 0.25:
             self.area.fling(-self.vel * 16)
         self.start = None
 
@@ -408,21 +422,27 @@ class Segmented(tk.Frame):
     """Row of options; the selected one is filled with the accent colour."""
 
     def __init__(self, master, pal, options, value, on_change, font=None, height=48):
-        super().__init__(master, bg=pal["bg"])
+        super().__init__(master, bg=master["bg"])      # the gaps show what is behind: page, panel or sheet
         self.pal, self.on_change, self.value = pal, on_change, value
         self.btns = []
         for i, (val, label) in enumerate(options):
             b = Button(self, pal, label, command=lambda v=val: self._pick(v),
-                       kind="primary" if val == value else "normal", font=font, height=height, width=60)
+                       kind="primary" if val == value else "normal", font=font, height=height, width=60, bg=self["bg"])
             b.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 4, 0))
             self.columnconfigure(i, weight=1, uniform="seg")
             self.btns.append((val, b))
 
-    def _pick(self, v):
+    def set_value(self, v):
+        """Show another choice (nothing is called)."""
         self.value = v
         for val, b in self.btns:
-            b.kind = "primary" if val == v else "normal"
-            b.redraw()
+            kind = "primary" if val == v else "normal"
+            if b.kind != kind:
+                b.kind = kind
+                b.redraw()
+
+    def _pick(self, v):
+        self.set_value(v)
         self.on_change(v)
 
 
@@ -728,11 +748,12 @@ class Expander(tk.Frame):
         self.head.draw = self._draw_head
         self.head.pack(fill="x")
         self.title, self.sub = title, sub
-        self.clip = tk.Frame(self, bg=pal["bg"], height=0)
-        self.clip.pack(fill="x")
-        self.clip.pack_propagate(False)
+        # The body keeps its full height inside `clip`, which only uncovers it. (When it was squeezed
+        # instead, the closed drawer showed a 1 px slice through the middle of its first text line.)
+        self.clip = tk.Frame(self, bg=pal["bg"], height=1)
         self.body = tk.Frame(self.clip, bg=pal["bg"])
-        self.body.pack(fill="x")
+        self.body.bind("<Configure>", self._body_grew)
+        self._sliding = False
         if open_:
             self.toggle(animate=False)
 
@@ -753,30 +774,47 @@ class Expander(tk.Frame):
             pts += [cx + dx * math.cos(a) - dy * math.sin(a), cy + dx * math.sin(a) + dy * math.cos(a)]
         c.create_line(*pts, fill=p["acc"], width=3, capstyle="round", joinstyle="round")
 
+    def _body_grew(self, e=None):
+        """Content that arrives later (e.g. read in the background) makes the open drawer taller."""
+        if self.is_open and not self._sliding and self.clip.winfo_exists():
+            h = max(1, self.body.winfo_reqheight())
+            if int(self.clip["height"]) != h:
+                self.clip.configure(height=h)
+
     def toggle(self, animate=True):
         opening = not self.is_open
         self.is_open = opening
+        if getattr(self, "_an", None):
+            self._an.cancel()
         if opening and not self.built:
             self.built = True
             self.build(self.body)
+        if opening and not self.clip.winfo_manager():
+            self.clip.configure(height=1)
+            self.clip.pack(fill="x")
+            self.body.place(x=0, y=0, relwidth=1)
         self.body.update_idletasks()
-        full = self.body.winfo_reqheight()
-        start_h = self.clip.winfo_height() if self.clip.winfo_height() > 1 else 0
-        end_h = full if opening else 0
+        start_h = int(self.clip["height"])
         a0, a1 = self.angle, (1.0 if opening else 0.0)
+        self._sliding = True
 
         def step(t):
             if not self.clip.winfo_exists():
                 return
-            self.clip.configure(height=max(1, int(start_h + (end_h - start_h) * t)) if (end_h or t < 1) else 1)
+            end_h = self.body.winfo_reqheight() if opening else 1
+            self.clip.configure(height=max(1, round(start_h + (end_h - start_h) * t)))
             self.angle = a0 + (a1 - a0) * t
             self.head.redraw()
 
         def done():
-            if self.clip.winfo_exists() and self.is_open:
-                self.clip.pack_propagate(True)   # let the body grow later (e.g. async content)
-        self.clip.pack_propagate(False)
-        anim.Animation(self, 240 if animate else 0, step, done=done, ease=anim.ease_in_out)
+            self._sliding = False
+            if not self.clip.winfo_exists():
+                return
+            if self.is_open:
+                self._body_grew()
+            else:
+                self.clip.pack_forget()          # nothing of the drawer stays on screen
+        self._an = anim.Animation(self, 240 if animate else 0, step, done=done, ease=anim.ease_in_out)
 
 
 class Slider(tk.Canvas):
@@ -786,12 +824,15 @@ class Slider(tk.Canvas):
     def __init__(self, master, pal, value, on_change, height=48, bg=None, steps=None):
         super().__init__(master, height=height, highlightthickness=0, bd=0, bg=bg or pal["bg"])
         self.pal, self.value, self.on_change, self.steps = pal, float(value), on_change, steps
+        self.enabled = True
         self.bind("<Configure>", lambda e: self.redraw())
         for seq in ("<ButtonPress-1>", "<B1-Motion>"):
             self.bind(seq, lambda e: self._at(e.x, False))
         self.bind("<ButtonRelease-1>", lambda e: self._at(e.x, True))
 
     def _at(self, x, final):
+        if not self.enabled:
+            return
         w = self.winfo_width()
         pad = self.winfo_height() / 2
         v = max(0.0, min(1.0, (x - pad) / max(1, w - 2 * pad)))
@@ -815,6 +856,8 @@ class Slider(tk.Canvas):
         th = 10
         track = anim.mix(self["bg"], p["fg"], 0.18)   # visible on light, dark and contrast themes
         round_rect(self, r - th / 2, r - th / 2, w - r + th / 2, r + th / 2, th / 2, fill=track, outline="")
+        if not self.enabled:
+            return                      # nothing to control: only the empty track
         x = r + (w - 2 * r) * self.value
         round_rect(self, r - th / 2, r - th / 2, max(x, r + th / 2), r + th / 2, th / 2, fill=p["acc"], outline="")
         self.create_oval(x - r + 6, 6, x + r - 6, h - 6, fill="#ffffff", outline=p["acc"], width=3)

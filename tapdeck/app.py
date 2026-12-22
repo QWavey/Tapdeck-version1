@@ -71,6 +71,7 @@ class Tapdeck(MainPages):
         self.go("home", reset=True)
         self._tick_status()
         root.after(1200, self._resume_update)
+        self._prepare_quick(2500)
         from . import __version__
         last = self.s["seen_version"]
         if not last and self.s["welcomed"]:
@@ -529,7 +530,12 @@ class Tapdeck(MainPages):
     def back(self):
         if self.overlay:
             cancel = getattr(self, "overlay_cancel", None)
-            self.close_overlay()
+            if hasattr(self.overlay, "under"):
+                self.close_layer()
+            elif hasattr(self.overlay, "hide"):
+                self.overlay.close()              # the quick panel slides away
+            else:
+                self.close_overlay()
             if cancel:
                 cancel()
             return
@@ -672,12 +678,58 @@ class Tapdeck(MainPages):
         anim.Animation(widget, 200, step)
 
     def close_overlay(self, animate=True):
+        """Close what is on top of the page: a dialog, the quick panel, or a floating window and the
+        panel under it."""
         ov = self.overlay
         if ov is None:
             return
         self.overlay = None
         self.overlay_cancel = None
-        ov.destroy()
+        while ov is not None:
+            under = getattr(ov, "under", None)
+            if hasattr(ov, "hide"):
+                ov.hide()                 # the quick panel is kept for the next pull
+            else:
+                ov.destroy()
+            ov = under
+        self.repaint()
+
+    def open_layer(self):
+        """A floating window over the open quick panel (which stays visible) or over the page.
+        A tap next to it closes it. Returns the empty frame; the caller fills and places it."""
+        under = self.overlay if hasattr(self.overlay, "hide") else None
+        if under is None:
+            self.close_overlay(animate=False)
+        win = tk.Frame(self.root, bg=self.pal["bg"])
+        win.under = under
+        if Pressable.gestures:
+            Pressable.gestures.sheet = None
+        self.overlay = win
+        self.overlay_cancel = None
+        win.bind("<ButtonPress-1>", lambda e: self.close_layer() if e.widget is win and not (
+            0 <= e.x < win.winfo_width() and 0 <= e.y < win.winfo_height()) else None)
+
+        def grab():
+            try:
+                if win.winfo_exists() and self.overlay is win:
+                    win.grab_set()
+            except tk.TclError:
+                pass
+        win.after_idle(grab)
+        return win
+
+    def close_layer(self):
+        """Close only the floating window; the quick panel under it takes over again."""
+        win = self.overlay
+        under = getattr(win, "under", None)
+        if win is None or under is None or not under.winfo_exists():
+            self.close_overlay()
+            return
+        win.destroy()
+        self.overlay = under
+        self.overlay_cancel = None
+        self.keynav.reset()
+        under.resume()
         self.repaint()
 
     def repaint(self):
@@ -1214,6 +1266,10 @@ class Tapdeck(MainPages):
             sb["ctl"]["settle"](sb["dy"], velocity=sb["dy"] / dt)
         elif abs(sb["dy"]) < 8:
             self.open_quick()                 # a plain tap opens it too
+
+    def _prepare_quick(self, ms):
+        from .quick import prepare
+        self.root.after(ms, lambda: prepare(self))
 
     def open_quick(self):
         if self.overlay is None:

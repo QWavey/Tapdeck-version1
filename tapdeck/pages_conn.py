@@ -72,6 +72,7 @@ class WifiPage:
         return self.app._page_token is self.token and self.area.winfo_exists()
 
     def load(self, scan=False):
+        """scan: True = look for networks now, "list" = only read the list NetworkManager has already."""
         net = self.app.net
 
         def work():
@@ -84,7 +85,7 @@ class WifiPage:
             nets = None
             if scan and st.get("radio") and st["wifi"]:
                 iface = self.iface if any(w["name"] == self.iface for w in st["wifi"]) else None
-                nets = net.scan(iface)
+                nets = net.scan(iface) if scan is True else net.scan(iface, rescan=False)
             return st, nets
         self.app.bg(work, self._loaded)
 

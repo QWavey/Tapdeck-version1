@@ -1,26 +1,43 @@
-"""Quick settings: tap the status bar and this panel slides down from the top.
-Big Wi-Fi and Bluetooth toggles, brightness, and shortcuts. Tap outside to close."""
+"""Quick settings: pull down from the status bar (or tap it, or press Up on the top row).
+
+The panel is built once, shortly after start, and then waits just above the screen: pulling it only
+moves one window, over the page that stays visible below. Everything is shown from the last known
+state right away and refreshed when the panel has stopped moving. Hold Wi-Fi or Bluetooth (or tap the
+arrow on it) for a floating window to switch networks and devices (popup.py)."""
+import math
 import time
 import tkinter as tk
 
-from . import anim, sound
-from .ui import Button, Pressable, Segmented, Slider, draw_icon, round_rect
+from . import anim, perf, sound
+from .ui import Pressable, Segmented, Slider, draw_icon, round_rect
+
+ARROW = 54        # px on the right of a toggle that open its floating window
 
 
 class QuickToggle(Pressable):
-    """Square-ish toggle tile: accent when on, grey when off, pulsing while busy."""
+    """Big toggle: accent when on, grey when off, pulsing while busy. The arrow opens the details."""
 
-    def __init__(self, master, pal, icon, label, on_tap, font=None, small=None, **kw):
+    def __init__(self, master, pal, icon, label, on_tap, on_more, font=None, small=None, **kw):
         self.pal, self.icon, self.label, self.font, self.small = pal, icon, label, font, small
-        self.on, self.sub, self.busy, self.known = False, "…", False, False
-        super().__init__(master, command=on_tap, bg=kw.pop("bg", pal["tile"]), **kw)
+        self.on, self.sub, self.busy, self.known = False, "", False, True
+        self._x = 0
+        super().__init__(master, command=lambda: on_more() if self._x > self.winfo_width() - ARROW else on_tap(),
+                         on_long=on_more, bg=kw.pop("bg", master["bg"]), **kw)
+
+    def _down(self, e):
+        self._x = e.x
+        super()._down(e)
 
     def set(self, on, sub, known=True):
+        changed = (on, sub, known, False) != (self.on, self.sub, self.known, self.busy)
         self.on, self.sub, self.known, self.busy = on, sub, known, False
-        self.redraw()
+        if changed:
+            self.redraw()
 
-    def set_busy(self):
+    def set_busy(self, sub=None):
         self.busy = True
+        if sub:
+            self.sub = sub
         self._pulse(0)
 
     def _pulse(self, i):
@@ -35,290 +52,473 @@ class QuickToggle(Pressable):
         w, h = self.winfo_width(), self.winfo_height()
         base = p["acc"] if self.on else p["tile2"]
         if self.busy:
-            import math
             base = anim.mix(base, p["bg"], 0.25 + 0.25 * math.sin(getattr(self, "_phase", 0) / 2.5))
         fill = anim.mix(base, p["bg"], 0.25 * self.press_t)
         fg = p["on_acc"] if self.on else p["fg"]
         mut = p["on_acc"] if self.on else p["mut"]
         round_rect(self, 0, 0, w, h, 16, fill=fill, outline="")
-        draw_icon(self, self.icon, 16, (h - 36) / 2, 36, fg)
-        self.create_text(66, h * 0.38, text=self.label, anchor="w", fill=fg, font=self.font)
-        self.create_text(66, h * 0.68, text=self.sub, anchor="w", fill=mut, font=self.small, width=w - 76)
+        draw_icon(self, self.icon, 14, (h - 32) / 2, 32, fg)
+        room = w - 58 - ARROW
+        self.create_text(58, h * 0.34, text=self.label, anchor="w", fill=fg, font=self.font)
+        self.create_text(58, h * 0.68, text=clip_text(self, self.sub, self.small, room), anchor="w", fill=mut,
+                         font=self.small)
+        x = w - ARROW
+        self.create_line(x, h * 0.28, x, h * 0.72, fill=anim.mix(fill, fg, 0.3), width=1)
+        draw_icon(self, "chev", x + (ARROW - 20) / 2, (h - 20) / 2, 20, fg)
 
 
-def open_quick(app, drag=False):
-    p = app.pal
-    ov = app._open_overlay()
-    ov.configure(bg=p["bg"])
-    panel = tk.Frame(ov, bg=p["tile"], padx=12, pady=12)
-    closing = {"v": False}
-    # While the panel slides, results that would add widgets (sliders, mode buttons) wait:
-    # re-laying out a moving frame is what made the slide stutter on the Pi.
-    moving = {"v": True, "queue": []}
+class QuickTile(Pressable):
+    """Shortcut: icon above a short label."""
 
-    def when_still(fn):
+    def __init__(self, master, pal, icon, label, command, font=None, **kw):
+        self.pal, self.icon, self.label, self.font = pal, icon, label, font
+        super().__init__(master, command=command, bg=master["bg"], **kw)
+
+    def draw(self, pressed):
+        p = self.pal
+        w, h = self.winfo_width(), self.winfo_height()
+        fill = anim.mix(p["tile2"], p["acc"], self.press_t)
+        fg = p["on_acc"] if self.press_t > 0.5 else p["fg"]
+        round_rect(self, 0, 0, w, h, 14, fill=fill, outline="")
+        draw_icon(self, self.icon, (w - 26) / 2, h * 0.13, 26, fg)
+        self.create_text(w / 2, h * 0.78, text=clip_text(self, self.label, self.font, w - 6), fill=fg, font=self.font)
+
+
+def clip_text(widget, text, font, room):
+    """The text, shortened with … when it is wider than `room` px (never cut in the middle of a letter)."""
+    if not font or widget.tk.call("font", "measure", font, text) <= room:
+        return text
+    while text and widget.tk.call("font", "measure", font, text + "…") > room:
+        text = text[:-1]
+    return text + "…"
+
+
+class QuickPanel(tk.Frame):
+    """Direct child of the window; app.overlay points to it while it is open."""
+
+    def __init__(self, app):
+        p = app.pal
+        super().__init__(app.root, bg=p["tile"], padx=12, pady=0)
+        self.app, self.pal = app, p
+        self.state = "hidden"           # hidden | moving | open
+        self.y = 0
+        self.known = getattr(app, "quick_state", None) or {}
+        app.quick_state = self.known
+        self._after_move = []
+        self._an = None
+        self._t = {"bright": 0.0, "vol": 0.0}
+        self._build()
+        self.bind("<ButtonPress-1>", self._outside)
+        self.update_idletasks()
+        self.place(x=0, y=-self.winfo_reqheight() - 4, relwidth=1)
+        self._show_known()
+
+    # ------------------------------------------------------------ building
+    def _build(self):
+        app, p = self.app, self.pal
+        bg = p["tile"]
+        head = tk.Frame(self, bg=bg, height=40)
+        head.pack(fill="x", pady=(6, 6))
+        head.pack_propagate(False)
+        self.clock = tk.Label(head, bg=bg, fg=p["fg"], font=app.f_title)
+        self.clock.pack(side="left", padx=(2, 10))
+        self.date = tk.Label(head, bg=bg, fg=p["mut"], font=app.f_small)
+        self.date.pack(side="left")
+        gear = Pressable(head, command=lambda: self._leave(lambda: app.go("system")), width=44, height=40, bg=bg)
+        gear.pal = p
+        gear.draw = lambda pr: draw_icon(gear, "gear", 9, 7, 26, anim.mix(p["mut"], p["acc"], gear.press_t))
+        gear.pack(side="right")
+        self.info = tk.Label(head, bg=bg, fg=p["mut"], font=app.f_small)
+        self.info.pack(side="right", padx=(0, 6))
+
+        row = tk.Frame(self, bg=bg)
+        row.pack(fill="x")
+        self.wifi = QuickToggle(row, p, "wifi", "Wi-Fi", self._tap_wifi, lambda: self.more("wifi"),
+                                font=app.f_bold, small=app.f_small, width=280, height=74)
+        self.bt = QuickToggle(row, p, "bt", "Bluetooth", self._tap_bt, lambda: self.more("bluetooth"),
+                              font=app.f_bold, small=app.f_small, width=280, height=74)
+        for i, t in enumerate((self.wifi, self.bt)):
+            t.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
+            row.columnconfigure(i, weight=1, uniform="q")
+
+        self.bright = self._slider_row("sys", lambda v, f: self._bright(v, f), None)
+        self.vol = self._slider_row("speaker", lambda v, f: self._volume(v, f), self._mute)
+
+        self.prow = tk.Frame(self, bg=bg)
+        self.prow.pack(fill="x", pady=(8, 0))
+        self.perf = Segmented(self.prow, p, perf.MODES, None, self._set_perf, font=app.f_small, height=42)
+
+        sc = tk.Frame(self, bg=bg)
+        sc.pack(fill="x", pady=(10, 0))
+        tiles = [("update", "Update", lambda: app.go("update")), ("term", "Terminal", app.open_terminal),
+                 ("image", "Display", lambda: app.go("display")), ("camera", "Capture", None),
+                 ("refresh", "Restart", self._ask_restart), ("power", "Power", lambda: app.go("sys_power"))]
+        for i, (icon, label, fn) in enumerate(tiles):
+            cmd = self._capture if fn is None else (lambda fn=fn: self._leave(fn))
+            QuickTile(sc, p, icon, label, cmd, font=app.f_nav, width=60, height=64).grid(
+                row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 6, 0))
+            sc.columnconfigure(i, weight=1, uniform="t")
+        grip = tk.Canvas(self, height=22, width=10, bg=bg, highlightthickness=0)
+        grip.pack(fill="x")
+        grip.bind("<Configure>", lambda e: (grip.delete("all"), round_rect(
+            grip, e.width / 2 - 28, 9, e.width / 2 + 28, 14, 3, fill=p["mut"], outline="")))
+        grip.bind("<ButtonRelease-1>", lambda e: None if self.app_drag() else self.close())
+        edge = tk.Frame(self, bg=p["line"], height=2)
+        edge.pack(fill="x")
+        edge.pack_configure(padx=0)
+
+    def _slider_row(self, icon, on_change, on_icon):
+        p = self.pal
+        r = tk.Frame(self, bg=p["tile"])
+        r.pack(fill="x", pady=(8 if icon == "sys" else 2, 0))
+        b = Pressable(r, command=on_icon, width=44, height=44, bg=p["tile"])
+        b.pal, b.icon, b.hot = p, icon, False
+        b.draw = lambda pr: draw_icon(b, b.icon, 6, 7, 30, p["acc"] if b.hot else p["mut"])
+        b.pack(side="left")
+        pct = tk.Label(r, text="", bg=p["tile"], fg=p["mut"], font=self.app.f_small, width=5, anchor="e")
+        pct.pack(side="right")
+        s = Slider(r, p, 0.0, on_change, height=44, bg=p["tile"])
+        s.pack(side="left", fill="x", expand=True, padx=(4, 0))
+        s.icon_btn, s.pct = b, pct
+        s.enabled = False
+        return s
+
+    # ------------------------------------------------------------ moving
+    def app_drag(self):
+        return bool(Pressable.gestures and Pressable.gestures.was_drag())
+
+    def _put(self, y):
+        self.y = y
+        self.place_configure(y=y)
+
+    def begin(self):
+        """Take over the screen (before the first pixel shows)."""
+        app = self.app
+        if self._an:
+            self._an.cancel()
+        self._show_clock()
+        self.h = self.winfo_reqheight()
+        self.state = "moving"
+        app.overlay = self
+        app.overlay_cancel = None
+        app.quick_ctl = {"follow": self.follow, "settle": self.settle, "close": self.close, "ov": self}
+        self._put(-self.h)
+        tk.Misc.tkraise(self)
+
+    def open(self):
+        self.begin()
+        self._glide(0, 240)
+
+    def follow(self, dy):
+        """While the finger drags down from the status bar, the panel moves with it."""
+        if self.state == "moving":
+            self._put(min(0, -self.h + max(0, dy)))
+
+    def settle(self, dy, velocity=0.0):
+        """Finger lifted: open if pulled far or fast enough, otherwise slide back up. The panel keeps
+        the speed of the finger, so letting go feels like one movement."""
+        if self.state != "moving":
+            return
+        opens = dy > self.h * 0.3 or velocity > 0.5
+        target = 0 if opens and velocity > -0.3 else -self.h
+        ms = max(90, min(240, abs(target - self.y) / max(abs(velocity), 1.3)))
+        self._glide(target, ms)
+
+    def _glide(self, target, ms):
+        if self._an:
+            self._an.cancel()
+        self.state = "moving"
+        y0 = self.y
+        if target < 0:
+            self._release_grab()
+        self._an = anim.Animation(self, ms if y0 != target else 0, lambda t: self._put(round(y0 + (target - y0) * t)),
+                                  done=self._opened if target == 0 else self._closed, ease=anim.ease_out)
+
+    def _opened(self):
+        self.state = "open"
+        try:
+            self.grab_set()              # taps next to the panel reach _outside instead of the page
+        except tk.TclError:
+            pass
+        if Pressable.gestures:
+            Pressable.gestures.sheet = self
+        todo, self._after_move = self._after_move, []
+        for fn in todo:
+            fn()
+        self.refresh()
+
+    def resume(self):
+        """The floating window above was closed: this panel handles taps again."""
+        self.state = "open"
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass
+        if Pressable.gestures:
+            Pressable.gestures.sheet = self
+
+    def _closed(self):
+        self.state = "hidden"
+        if self.app.overlay is self:
+            self.app.overlay = None
+        self._put(-self.h - 4)
+        self.app.repaint()
+
+    def _release_grab(self):
+        if Pressable.gestures and Pressable.gestures.sheet is self:
+            Pressable.gestures.sheet = None
+        try:
+            self.grab_release()
+        except tk.TclError:
+            pass
+
+    def close(self):
+        if self.state != "hidden":
+            self._glide(-self.h, 190)
+
+    def hide(self):
+        """At once, without sliding (another page or dialog takes the screen)."""
+        if self._an:
+            self._an.cancel()
+        self._release_grab()
+        self.h = self.winfo_reqheight()
+        self._closed()
+
+    # finger drags the open panel up (Gestures calls these)
+    def sheet_drag(self, dy):
+        self.state = "moving"
+        self._put(max(-self.h, min(0, dy)))
+
+    def sheet_drop(self, dy, velocity):
+        closes = dy < -self.h * 0.22 or velocity < -0.4
+        target = -self.h if closes else 0
+        self._glide(target, max(90, min(240, abs(target - self.y) / max(abs(velocity), 1.3))))
+
+    def _outside(self, e):
+        if e.widget is self and self.state == "open" and not (0 <= e.y < self.winfo_height()):
+            self.close()
+
+    def _leave(self, fn):
+        self.hide()
+        fn()
+
+    # ------------------------------------------------------------ state
+    def when_still(self, fn):
+        """Run fn now, or when the panel has stopped (nothing is redrawn while it moves)."""
         def run(*a):
-            if moving["v"]:
-                moving["queue"].append(lambda: fn(*a))
+            if not self.winfo_exists():
+                return
+            if self.state == "moving":
+                self._after_move.append(lambda: fn(*a))
             else:
                 fn(*a)
         return run
 
-    def still():
-        moving["v"] = False
-        q, moving["queue"] = moving["queue"], []
-        for fn in q:
-            fn()
+    def _show_clock(self):
+        t = time.localtime()
+        self.clock.configure(text=time.strftime("%H:%M", t))
+        self.date.configure(text=time.strftime("%a %d %b", t))
+        st, bits = self.app.status or {}, []
+        if st.get("temp") is not None:
+            bits.append(f"{st['temp']:.0f}°C")
+        if st.get("battery") is not None:
+            bits.append(("⚡ " if st.get("charging") else "") + f"{st['battery']}%")
+        self.info.configure(text="   ".join(bits))
 
-    def close():
-        if closing["v"] or app.overlay is not ov:
-            return
-        closing["v"] = True
-        h = panel.winfo_height()
-        moving["v"] = True
-        anim.Animation(panel, 200, lambda t: panel.winfo_exists() and panel.place_configure(y=-h * t),
-                       done=app.close_overlay, ease=anim.ease_in_out)
+    READERS = {"wifi": lambda a: a.net.status(), "bt": lambda a: a.bt.status(), "audio": lambda a: a.audio.status(),
+               "screen": lambda a: a.screen.status(a.s["bright_method"]),
+               "perf": lambda a: {"how": "ppd", "mode": "balanced"} if a.preview else perf.status()}
 
-    ov.bind("<ButtonRelease-1>", lambda e: close() if e.widget is ov else None)
+    def refresh(self, *keys):
+        """Read the real state in the background, each part on its own: quick ones show up first."""
+        for k in keys or self.READERS:
+            self.app.bg(lambda k=k: self.READERS[k](self.app), self.when_still(lambda res, k=k: self._got(k, res)))
 
-    # -- toggles
-    row = tk.Frame(panel, bg=p["tile"])
-    row.pack(fill="x")
-    wifi = QuickToggle(row, p, "wifi", "Wi-Fi", lambda: tap_wifi(), font=app.f_bold, small=app.f_small,
-                       width=280, height=86)
-    wifi.pack(side="left", expand=True, fill="x", padx=(0, 6))
-    bt = QuickToggle(row, p, "bt", "Bluetooth", lambda: tap_bt(), font=app.f_bold, small=app.f_small,
-                     width=280, height=86)
-    bt.pack(side="left", expand=True, fill="x")
-    for t in (wifi, bt):
-        t.on_long = None
-    wifi.on_long = lambda: (app.close_overlay(), app.go("wifi"))
-    bt.on_long = lambda: (app.close_overlay(), app.go("bluetooth"))
-    tk.Label(panel, text="Tap to switch · hold for details", bg=p["tile"], fg=p["mut"], font=app.f_small,
-             anchor="w").pack(fill="x", pady=(4, 0))
+    def _got(self, key, res):
+        self.known[key] = res if isinstance(res, dict) else {}      # (a tuple is an error from app.bg)
+        self._show(key)
 
-    # -- brightness
-    brow = tk.Frame(panel, bg=p["tile"])
-    brow.pack(fill="x", pady=(10, 0))
-    sun = tk.Canvas(brow, width=40, height=44, bg=p["tile"], highlightthickness=0)
-    sun.pack(side="left")
-    draw_icon(sun, "sys", 4, 6, 32, p["mut"])
-    bnote = tk.Label(brow, text="Reading brightness…", bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w")
-    bnote.pack(side="left", fill="x", expand=True, padx=8)
-    state = {"mode": None, "last": 0.0}
+    def _show_known(self):
+        for k in self.READERS:
+            self._show(k)
 
-    def bright(v, final):
+    def _show(self, key):
+        d = self.known.get(key)
+        if key == "wifi":
+            if d is None:
+                self.wifi.set(False, "…", True)
+            else:
+                on = bool(d.get("radio"))
+                ssid = next((w["connection"] for w in d.get("wifi", []) if w["connection"]), None)
+                self.wifi.set(on, (ssid or "not connected") if on else ("off" if d.get("nm") else "not available"),
+                              bool(d.get("nm")))
+        elif key == "bt":
+            if d is None:
+                self.bt.set(False, "…", True)
+            else:
+                on = bool(d.get("powered"))
+                name = next((x["name"] for x in d.get("connected", [])), None)
+                self.bt.set(on, (name or ("on" if on else "off")) if d.get("controller") else
+                            ("no adapter" if d.get("available") else "not available"), bool(d.get("controller")))
+        elif key == "audio":
+            d = d or {}
+            self._set_slider(self.vol, bool(d.get("tool")), d.get("volume") or 0.0)
+            self._show_mute(bool(d.get("muted")))
+        elif key == "screen":
+            d = d or {}
+            self._set_slider(self.bright, bool(d.get("mode")), d.get("value") or 0.0)
+        elif key == "perf":
+            if d and d.get("how"):
+                self.perf.set_value(d.get("mode"))
+                if not self.perf.winfo_manager():
+                    self.perf.pack(fill="x")
+            elif self.perf.winfo_manager():
+                self.perf.pack_forget()
+                self.prow.configure(height=1)
+
+    def _set_slider(self, s, enabled, value):
+        s.enabled = enabled
+        s.set(value)
+        s.pct.configure(text=f"{round(value * 100)}%" if enabled else "–")
+
+    def _show_mute(self, muted):
+        b = self.vol.icon_btn
+        b.icon, b.hot = ("mute" if muted else "speaker"), muted
+        b.redraw()
+
+    # ------------------------------------------------------------ actions
+    def _throttled(self, key, final):
         now = time.monotonic()
-        if not final and now - state["last"] < 0.12:
+        if not final and now - self._t[key] < 0.12:
+            return True
+        self._t[key] = now
+        return False
+
+    def _bright(self, v, final):
+        d = self.known.get("screen") or {}
+        self.bright.pct.configure(text=f"{round(v * 100)}%")
+        if not d.get("mode") or self._throttled("bright", final):
             return
-        state["last"] = now
+        d["value"] = v
+        app = self.app
 
         def done(res):
             ok, msg, script = res
             if not ok and script and final:
                 app.as_root("change the screen brightness", script, lambda rc, out: None)
-        app.bg(lambda: app.screen.set_level(state["mode"], v), done)
+        app.bg(lambda: app.screen.set_level(d["mode"], v), done)
 
-    # -- volume
-    vrow = tk.Frame(panel, bg=p["tile"])
-    vrow.pack(fill="x", pady=(6, 0))
-    vstate = {"tool": None, "muted": False, "last": 0.0}
-    mute_btn = Pressable(vrow, command=lambda: toggle_mute(), width=40, height=44, bg=p["tile"])
-
-    def draw_mute(pressed):
-        mute_btn.delete("all")
-        draw_icon(mute_btn, "mute" if vstate["muted"] else "speaker", 4, 6, 32,
-                  p["acc"] if vstate["muted"] else p["mut"])
-    mute_btn.draw = draw_mute
-    mute_btn.pack(side="left")
-    vnote = tk.Label(vrow, text="Reading volume…", bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w")
-    vnote.pack(side="left", fill="x", expand=True, padx=8)
-
-    def volume(v, final):
-        now = time.monotonic()
-        if not final and now - vstate["last"] < 0.12:
+    def _volume(self, v, final):
+        d = self.known.get("audio") or {}
+        self.vol.pct.configure(text=f"{round(v * 100)}%")
+        if not d.get("tool") or self._throttled("vol", final):
             return
-        vstate["last"] = now
-        # once the new volume is set, a short chime lets you hear how loud it is
-        app.bg(lambda: app.audio.set_volume(vstate["tool"], v),
-               lambda r: (r is not False and not (isinstance(r, tuple) and r and r[0] is False)
-                          and not vstate["muted"] and app.s["tap_sound"] != "off" and sound.play(app.s["tap_sound"], "level")))
+        d["volume"] = v
+        app = self.app
 
-    def toggle_mute():
-        if not vstate["tool"]:
+        def done(r):          # a short chime at the new volume lets you hear how loud it is
+            failed = r is False or (isinstance(r, tuple) and r and r[0] is False)
+            if not failed and not d.get("muted") and app.s["tap_sound"] != "off":
+                sound.play(app.s["tap_sound"], "level")
+        app.bg(lambda: app.audio.set_volume(d["tool"], v), done)
+
+    def _mute(self):
+        d = self.known.get("audio") or {}
+        if not d.get("tool"):
             return
-        vstate["muted"] = not vstate["muted"]
-        mute_btn.redraw()
-        app.bg(lambda: app.audio.set_muted(vstate["tool"], vstate["muted"]))
+        d["muted"] = not d.get("muted")
+        self._show_mute(d["muted"])
+        self.app.bg(lambda: self.app.audio.set_muted(d["tool"], d["muted"]))
 
-    # -- performance mode
-    prow = tk.Frame(panel, bg=p["tile"])
-    prow.pack(fill="x", pady=(8, 0))
-    pstate = {"how": None}
+    def _set_perf(self, mode):
+        app, d = self.app, self.known.get("perf") or {}
+        name = dict(perf.MODES)[mode]
+        if app.preview:
+            app.toast("Preview: mode " + name)
+            return
+        d["mode"] = mode
 
-    def set_perf(mode):
         def done(res):
             ok, msg, script = res
             if not ok and script:
                 app.as_root("change the performance mode", script,
-                            lambda rc, o: app.toast(("Mode: " + dict(perf.MODES)[mode]) if rc == 0 else o[-90:]))
+                            lambda rc, o: app.toast("Mode: " + name if rc == 0 else o[-90:]))
             else:
-                app.toast(("Mode: " + dict(perf.MODES)[mode]) if ok else msg[:90])
-        if app.preview:
-            app.toast("Preview: mode " + dict(perf.MODES)[mode])
-            return
-        app.bg(lambda: perf.set_mode(pstate["how"], mode), done)
+                app.toast("Mode: " + name if ok else msg[:90])
+        app.bg(lambda: perf.set_mode(d.get("how"), mode), done)
 
-    def show_perf(st):
-        if not prow.winfo_exists() or not isinstance(st, dict) or not st.get("how"):
+    def _switch(self, tile, page, key, fn, script, reason):
+        app = self.app
+        if tile.busy:
             return
-        pstate["how"] = st["how"]
-        Segmented(prow, p, perf.MODES, st["mode"], set_perf, font=app.f_small, height=44).pack(fill="x")
-    from . import perf
-    if app.preview:
-        show_perf({"how": "ppd", "mode": "balanced"})
+        if not tile.known:
+            self._leave(lambda: app.go(page))
+            return
+        target = not tile.on
+        tile.set_busy("turning on…" if target else "turning off…")
+
+        def done(res):
+            ok, out, needs_root = res
+            if not ok and needs_root:
+                app.as_root(reason, script(target), lambda rc, o: self.refresh(key), on_cancel=lambda: self.refresh(key))
+                return
+            if not ok:
+                app.toast((out or "That did not work").strip()[-90:])
+            # Wi-Fi needs a moment to join its network again: look a second time
+            self.refresh(key)
+            app.root.after(2500, lambda: self.winfo_exists() and self.refresh(key))
+        app.bg(lambda: fn(target), done)
+
+    def _tap_wifi(self):
+        self._switch(self.wifi, "wifi", "wifi", self.app.net.set_radio,
+                     lambda on: f"nmcli radio wifi {'on' if on else 'off'}", "switch Wi-Fi")
+
+    def _tap_bt(self):
+        self._switch(self.bt, "bluetooth", "bt", self.app.bt.set_power,
+                     lambda on: ("rfkill unblock bluetooth; " if on else "") + f"bluetoothctl power {'on' if on else 'off'}",
+                     "switch Bluetooth")
+
+    def more(self, kind):
+        """Hold (or the arrow): a floating window on top of the panel."""
+        from . import popup
+        popup.open_popup(self.app, kind)
+
+    def _capture(self):
+        """The screenshot should show the page, not this panel."""
+        self.hide()
+        self.app.root.after(350, self.app.take_screenshot)
+
+    def _ask_restart(self):
+        app = self.app
+        app.confirm("Restart Tapdeck?", "Use this when Tapdeck is slow or stuck (also: Ctrl+Alt+R). "
+                    "Programs in Tapdeck terminal tabs are closed.", "Restart", app._restart)
+
+
+def panel(app):
+    """The app's panel, built when needed (again after a theme or text size change)."""
+    q = getattr(app, "_quick", None)
+    try:
+        if q is not None and q.winfo_exists() and q.pal is app.pal:
+            return q
+    except tk.TclError:
+        pass
+    app._quick = QuickPanel(app)
+    return app._quick
+
+
+def prepare(app):
+    """Shortly after start: build the panel and read the state once, so the first pull is instant."""
+    if app.overlay is None and not getattr(app, "_closing", False):
+        panel(app).refresh()
+    elif not getattr(app, "_closing", False):
+        app.root.after(4000, lambda: prepare(app))
+
+
+def open_quick(app, drag=False):
+    app.close_overlay(animate=False)
+    q = panel(app)
+    if drag:
+        q.begin()
     else:
-        app.bg(perf.status, when_still(show_perf))
-
-    # -- shortcuts
-    sc = tk.Frame(panel, bg=p["tile"])
-    sc.pack(fill="x", pady=(12, 0))
-    shortcuts = [("update", "Update", lambda: app.go("update")), ("term", "Terminal", app.open_terminal),
-                 ("image", "Display", lambda: app.go("display")), ("power", "Power", lambda: app.go("sys_power"))]
-    for i, (icon, label, fn) in enumerate(shortcuts):
-        Button(sc, p, label, icon=icon, command=lambda fn=fn: (app.close_overlay(), fn()), font=app.f_small,
-               height=56, width=120, bg=p["tile"]).pack(side="left", expand=True, fill="x", padx=(0 if i == 0 else 6, 0))
-    row2 = tk.Frame(panel, bg=p["tile"])
-    row2.pack(fill="x", pady=(8, 0))
-    Button(row2, p, "Screenshot", icon="image", command=app.take_screenshot, font=app.f_small, height=50,
-           width=200, bg=p["tile"]).pack(side="left", expand=True, fill="x")
-    Button(row2, p, "Restart Tapdeck", icon="refresh", font=app.f_small, height=50, width=200, bg=p["tile"],
-           command=lambda: (app.close_overlay(), app.confirm(
-               "Restart Tapdeck?", "Use this when Tapdeck is slow or stuck (also: Ctrl+Alt+R). "
-               "Programs in Tapdeck terminal tabs are closed.", "Restart", app._restart))).pack(
-        side="left", expand=True, fill="x", padx=(6, 0))
-    grip = tk.Canvas(panel, height=18, bg=p["tile"], highlightthickness=0)
-    grip.pack(fill="x", pady=(10, 0))
-    grip.bind("<Configure>", lambda e: (grip.delete("all"), round_rect(grip, e.width / 2 - 28, 6, e.width / 2 + 28, 12, 3,
-                                                                          fill=p["mut"], outline="")))
-    grip.bind("<ButtonRelease-1>", lambda e: close())
-
-    panel.place(x=0, y=0, relwidth=1)
-    panel.update_idletasks()
-    h = panel.winfo_reqheight()
-    panel.place_configure(y=-h)
-    if not drag:
-        anim.Animation(panel, 260, lambda t: panel.winfo_exists() and panel.place_configure(y=round(-h * (1 - t))),
-                       done=still)
-
-    def follow(dy):
-        """While the finger drags down from the status bar, the panel moves with it."""
-        if panel.winfo_exists():
-            panel.place_configure(y=min(0, -h + max(0, dy)))
-
-    def settle(dy, velocity=0.0):
-        """Finger lifted: open if pulled far or fast enough, otherwise slide back up."""
-        if not panel.winfo_exists():
-            return
-        y0 = min(0, -h + max(0, dy))
-        if dy > h * 0.33 or velocity > 0.6:
-            anim.Animation(panel, 180, lambda t: panel.winfo_exists() and panel.place_configure(y=round(y0 * (1 - t))),
-                           done=still)
-        else:
-            closing["v"] = True
-            anim.Animation(panel, 160, lambda t: panel.winfo_exists() and panel.place_configure(y=y0 + (-h - y0) * t),
-                           done=app.close_overlay)
-    ctl = {"follow": follow, "settle": settle, "close": close, "ov": ov}
-    app.quick_ctl = ctl
-
-    # -- live state
-    def load():
-        res = {}
-        try:
-            st = app.net.status()
-            res["wifi"] = (st.get("radio"), next((w["connection"] for w in st["wifi"] if w["connection"]), None),
-                           st.get("nm"))
-        except Exception:
-            res["wifi"] = (None, None, False)
-        try:
-            b = app.bt.status()
-            res["bt"] = (b.get("powered"), b.get("controller"), b.get("available"))
-        except Exception:
-            res["bt"] = (None, None, False)
-        try:
-            res["audio"] = app.audio.status()
-        except Exception:
-            res["audio"] = {"tool": None, "volume": 0, "muted": False}
-        try:
-            res["screen"] = app.screen.status(app.s["bright_method"])
-        except Exception:
-            res["screen"] = {"mode": None, "value": 1.0, "detail": "unavailable"}
-        return res
-
-    def show(res):
-        if not panel.winfo_exists():
-            return
-        on, ssid, nm = res["wifi"]
-        wifi.set(bool(on), (ssid or "on, not connected") if on else ("off" if nm else "NetworkManager missing"), nm)
-        bon, ctrl, avail = res["bt"]
-        bt.set(bool(bon), ("on" if bon else "off") if ctrl else ("no adapter" if avail else "bluez missing"),
-               bool(ctrl))
-        au = res["audio"]
-        vstate.update(tool=au["tool"], muted=au["muted"])
-        mute_btn.redraw()
-        if au["tool"]:
-            if vnote.winfo_exists():
-                vnote.destroy()
-                Slider(vrow, p, au["volume"], volume, height=44, bg=p["tile"]).pack(side="left", fill="x", expand=True, padx=8)
-        elif vnote.winfo_exists():
-            vnote.configure(text="Volume: no audio control found")
-        scr = res["screen"]
-        state["mode"] = scr["mode"]
-        if scr["mode"]:
-            if state.get("slider") is None:
-                bnote.destroy()
-                state["slider"] = Slider(brow, p, scr["value"], bright, height=44, bg=p["tile"])
-                state["slider"].pack(side="left", fill="x", expand=True, padx=8)
-        elif bnote.winfo_exists():
-            bnote.configure(text="Brightness: " + scr["detail"])
-
-    def tap_wifi():
-        if wifi.busy:
-            return
-        if not wifi.known:
-            app.go("wifi")
-            app.close_overlay()
-            return
-        target = not wifi.on
-        wifi.set_busy()
-
-        def done(res):
-            ok, out, needs_root = res
-            if not ok and needs_root:
-                app.as_root("switch Wi-Fi", f"nmcli radio wifi {'on' if target else 'off'}",
-                            lambda rc, o: app.bg(load, show))
-                return
-            app.bg(load, show)
-        app.bg(lambda: app.net.set_radio(target), done)
-
-    def tap_bt():
-        if bt.busy:
-            return
-        if not bt.known:
-            app.go("bluetooth")
-            app.close_overlay()
-            return
-        target = not bt.on
-        bt.set_busy()
-
-        def done(res):
-            ok, out, needs_root = res
-            if not ok and needs_root:
-                script = ("rfkill unblock bluetooth; " if target else "") + f"bluetoothctl power {'on' if target else 'off'}"
-                app.as_root("switch Bluetooth", script, lambda rc, o: app.bg(load, show))
-                return
-            app.bg(load, show)
-        app.bg(lambda: app.bt.set_power(target), done)
-
-    app.bg(load, when_still(show))
-    return ctl
+        q.open()
+    return app.quick_ctl
