@@ -78,7 +78,9 @@ def scan(sysfs="/sys"):
                                      "path": _real(os.path.join(base, "device"))}
     usb = os.path.join(sysfs, "bus", "usb", "devices")
     claimed = [v["path"] for v in found.values()]
-    for name in sorted(os.listdir(usb)) if os.path.isdir(usb) else []:
+    names = sorted(os.listdir(usb)) if os.path.isdir(usb) else []
+    disks = [_real(os.path.join(blk, n)) for n in os.listdir(blk)] if os.path.isdir(blk) else []
+    for name in names:
         if ":" in name or name.startswith("usb"):
             continue                                   # interfaces and root hubs
         base = os.path.join(usb, name)
@@ -90,6 +92,9 @@ def scan(sysfs="/sys"):
         path = _real(base)
         if any(c.startswith(path + os.sep) or c == path for c in claimed):
             continue                                   # already reported as Wi-Fi / Bluetooth / drive
+        if any(n.startswith(name + ":") and _read(os.path.join(usb, n, "bInterfaceClass")) == "08" for n in names) \
+                and not any(d.startswith(path + os.sep) for d in disks):
+            continue                                   # a drive that still spins up: reported once it is there
         known = KNOWN_USB.get(f"{vid}:{pid}")
         product = _read(os.path.join(base, "product")) or _read(os.path.join(base, "manufacturer"))
         kind = "sdr" if known in SDR_NAMES else ("flipper" if known == "Flipper Zero" else "usb")

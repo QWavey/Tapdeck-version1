@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tapdeck import hotplug  # noqa: E402
@@ -55,6 +56,25 @@ class HotplugTests(unittest.TestCase):
         self.assertEqual(found["net:wlan1"]["kind"], "wifi")
         self.assertEqual(hotplug.describe(found["disk:sdb"], True), "USB drive connected: Ultra Fit · 64 GB")
 
+
+    def test_slow_drive_is_reported_once(self):
+        """A disk that spins up: nothing while only the USB side is there, then the drive.
+        (The interface folder is faked: a name with ':' can't be made on Windows.)"""
+        base = self.usb("1-2", "0781", "5583", "Ultra Fit")
+        self.usb("1-3", "1234", "0001", "Gadget")
+        listdir, read = os.listdir, hotplug._read
+        usb = os.path.join(self.sys, "bus", "usb", "devices")
+        cls = {"1-2:1.0": "08", "1-3:1.0": "ff"}
+        with mock.patch("tapdeck.hotplug.os.listdir", lambda d: listdir(d) + (list(cls) if d == usb else [])), \
+                mock.patch("tapdeck.hotplug._read", lambda f: cls.get(os.path.basename(os.path.dirname(f))) or read(f)):
+            self.assertEqual([i["name"] for i in hotplug.scan(self.sys).values()], ["Gadget"])
+            # a stick that only offers a CD drive never becomes sdX: shown as a USB device
+            os.makedirs(os.path.join(self.sys, "block", "sr0"))
+            real = hotplug._real
+            with mock.patch("tapdeck.hotplug._real", lambda f: os.path.join(real(os.path.join(usb, "1-2")), "host0", "sr0")
+                            if f.endswith("sr0") else real(f)):
+                self.assertEqual(sorted(i["name"] for i in hotplug.scan(self.sys).values()), ["Gadget", "Ultra Fit"])
+        self.assertTrue(os.path.isdir(base))
 
     def test_debounce_and_renames(self):
         d = hotplug.diff

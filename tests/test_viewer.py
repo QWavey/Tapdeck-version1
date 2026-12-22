@@ -37,6 +37,25 @@ class ViewerTests(unittest.TestCase):
         self.assertTrue(cut)
         self.assertEqual(len(text), 1000)
 
+    def test_latin1_is_text(self):
+        old = "Grüße aus Köln\n".encode("latin-1")
+        e = self.f("NOTE", old * 50)
+        self.assertEqual(v.viewable(e), "text")
+        self.assertEqual(v.read_text(e["path"])[0], "Grüße aus Köln\n" * 50)
+        self.assertIsNone(v.viewable(self.f("key", bytes(range(1, 256)))), "a key or program is no text")
+        # one broken byte in a UTF-8 log: the other umlauts stay
+        self.assertEqual(v.read_text(self.f("x.log", "Grüße ".encode() + b"\xfc!")["path"])[0], "Grüße \ufffd!")
+        # cut in the middle of a character
+        self.assertEqual(v.read_text(self.f("y.log", "aaaü".encode())["path"], limit=4), ("aaa", True))
+
+    def test_only_normal_files_are_opened(self):
+        """A folder stands for "not a normal file" here; the pipe itself is tested on Linux."""
+        for name in ("pipe", "pipe.log", "pipe.png"):
+            path = os.path.join(self.d, name)
+            os.mkfifo(path) if hasattr(os, "mkfifo") else os.mkdir(path)
+            self.assertIsNone(v.viewable({"name": name, "path": path, "dir": False, "size": 0}))
+        self.assertEqual(v.viewable({"name": "gone.txt", "path": os.path.join(self.d, "gone.txt"), "dir": False}), "text")
+
 
 if __name__ == "__main__":
     unittest.main()

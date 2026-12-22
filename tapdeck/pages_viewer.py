@@ -1,18 +1,23 @@
 """Look at a file inside Tapdeck, without another app: text (scrollable), pictures (fitted to the
 screen) and audio/video (played by mpv inside Tapdeck's window when mpv is installed)."""
+import codecs
 import os
 import shutil
+import stat
 import subprocess
 import tkinter as tk
 
 from . import files
 from .monitor import human_bytes
+from .pages_files import held_backspace
 from .ui import Button
 
 TEXT_LIMIT = 256 * 1024          # show at most this much of a big log file
 NEVER_TEXT = {".xz", ".gz", ".zip", ".7z", ".bz2", ".zst", ".tar", ".img", ".iso", ".deb", ".bin", ".so", ".dtbo",
               ".pdf", ".pcap", ".pcapng", ".cap"}
 PIL_EXT = {".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+MAX_HITS = 2000                  # the search marks at most this many places: typing stays fast
+NOT_IN_TEXT = bytes(b for b in range(256) if b < 9 or 13 < b < 32 and b != 27 or 127 <= b < 160)
 
 
 def is_text(path, probe=4096):
@@ -28,19 +33,46 @@ def is_text(path, probe=4096):
         head.decode("utf-8")
         return True
     except UnicodeDecodeError as exc:
-        return exc.start > len(head) - 4          # only a character cut off at the end
+        return exc.start > len(head) - 4 or not _has_controls(head)    # cut off at the end, or Latin-1
+
+
+def _has_controls(data):
+    """Bytes that no text has (in Latin-1): then it is a program, a key, ..."""
+    return len(data.translate(None, NOT_IN_TEXT)) < len(data)
+
+
+def _special(path):
+    """A pipe or device: reading it can wait forever and freeze the window."""
+    try:
+        return not stat.S_ISREG(os.stat(path).st_mode)
+    except OSError:
+        return False
 
 
 def read_text(path, limit=TEXT_LIMIT):
     """(text, truncated) of a text file; decoding errors are replaced, never fatal."""
     with open(path, "rb") as fh:
         data = fh.read(limit + 1)
-    return data[:limit].decode("utf-8", "replace"), len(data) > limit
+    cut = len(data) > limit
+    return _decode(data[:limit], cut), cut
+
+
+def _decode(data, cut):
+    try:                                         # (cut: half a character at the end is no error)
+        return codecs.getincrementaldecoder("utf-8")().decode(data, not cut)
+    except UnicodeDecodeError:
+        pass
+    # Latin-1 only when nothing in it is UTF-8: a log with one broken byte keeps its umlauts
+    if data.decode("utf-8", "ignore").isascii() and not _has_controls(data):
+        return data.decode("latin-1")
+    return data.decode("utf-8", "replace")
 
 
 def viewable(entry):
     """"text" | "image" | "media" | None: what the viewer can show for a file entry."""
     k = files.kind(entry)
+    if k != "folder" and _special(entry.get("path") or ""):
+        return None
     if k in ("text", "image", "media"):
         return k
     ext = os.path.splitext(entry["name"])[1].lower()
@@ -135,7 +167,7 @@ class ViewerPage:
                 if abs(e.y - st["y0"]) > 16 and st["job"]:
                     app.root.after_cancel(st["job"])          # it's a scroll, not a hold
                     st["job"] = None
-                t.yview_scroll(int((st["y"] - e.y) / 3), "pixels")
+                t.yview_scroll(st["y"] - e.y, "pixels")       # the text stays under the finger
                 st["y"] = e.y
             return "break"
 
@@ -174,6 +206,8 @@ class ViewerPage:
             return False
         q = getattr(self, "query", "")
         if e.keysym == "BackSpace":
+            if held_backspace(self, e, bool(q)) and not q:
+                return True
             if not q:
                 return False                       # no search: Backspace is the normal Back
             q = q[:-1]
@@ -197,7 +231,7 @@ class ViewerPage:
         self.hits = []
         if q:
             start = "1.0"
-            while len(self.hits) < 2000:
+            while len(self.hits) < MAX_HITS:
                 pos = t.search(q, start, stopindex="end", nocase=True)
                 if not pos:
                     break
@@ -210,7 +244,8 @@ class ViewerPage:
         if lab is None:
             lab = self.find_lbl = tk.Label(self.box, bg=p["bg"], fg=p["acc"], font=self.app.f_small, anchor="w")
         if q:
-            lab.configure(text=f"Find “{q}”: {len(self.hits)} found" + (" · Enter = next" if self.hits else "")
+            n = f"{len(self.hits)}{'+' if len(self.hits) >= MAX_HITS else ''}"
+            lab.configure(text=f"Find “{q}”: {n} found" + (" · Enter = next" if self.hits else "")
                           + " · Esc clears")
             if not lab.winfo_ismapped():
                 lab.pack(fill="x", before=t)
@@ -342,8 +377,7 @@ class ViewerPage:
             self._message("To play this inside Tapdeck, install the mpv player.")
             Button(self.box, p, "Install mpv", icon="update", kind="primary", font=app.f_bold, height=56, width=300,
                    command=lambda: app.as_root("install mpv", "DEBIAN_FRONTEND=noninteractive apt-get install -y mpv",
-                                               lambda rc, out: (app.toast("mpv installed" if rc == 0 else out[-90:]),
-                                                                rc == 0 and app.refresh()))).pack(pady=8)
+                                               self._mpv_installed)).pack(pady=8)
             return
         screen = tk.Frame(self.box, bg="#000000")
         screen.pack(fill="both", expand=True)
@@ -368,13 +402,21 @@ class ViewerPage:
                command=self.stop).pack(side="left")
         self._watch()
 
+    def _mpv_installed(self, rc, out):
+        app = self.app
+        app.toast("mpv installed" if rc == 0 else out[-90:])
+        # you may be somewhere else by now: then leave that page (and what is typed there) alone
+        if rc == 0 and app.overlay is None and app.stack and app.stack[-1][0] == "viewer":
+            app.refresh()
+
     def _watch(self):
         if self.proc is None:
             return
-        if self.proc.poll() is not None:
+        rc = self.proc.poll()
+        if rc is not None:
             self.proc = None
             if self.box.winfo_exists():
-                self._message("Finished.")
+                self._message("Finished." if rc == 0 else f"mpv couldn't play this file (error {rc}).")
             return
         self.app.root.after(500, self._watch)
 
@@ -420,6 +462,11 @@ def load_image(path, max_w, max_h):
             try:
                 im.draft("RGB", (max_w, max_h))     # JPEG: decode at reduced size (big photos open fast)
             except Exception:
+                pass
+            try:                                # phones store upright photos sideways, with a note to turn them
+                from PIL import ImageOps
+                ImageOps.exif_transpose(im, in_place=True)      # (no second copy of a big picture)
+            except Exception:                   # broken note: show it as it is
                 pass
             im.thumbnail((max_w, max_h))
             return ImageTk.PhotoImage(im.convert("RGBA") if im.mode not in ("RGB", "RGBA") else im.copy()), ""

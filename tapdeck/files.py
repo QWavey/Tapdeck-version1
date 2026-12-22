@@ -2,16 +2,27 @@
 
 Trash follows the freedesktop.org Trash spec (files + .trashinfo in ~/.local/share/Trash),
 so KDE, GNOME and XFCE can restore anything Tapdeck trashed. `gio trash` is used when present.
+
+Copies and moves to another drive are written under a hidden temporary name and get their real name
+only when they are complete; the original of a move is deleted last.
 """
 import datetime
+import errno
+import itertools
 import os
 import shutil
+import stat
 import subprocess
+import threading
 import urllib.parse
 
 from .privileged import run_user
 
 BAD_NAME = ("/", "\0")
+NO_LINKS = "links don't work on this drive"
+WHOLE_DRIVE = "This is a whole drive: open it and choose what is in it"
+_names = threading.Lock()        # looking for a free name and taking it: one at a time
+_temp_no = itertools.count(1)
 
 
 def home():
@@ -34,10 +45,18 @@ def places():
     user = os.environ.get("USER") or os.path.basename(home())
     for base in (f"/media/{user}", f"/run/media/{user}", "/media"):
         if os.path.isdir(base):
-            for d in sorted(os.listdir(base)):
+            drives, plain = [], []
+            try:
+                names = sorted(os.listdir(base))
+            except OSError:
+                names = []
+            for d in names:
                 full = os.path.join(base, d)
-                if os.path.ismount(full) or (base != "/media" and os.path.isdir(full)):
-                    res.append((d, full))
+                if os.path.ismount(full):
+                    drives.append((d, full))
+                elif base != "/media" and os.path.isdir(full):
+                    plain.append((d, full))      # often only left over from a drive that was pulled out
+            res += drives + plain
             break
     return res
 
@@ -91,50 +110,236 @@ def rename(path, new_name):
     err = valid_name(new_name)
     if err:
         return False, err
-    target = os.path.join(os.path.dirname(path), new_name.strip())
-    if os.path.exists(target):
-        return False, "A file with that name already exists"
+    folder, new = os.path.dirname(path), new_name.strip()
+    target = os.path.join(folder, new)
+    if target == path:
+        return True, path
     try:
-        os.rename(path, target)
+        with _names:
+            if not os.path.lexists(target):
+                os.rename(path, target)
+            elif _same_entry(path, target):
+                # USB sticks (FAT, exFAT) ignore upper/lower case: only a detour changes it there
+                between = os.path.join(folder, free_name(folder, "tapdeck-renaming" + os.path.splitext(new)[1]))
+                os.rename(path, between)
+                try:
+                    os.rename(between, target)
+                except OSError:
+                    os.rename(between, path)
+                    raise
+            else:
+                return False, "A file with that name already exists"
         return True, target
     except OSError as exc:
         return False, exc.strerror or str(exc)
 
 
+def _same_entry(path, target):
+    """True when both names are one entry of the folder, written in upper or lower case."""
+    a, b = os.path.basename(path), os.path.basename(target)
+    if a.lower() != b.lower() or b in os.listdir(os.path.dirname(path) or "."):
+        return False                             # (an entry of its own: a hard link is the same file too)
+    return os.path.samestat(os.lstat(path), os.lstat(target))
+
+
 def free_name(folder, name):
-    """'name', or 'name (2)', 'name (3)'… so nothing in `folder` is overwritten."""
-    if not os.path.exists(os.path.join(folder, name)):
+    """'name', or 'name (2)', 'name (3)'… so nothing in `folder` is overwritten.
+    A link whose target is missing takes its name too (exists() would not see it)."""
+    if not os.path.lexists(os.path.join(folder, name)):
         return name
     stem, ext = os.path.splitext(name)
     if name.startswith(".") and not ext:
         stem, ext = name, ""
     n = 2
-    while os.path.exists(os.path.join(folder, f"{stem} ({n}){ext}")):
+    while os.path.lexists(os.path.join(folder, f"{stem} ({n}){ext}")):
         n += 1
     return f"{stem} ({n}){ext}"
 
 
+def _into_place(path, folder, name):
+    """Give `path` its (free) name in `folder`. Returns the new path. Raises OSError."""
+    with _names:
+        target = os.path.join(folder, free_name(folder, name))
+        os.rename(path, target)
+    return target
+
+
+def _why(exc):
+    return getattr(exc, "strerror", None) or str(exc)[:120]
+
+
+def _cant_remove(path, inside=True):
+    """Why `path` can't be taken away from where it is, or None. Asked before anything is copied.
+    inside: look through a whole folder too (needed when it is deleted, not when it is only renamed)."""
+    if os.path.ismount(path) and not os.path.islink(path):
+        return WHOLE_DRIVE
+    parent = os.path.dirname(path)
+    no = "You may not remove it from here (no permission, or write-protected)"
+    if not os.access(parent, os.W_OK | os.X_OK):
+        return no
+    try:
+        st = os.stat(parent)
+        if st.st_mode & stat.S_ISVTX and hasattr(os, "geteuid") and \
+                os.geteuid() not in (0, st.st_uid, os.lstat(path).st_uid):
+            return no                            # like /tmp: only the owner may delete there
+    except OSError as exc:
+        return _why(exc)
+    if inside and os.path.isdir(path) and not os.path.islink(path):
+        unread = []
+        for cur, dirs, names in os.walk(path, onerror=unread.append):
+            if cur != path and os.path.ismount(cur):
+                return f"A drive is connected inside this folder ({os.path.basename(cur)})"
+            if (dirs or names) and not os.access(cur, os.W_OK | os.X_OK):
+                return f"You may not remove everything in it ({os.path.basename(cur)})"
+        if unread:
+            return "You may not open every folder in it"
+    return None
+
+
+def _copy(src, dst, as_link, done, missed):
+    """Copy a file, link or folder to `dst`, which doesn't exist yet. done: (source, copy, stat) of all that
+    arrived, a folder after its content. missed: errors of single items in a folder. Raises OSError."""
+    st = os.lstat(src) if as_link else os.stat(src)
+    if stat.S_ISLNK(st.st_mode):
+        try:
+            os.symlink(os.readlink(src), dst, target_is_directory=os.path.isdir(src))
+        except OSError as exc:
+            if exc.errno in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP, errno.ENOSYS):     # FAT, exFAT
+                raise OSError(exc.errno, NO_LINKS) from exc
+            raise
+    elif stat.S_ISDIR(st.st_mode):
+        names = os.listdir(src)
+        os.mkdir(dst)
+        for name in names:
+            s, d = os.path.join(src, name), os.path.join(dst, name)
+            try:
+                _copy(s, d, True, done, missed)
+            except OSError as exc:
+                if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC), errno.EROFS):
+                    raise                        # full: the rest won't fit either
+                _discard(d)                      # no half file among the good ones
+                missed.append(exc)
+        try:
+            shutil.copystat(src, dst)
+        except OSError:
+            pass                                 # date and rights of a folder: not every drive has them
+    elif stat.S_ISREG(st.st_mode):
+        shutil.copy2(src, dst)
+    else:
+        raise OSError(errno.EINVAL, "Not a normal file (a pipe or device)")     # reading it could wait forever
+    done.append((src, dst, st))
+
+
+def _to_disk(done):
+    """Before the original goes: is every copied file whole, and really on the drive (not only in memory)?"""
+    if hasattr(os, "sync"):
+        os.sync()                                # all at once is much faster than file by file ...
+    for src, dst, st in done:
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        if os.path.getsize(dst) != st.st_size:
+            raise OSError(errno.EIO, f"{os.path.basename(src)} did not arrive whole")
+        if hasattr(os, "sync"):
+            fd = os.open(dst, os.O_RDONLY)
+            try:
+                os.fsync(fd)                     # ... but only this one tells about write errors
+            except OSError as exc:
+                if exc.errno not in (errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS):
+                    raise
+            finally:
+                os.close(fd)
+
+
+def _remove_copied(done):
+    """Delete exactly what was copied. What changed or was added meanwhile stays. Returns how many stayed."""
+    left = 0
+    for src, _, st in done:
+        try:
+            if stat.S_ISDIR(st.st_mode):
+                os.rmdir(src)                    # (refuses when something new is in it)
+                continue
+            now = os.lstat(src)
+            if (now.st_size, now.st_mtime_ns) == (st.st_size, st.st_mtime_ns):
+                os.unlink(src)
+            else:
+                left += 1
+        except FileNotFoundError:
+            pass
+        except OSError:
+            left += 1
+    return left
+
+
+def _discard(path):
+    """Remove our own unfinished copy."""
+    try:
+        if os.path.isdir(path) and not os.path.islink(path):
+            os.chmod(path, 0o700)                # a copied read-only folder could not be emptied
+            for cur, dirs, _ in os.walk(path):
+                for d in dirs:
+                    if not os.path.islink(os.path.join(cur, d)):
+                        os.chmod(os.path.join(cur, d), 0o700)
+            shutil.rmtree(path, ignore_errors=True)
+        elif os.path.lexists(path):
+            os.unlink(path)
+    except OSError:
+        pass                                     # the drive was pulled out: nothing we can do
+
+
 def paste(mode, src, folder):
-    """Copy or move `src` into `folder` (never overwrites). Returns (ok, new_path_or_message)."""
+    """Copy or move `src` into `folder` (never overwrites). Returns (True, new path), (False, why not), or
+    ("partly", message) when the copy is there but something about it has to be said."""
     src = os.path.abspath(src)
     folder = os.path.abspath(folder)
-    if not os.path.exists(src):
+    if not os.path.lexists(src):
         return False, "The file is gone"
-    if os.path.isdir(src) and (folder == src or folder.startswith(src + os.sep)):
+    move = mode == "move"
+    real, inside = os.path.realpath(src), os.path.realpath(folder)      # a link can lead into the folder itself
+    if os.path.isdir(src) and not (move and os.path.islink(src)) and \
+            (inside == real or inside.startswith(real.rstrip(os.sep) + os.sep)):
         return False, "A folder can't go inside itself"
-    if mode == "move" and os.path.dirname(src) == folder:
+    if move and os.path.realpath(os.path.dirname(src)) == inside:
         return False, "It is already here"
-    target = os.path.join(folder, free_name(folder, os.path.basename(src)))
+    name = os.path.basename(src)
+    if move:
+        why = _cant_remove(src, inside=False)
+        if why:
+            return False, why
+        try:
+            return True, _into_place(src, folder, name)
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:         # only another drive needs a copy
+                return False, _why(exc)
+        why = _cant_remove(src)
+        if why:
+            return False, why
+    while True:
+        temp = os.path.join(folder, f".tapdeck-{os.getpid()}-{next(_temp_no)}.part")
+        if not os.path.lexists(temp):
+            break
+    done, missed = [], []
     try:
-        if mode == "move":
-            shutil.move(src, target)
-        elif os.path.isdir(src):
-            shutil.copytree(src, target, symlinks=True)
-        else:
-            shutil.copy2(src, target)
-        return True, target
-    except (OSError, shutil.Error) as exc:
-        return False, getattr(exc, "strerror", None) or str(exc)[:120]
+        _copy(src, temp, move or not os.path.exists(src), done, missed)
+        if move and not missed:
+            _to_disk(done)
+        target = _into_place(temp, folder, name)
+    except Exception as exc:                     # whatever it was: no half copy stays
+        _discard(temp)
+        return False, _why(exc)
+    if missed:
+        n = len(missed)
+        text = f"Copied, but {n} item{'s' if n > 1 else ''} could not be copied"
+        if all(_why(e) == NO_LINKS for e in missed):
+            text += f" ({NO_LINKS})"
+        elif n == 1:
+            text += f" ({_why(missed[0])})"
+        return "partly", text + (". The original was kept." if move else "")
+    if move:
+        if hasattr(os, "sync"):
+            os.sync()                            # the new name has to be on the drive as well
+        if _remove_copied(done):
+            return "partly", "Copied, but the original could not be removed completely"
+    return True, target
 
 
 def mkdir(parent, name):
@@ -154,28 +359,65 @@ def _trash_dir():
 
 
 def trash(path):
-    """Move to the desktop Trash. Returns (ok, message)."""
+    """Move to the desktop Trash. Returns (ok, message); ok is None when this drive has no trash:
+    then ask, and call delete(). Never copies anything to another drive."""
+    path = os.path.abspath(path)
+    if not os.path.lexists(path):
+        return False, "The file is gone"
+    why = _cant_remove(path, inside=False)
+    if why:
+        return False, why
     if shutil.which("gio"):
-        rc, out = run_user(["gio", "trash", path])
+        rc, out = run_user(["gio", "trash", path], timeout=60)
         if rc == 0:
             return True, ""
+        if rc == 124:
+            return False, "The drive is busy: look again in a moment"
     tdir = _trash_dir()
     files, info = os.path.join(tdir, "files"), os.path.join(tdir, "info")
+    note = None
     try:
         os.makedirs(files, exist_ok=True)
         os.makedirs(info, exist_ok=True)
-        base = os.path.basename(path.rstrip("/"))
-        name, n = base, 1
-        while os.path.exists(os.path.join(files, name)) or os.path.exists(os.path.join(info, name + ".trashinfo")):
-            n += 1
-            name = f"{base}.{n}"
-        with open(os.path.join(info, name + ".trashinfo"), "w", encoding="utf-8") as fh:
-            fh.write("[Trash Info]\nPath=%s\nDeletionDate=%s\n" % (
-                urllib.parse.quote(os.path.abspath(path)), datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")))
-        shutil.move(path, os.path.join(files, name))
+        base = os.path.basename(path)
+        text = "[Trash Info]\nPath=%s\nDeletionDate=%s\n" % (
+            urllib.parse.quote(os.fsencode(path)),       # bytes: old names aren't always UTF-8
+            datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
+        with _names:
+            name, n = base, 1
+            while os.path.lexists(os.path.join(files, name)) or \
+                    os.path.lexists(os.path.join(info, name + ".trashinfo")):
+                n += 1
+                name = f"{base}.{n}"
+            with open(os.path.join(info, name + ".trashinfo"), "x", encoding="utf-8") as fh:
+                note = fh.name
+                fh.write(text)
+            os.rename(path, os.path.join(files, name))
         return True, ""
     except OSError as exc:
-        return False, exc.strerror or str(exc)
+        if note:
+            _discard(note)                       # nothing was trashed: no entry for it
+        if exc.errno == errno.EXDEV:
+            return None, "This drive has no trash"
+        return False, _why(exc)
+
+
+def delete(path):
+    """Delete for good (asked first, for drives without a trash). Returns (ok, message)."""
+    path = os.path.abspath(path)
+    if not os.path.lexists(path):
+        return False, "The file is gone"
+    why = _cant_remove(path)
+    if why:
+        return False, why
+    try:
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        else:
+            os.unlink(path)
+        return True, ""
+    except OSError as exc:
+        return False, f"Not everything could be deleted: {_why(exc)}"
 
 
 TEXT_EXT = {".txt", ".md", ".py", ".sh", ".conf", ".cfg", ".ini", ".json", ".yaml", ".yml", ".log", ".csv",
@@ -262,18 +504,25 @@ def removable_mount(path):
 
 
 def eject(mount_point):
-    """Unmount (and power off) a removable drive. Returns (ok, message)."""
+    """Unmount (and power off) a removable drive. Returns (ok, message). Can take minutes: what was copied
+    to a slow stick may still be in memory and is written first."""
+    busy = "Still writing to the drive: don't unplug it yet"
+    out = ""
     if shutil.which("gio"):
-        rc, out = run_user(["gio", "mount", "-e", mount_point], timeout=30)
+        rc, out = run_user(["gio", "mount", "-e", mount_point], timeout=600)
         if rc == 0:
             return True, ""
+        if rc == 124:
+            return False, busy
     if shutil.which("udisksctl") and shutil.which("findmnt"):
         rc, dev = run_user(["findmnt", "-no", "SOURCE", mount_point])
         dev = dev.strip()
         if rc == 0 and dev.startswith("/dev/"):
-            rc, out = run_user(["udisksctl", "unmount", "-b", dev], timeout=30)
+            rc, out = run_user(["udisksctl", "unmount", "-b", dev], timeout=600)
+            if rc == 124:
+                return False, busy
             if rc != 0:
                 return False, out or "unmount failed (is a file still open?)"
             run_user(["udisksctl", "power-off", "-b", dev], timeout=30)
             return True, ""
-    return False, "no gio or udisksctl to eject with"
+    return False, out or "no gio or udisksctl to eject with"

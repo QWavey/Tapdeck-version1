@@ -446,11 +446,13 @@ class PreviewFiles:
         return self.real.mkdir(parent, name)
 
     def trash(self, path):
-        import shutil
         dest = os.path.join(self.root, ".Trash")
         os.makedirs(dest, exist_ok=True)
-        shutil.move(path, os.path.join(dest, os.path.basename(path)))
-        return True, ""
+        ok, msg = self.real.paste("move", path, dest)      # (a second file of that name gets "(2)")
+        return ok, "" if ok else msg
+
+    def delete(self, path):
+        return self.real.delete(path)
 
 
 class PreviewAudio:
