@@ -69,3 +69,35 @@ jobs:
           path: |
             /tmp/gnome/*.png
             /tmp/gnome/*.log
+  panels:
+    # the real panels of the other two desktops
+    runs-on: ubuntu-24.04-arm
+    container: kalilinux/kali-rolling
+    timeout-minutes: 25
+    steps:
+      - name: Packages
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates python3 dbus dbus-daemon procps xvfb xauth imagemagick fonts-dejavu-core \
+            xfce4-panel xfconf xfwm4 plasma-desktop plasma-workspace qdbus-qt6 libgl1-mesa-dri
+      - uses: actions/checkout@v4
+      - name: XFCE and KDE panels
+        run: |
+          useradd -m tester && mkdir -p /tmp/panels/run && chown -R tester /tmp/panels && chmod 700 /tmp/panels/run
+          cp -r . /home/tester/tapdeck && chown -R tester /home/tester/tapdeck
+          cat > /tmp/run.sh <<'SH'
+          cd /home/tester/tapdeck
+          export OUT=/tmp/panels XDG_RUNTIME_DIR=/tmp/panels/run LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software
+          rc=0
+          for desktop in XFCE KDE; do
+            xvfb-run -a -s "-screen 0 640x480x24" dbus-run-session -- python3 tests/gnome/panels.py $desktop || rc=1
+          done
+          exit $rc
+          SH
+          su tester -c 'bash /tmp/run.sh'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: panels
+          path: /tmp/panels/*.png

@@ -19,6 +19,15 @@ from tapdeck import startup  # noqa: E402
 from tapdeck.settings import Settings  # noqa: E402
 
 OUT = os.environ["OUT"]
+# the real Tapdeck; SIGUSR1 = "an app was just opened from it"
+DECK = """
+import signal
+from tapdeck import __main__, terminal
+signal.signal(signal.SIGUSR1, lambda *_: [hook() for hook in terminal.LAUNCH_HOOKS])
+__main__.main()
+"""
+DOCK = ["gsettings", "--schemadir", "/usr/share/gnome-shell/extensions/dash-to-dock@micxgx.gmail.com/schemas",
+        "set", "org.gnome.shell.extensions.dash-to-dock"]
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 failed = []
 
@@ -80,7 +89,7 @@ def start_shell(log):
 
 def x_env():
     """The shell starts XWayland on demand; its display and key file are in the shell's own words."""
-    name = js("global.display.get_x11_display ? null : null; imports.gi.GLib.getenv('DISPLAY')")
+    name = js("imports.gi.GLib.getenv('DISPLAY')")
     auth = glob.glob(os.path.join(os.environ["XDG_RUNTIME_DIR"], ".mutter-Xwaylandauth.*"))
     return dict(os.environ, DISPLAY=name or ":0", **({"XAUTHORITY": auth[0]} if auth else {}))
 
@@ -116,6 +125,14 @@ def touch(x, y, to_y=None):
     })()""" % (x, y, x, y, y if to_y is None else to_y, y))
 
 
+def full_screen_lost():
+    """Swipe down from the top edge: does GNOME end Tapdeck's full screen? (It takes it back at once.)"""
+    js("globalThis._lost = 0; globalThis._lostId = global.display.connect('in-fullscreen-changed', () => _lost++); 0")
+    touch(320, 1, 300)
+    time.sleep(1)
+    return js("global.display.disconnect(_lostId); _lost") > 0
+
+
 def main():
     subprocess.run(["gsettings", "set", "org.gnome.shell", "welcome-dialog-last-shown-version", "999"])
     have_dock = subprocess.run(["gnome-extensions", "--version"], capture_output=True).returncode == 0 and \
@@ -123,13 +140,11 @@ def main():
     if have_dock:
         subprocess.run(["gsettings", "set", "org.gnome.shell", "enabled-extensions",
                         "['dash-to-dock@micxgx.gmail.com']"])
-        subprocess.run(["gsettings", "--schemadir", "/usr/share/gnome-shell/extensions/dash-to-dock@micxgx.gmail.com/schemas",
-                        "set", "org.gnome.shell.extensions.dash-to-dock", "dock-fixed", "true"])
+        subprocess.run(DOCK + ["dock-fixed", "true"])
 
     print("== a plain GNOME first, then the extension the way Tapdeck installs it")
     shell = start_shell("shell-1.log")
-    print("   GNOME Shell", js("imports.misc.config.PACKAGE_VERSION") if False else
-          subprocess.run(["gnome-shell", "--version"], capture_output=True, text=True).stdout.strip())
+    print("   GNOME Shell", subprocess.run(["gnome-shell", "--version"], capture_output=True, text=True).stdout.strip())
     check("before: the bar shows", bar())
     check("before: GNOME opened its overview at login", js("Main.overview.visible") or have_dock)
     s = Settings()
@@ -169,7 +184,7 @@ def main():
     deck_log = open(os.path.join(OUT, "tapdeck.log"), "w")
 
     def start_deck():
-        return subprocess.Popen([sys.executable, "-m", "tapdeck"], cwd=ROOT, env=env, stdout=deck_log,
+        return subprocess.Popen([sys.executable, "-c", DECK], cwd=ROOT, env=env, stdout=deck_log,
                                 stderr=subprocess.STDOUT)
     deck = start_deck()
     check("Tapdeck's window is found", wait("front", lambda: status()["mode"] == "front", 40), str(status()))
@@ -194,10 +209,7 @@ def main():
     check("no popup when switching windows", js(
         "(async () => { const m = await import('resource:///org/gnome/shell/ui/altTab.js');"
         " const p = new m.WindowSwitcherPopup(); const shown = p.show(false, 'switch-windows', 0); p.destroy(); return shown; })()") is False)
-    touch(320, 1, 300)
-    time.sleep(0.5)
-    check("a swipe from the top edge does not end full screen", js(
-        "global.get_window_actors().some(a => a.meta_window.get_wm_class() === 'Tapdeck' && a.meta_window.is_fullscreen())"))
+    check("a swipe from the top edge does not end full screen", not full_screen_lost())
     touch(320, 478, 150)
     time.sleep(0.5)
     check("a swipe from the bottom opens nothing", not js("Main.overview.visible"))
@@ -205,31 +217,33 @@ def main():
     picture("2-tapdeck")
 
     print("== an app in front of Tapdeck")
+    open_app = """for (const {meta_window: w} of global.get_window_actors())
+        if (w.get_wm_class() === 'XTerm') Main.activateWindow(w); 0"""
+    deck.send_signal(signal.SIGUSR1)
     app = subprocess.Popen(["xterm", "-geometry", "60x20+40+60"], env=env)
-    if not wait("app", lambda: status()["mode"] == "app", 8):
-        # not opened from Tapdeck, so Tapdeck did not step aside for it: bring it up by hand
-        js("""(() => { for (const {meta_window: w} of global.get_window_actors()) {
-            if (w.get_wm_class() === 'Tapdeck') { w.unmake_above(); w.lower(); } } })()""")
     check("the app is in front", wait("app", lambda: status()["mode"] == "app", 5), str(status()))
     check("still no bar", not bar())
     check("the pill is there", status()["pill"])
     picture("3-app")
     touch(320, 474)
     check("a tap on the pill leads back", wait("front", lambda: status()["mode"] == "front", 5), str(status()))
-    lower = """(() => { for (const {meta_window: w} of global.get_window_actors()) {
-        if (w.get_wm_class() === 'Tapdeck') { w.unmake_above(); w.lower(); }
-        else if (w.get_wm_class() === 'XTerm') Main.activateWindow(w); } })()"""
-    js(lower)
-    wait("app", lambda: status()["mode"] == "app", 5)
+
+    def app_again():
+        time.sleep(2.5)             # Tapdeck counts itself as back only a moment after it stepped aside
+        deck.send_signal(signal.SIGUSR1)
+        time.sleep(0.5)
+        js(open_app)
+        wait("app", lambda: status()["mode"] == "app", 5)
+
+    app_again()
     touch(320, 474, 380)
     check("a swipe up from the pill leads back", wait("front", lambda: status()["mode"] == "front", 5))
-    js(lower)
-    wait("app", lambda: status()["mode"] == "app", 5)
+    app_again()
     js("global.display.emit('overlay-key')")
     check("the Super key leads back", wait("front", lambda: status()["mode"] == "front", 5))
     s = Settings()
     s.set("bars_in_apps", True)
-    js(lower)
+    app_again()
     check("with the option, the bar is back in front of apps",
           wait("bar", lambda: status()["mode"] == "app" and bar(), 5), str(status()))
     check("... and the pill too", status()["pill"])
@@ -253,9 +267,15 @@ def main():
     check("no popups for what came in before", not js("Main.messageTray._notificationQueue.length"))
     picture("4-killed")
 
+    if have_dock:
+        subprocess.run(DOCK + ["dock-fixed", "false"])      # one that hides by itself, over the windows
+        time.sleep(1)
+
     print("== on-top mode off, and the extension disabled while Tapdeck is in front")
     deck = start_deck()
     check("front again", wait("no bar", lambda: status()["mode"] == "front" and not bar(), 40))
+    normal_area = [normal_area[0], 480 - normal_area[0]]     # only the bar takes space now
+    check("no dock of the hiding kind either", docks() == 0)
     s = Settings()
     s.set("on_top", False)
     check("on-top off: the extension lets go", wait("layout", lambda: work_area() == normal_area, 5), str(work_area()))
@@ -266,6 +286,7 @@ def main():
     owner, _ = startup.follow_on_top(False, "on_top")
     check("disabled with Tapdeck in front: everything is back",
           owner == "" and wait("layout", lambda: work_area() == normal_area, 5))
+    check("(to compare: without it, the swipe from the top does end full screen)", full_screen_lost())
     deck.kill()
     deck.wait()
     check("the bar shows", wait("bar", bar, 5))
