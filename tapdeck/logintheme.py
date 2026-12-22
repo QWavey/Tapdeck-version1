@@ -98,7 +98,7 @@ have_qml() {
 if ! have_qml; then
     PKG=qml6-module-qtquick; [ $QT = 6 ] || PKG=qml-module-qtquick2
     say "installing $PKG"
-    [ -n "$R" ] || { apt-get -qq update; DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y -qq "$PKG"; } >/dev/null 2>&1
+    [ -n "$R" ] || { apt-get -qq update; DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y -qq "$PKG"; } </dev/null >/dev/null 2>&1
     have_qml || fail "a Qt module is missing and could not be installed: $PKG (are you online?)"
 fi
 
@@ -183,7 +183,7 @@ debconf_sddm() { echo 'sddm shared/default-x-display-manager select sddm' | debc
 if [ ! -x /usr/bin/sddm ]; then
     say "installing sddm"
     debconf_sddm
-    { apt-get -qq update; DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y -qq sddm; } >/dev/null 2>&1
+    { apt-get -qq update; DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y -qq sddm; } </dev/null >/dev/null 2>&1
     [ -x /usr/bin/sddm ] || { say "SDDM could not be installed (are you online?)"; exit 1; }
 fi
 debconf_sddm

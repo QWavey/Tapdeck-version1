@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.13.1
+- Fixed: the update hung at "asks for your sudo password". Tapdeck itself is installed first now, you see what is being installed, and hidden questions of the system no longer stop it.
+
 ## 1.13.0
 - Added: press the power button and Tapdeck asks "Shut down, Sleep or Reboot?" with "Remember my decision" (change it later under System → Power). The button also wakes the screen.
 - Added: Tapdeck's own screen saver (a big clock, then the screen turns off) and lock screen with your login password. The desktop's broken one stays off while Tapdeck runs. System → Display.

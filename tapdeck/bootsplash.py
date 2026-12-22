@@ -61,7 +61,7 @@ C=""; for f in {" ".join(CMDLINES)}; do [ -f "$R$f" ] && {{ C="$R$f"; break; }};
 [ -n "$C" ] || {{ echo "no cmdline.txt found: this needs a Raspberry Pi"; exit 1; }}
 [ "$(grep -c . "$C")" = 1 ] || {{ echo "$C has more than one line: not touched"; exit 1; }}
 if [ -z "$R" ] && ! command -v plymouth-set-default-theme >/dev/null; then
-  DEBIAN_FRONTEND=noninteractive apt-get install -y plymouth || {{ echo "Plymouth could not be installed"; exit 1; }}
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y plymouth </dev/null || {{ echo "Plymouth could not be installed"; exit 1; }}
 fi
 mkdir -p "$R{THEME}"
 cp {q((src or source()))}/* "$R{THEME}/"

@@ -26,6 +26,14 @@ ok()   { printf '%s[%s  OK  %s]%s %s\n' "$W" "$G" "$W" "$N" "$*"; }
 fail() { printf '%s[%s FAIL %s]%s %s\n' "$W" "$R" "$W" "$N" "$*"; FAILS=$((FAILS + 1)); }
 info() { printf '%s[%s .... %s]%s %s\n' "$W" "$Y" "$W" "$N" "$*"; }
 
+# Asks for the password where you can see it. No terminal to ask in (automatic update): only without one.
+get_root() {
+  if sudo -n true 2>/dev/null; then return 0; fi
+  [ -t 0 ] || return 1
+  printf '\n%sType your login password and press Enter.%s Nothing shows while you type, that is normal.\n' "$Y" "$N"
+  sudo -v -p "Password for %p: "
+}
+
 [ "$(id -u)" -ne 0 ] || { fail "run this as your normal user, not with sudo (it asks for sudo itself)"; exit 1; }
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/tapdeck"
@@ -36,59 +44,6 @@ AUTO="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 
 echo "${W}Tapdeck install${N}"
 command -v python3 >/dev/null && ok "python3 $(python3 -c 'import sys; print(sys.version.split()[0])')" || { fail "python3 is missing"; exit 1; }
-
-# ---------------------------------------------------------------- system packages (only missing ones)
-if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
-  WANT=""
-  # (grep without -q: with pipefail, -q stops reading early and the writer dies of SIGPIPE -> false "missing")
-  need_pkg() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep "install ok installed" >/dev/null || WANT="$WANT $1"; }
-  # app itself: Tk, the intended font, the built-in terminal
-  for p in python3-tk fonts-dejavu-core python3-pyte; do need_pkg "$p"; done
-  # the terminal shows recognized commands blue / unknown red as you type: zsh's syntax highlighting
-  command -v zsh >/dev/null && need_pkg zsh-syntax-highlighting
-  # helpers for Wi-Fi, Bluetooth, brightness, USB eject, tap sounds, performance modes, screenshots
-  for pair in nmcli:network-manager iw:iw rfkill:rfkill bluetoothctl:bluez brightnessctl:brightnessctl \
-              iwgetid:wireless-tools udisksctl:udisks2 xdg-open:xdg-utils xrandr:x11-xserver-utils \
-              aplay:alsa-utils powerprofilesctl:power-profiles-daemon; do
-    command -v "${pair%%:*}" >/dev/null 2>&1 || WANT="$WANT ${pair#*:}"
-  done
-  # screenshots (quick settings → Screenshot): the desktop's own tool, plus python3-gi for the
-  # desktop screenshot service fallback (GNOME/KDE Wayland)
-  python3 -c 'import gi' 2>/dev/null || WANT="$WANT python3-gi"
-  # pictures in the file viewer: JPEG, WebP… need Pillow with its Tk bridge
-  python3 -c 'from PIL import ImageTk' 2>/dev/null || WANT="$WANT python3-pil python3-pil.imagetk"
-  # app pictures beside the app names: most icon themes are SVG files
-  command -v rsvg-convert >/dev/null || WANT="$WANT librsvg2-bin"
-  case "${XDG_CURRENT_DESKTOP:-}" in
-    *GNOME*) command -v gnome-screenshot >/dev/null || WANT="$WANT gnome-screenshot" ;;
-    *KDE*)   command -v spectacle >/dev/null || WANT="$WANT kde-spectacle" ;;
-    *XFCE*)  command -v xfce4-screenshooter >/dev/null || WANT="$WANT xfce4-screenshooter" ;;
-    *)       pgrep -x gnome-shell >/dev/null && ! command -v gnome-screenshot >/dev/null && WANT="$WANT gnome-screenshot"
-             command -v scrot >/dev/null || WANT="$WANT scrot" ;;
-  esac
-  if [ -n "$WANT" ]; then
-    info "installing:$WANT (asks for your sudo password)"
-    if sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $WANT >/tmp/tapdeck-apt.log 2>&1; then
-      ok "system packages installed"
-    else
-      # install one by one so one unavailable helper doesn't block the rest
-      for p in $WANT; do
-        if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$p" >>/tmp/tapdeck-apt.log 2>&1; then ok "$p"
-        else fail "$p could not be installed (see /tmp/tapdeck-apt.log)"; fi
-      done
-    fi
-  else
-    ok "all system packages already installed"
-  fi
-elif [ "$DEPS" = 1 ]; then
-  info "no apt-get here; install python3-tk and python3-pyte yourself"
-fi
-
-python3 -c 'import tkinter' 2>/dev/null && ok "Tk (python3-tk)" || fail "Tk is missing: sudo apt install python3-tk"
-if python3 -c 'import pyte' 2>/dev/null; then ok "terminal emulator (python3-pyte)"
-elif (cd "$SRC" && python3 -c 'from tapdeck import term; assert term.pyte') 2>/dev/null; then ok "terminal emulator (bundled pyte)"
-else fail "terminal emulator missing: the built-in terminal falls back to the desktop's terminal"; fi
-fc-list 2>/dev/null | grep -i "DejaVu Sans" >/dev/null && ok "font DejaVu Sans" || fail "font DejaVu Sans missing: sudo apt install fonts-dejavu-core"
 
 # ---------------------------------------------------------------- files
 mkdir -p "$DEST" "$BIN" "$APPS" "$ICONS"
@@ -122,15 +77,85 @@ else
   fail "could not place the Desktop icon"
 fi
 
+# ---------------------------------------------------------------- system packages (only missing ones)
+if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
+  WANT=""
+  LOG="${TMPDIR:-/tmp}/tapdeck-apt-$(id -u).log"; : > "$LOG" 2>/dev/null || LOG=/dev/null
+  # Shows what apt does, and never waits for an answer nobody sees: an install that was interrupted before
+  # is finished first, and its questions ("keep the old settings file?") used to be hidden. Now: keep it.
+  apt_get() {
+    sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a APT_LISTCHANGES_FRONTEND=none UCF_FORCE_CONFFOLD=1 \
+      apt-get -o DPkg::Lock::Timeout=60 -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+      -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o Dpkg::Use-Pty=0 "$@" \
+      </dev/null 2>&1 | tee -a "$LOG" | sed -u 's/^/       /'
+  }
+  # (grep without -q: with pipefail, -q stops reading early and the writer dies of SIGPIPE -> false "missing")
+  installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep "install ok installed" >/dev/null; }
+  need_pkg() { installed "$1" || WANT="$WANT $1"; }
+  # app itself: Tk, the intended font, the built-in terminal
+  for p in python3-tk fonts-dejavu-core python3-pyte; do need_pkg "$p"; done
+  # the terminal shows recognized commands blue / unknown red as you type: zsh's syntax highlighting
+  command -v zsh >/dev/null && need_pkg zsh-syntax-highlighting
+  # helpers for Wi-Fi, Bluetooth, brightness, USB eject, tap sounds, performance modes, screenshots
+  for pair in nmcli:network-manager iw:iw rfkill:rfkill bluetoothctl:bluez brightnessctl:brightnessctl \
+              iwgetid:wireless-tools udisksctl:udisks2 xdg-open:xdg-utils xrandr:x11-xserver-utils \
+              aplay:alsa-utils powerprofilesctl:power-profiles-daemon; do
+    command -v "${pair%%:*}" >/dev/null 2>&1 || WANT="$WANT ${pair#*:}"
+  done
+  # screenshots (quick settings → Screenshot): the desktop's own tool, plus python3-gi for the
+  # desktop screenshot service fallback (GNOME/KDE Wayland)
+  python3 -c 'import gi' 2>/dev/null || WANT="$WANT python3-gi"
+  # pictures in the file viewer: JPEG, WebP… need Pillow with its Tk bridge
+  python3 -c 'from PIL import ImageTk' 2>/dev/null || WANT="$WANT python3-pil python3-pil.imagetk"
+  # app pictures beside the app names: most icon themes are SVG files
+  command -v rsvg-convert >/dev/null || WANT="$WANT librsvg2-bin"
+  case "${XDG_CURRENT_DESKTOP:-}" in
+    *GNOME*) command -v gnome-screenshot >/dev/null || WANT="$WANT gnome-screenshot" ;;
+    *KDE*)   command -v spectacle >/dev/null || WANT="$WANT kde-spectacle" ;;
+    *XFCE*)  command -v xfce4-screenshooter >/dev/null || WANT="$WANT xfce4-screenshooter" ;;
+    *)       pgrep -x gnome-shell >/dev/null && ! command -v gnome-screenshot >/dev/null && WANT="$WANT gnome-screenshot"
+             command -v scrot >/dev/null || WANT="$WANT scrot" ;;
+  esac
+  if [ -n "$WANT" ]; then
+    echo
+    info "Tapdeck itself is installed. It also uses these programs:$WANT"
+    if get_root; then
+      # with the package lists that are there: most of the time that is enough, and it is quick
+      if ! { apt_get install -y $WANT; } ; then
+        info "loading the package lists (this can take a few minutes)"
+        apt_get update || info "the package servers did not answer properly"
+        apt_get install -y $WANT || {
+          # one by one, so that one that can't be had does not block the rest
+          for p in $WANT; do apt_get install -y "$p" || true; done
+        }
+      fi
+      for p in $WANT; do
+        if installed "$p"; then ok "$p"; else fail "$p could not be installed (see $LOG). Tapdeck works without it."; fi
+      done
+    else
+      info "skipped. Tapdeck works, some extras are missing. Run the update again to add them."
+    fi
+  else
+    ok "all system packages already installed"
+  fi
+elif [ "$DEPS" = 1 ]; then
+  info "no apt-get here; install python3-tk and python3-pyte yourself"
+fi
+
+python3 -c 'import tkinter' 2>/dev/null && ok "Tk (python3-tk)" || fail "Tk is missing: sudo apt install python3-tk"
+if python3 -c 'import pyte' 2>/dev/null; then ok "terminal emulator (python3-pyte)"
+elif (cd "$SRC" && python3 -c 'from tapdeck import term; assert term.pyte') 2>/dev/null; then ok "terminal emulator (bundled pyte)"
+else fail "terminal emulator missing: the built-in terminal falls back to the desktop's terminal"; fi
+fc-list 2>/dev/null | grep -i "DejaVu Sans" >/dev/null && ok "font DejaVu Sans" || fail "font DejaVu Sans missing: sudo apt install fonts-dejavu-core"
+
 # The device's power button: a rule that lets the person at the screen read it, so that Tapdeck can ask
 # "Shut down, Sleep or Reboot?" (only the button, never a keyboard; uninstall.sh removes it)
 RULE=/etc/udev/rules.d/71-tapdeck-power-button.rules
 if [ "$DEPS" = 1 ] && command -v udevadm >/dev/null && [ ! -e "$RULE" ] && command -v sudo >/dev/null; then
-  ASK=; [ -t 0 ] || ASK=-n             # an automatic update has no terminal to ask for the password in
-  if (cd "$DEST" && python3 -c 'from tapdeck import powerbutton as b; print(b.rule_script(b.devices()))') | sudo $ASK sh 2>/dev/null; then
-    ok "power button: Tapdeck asks what to do"
-  elif [ -n "$ASK" ]; then
+  if ! get_root; then
     info "power button: Tapdeck offers to set it up"
+  elif (cd "$DEST" && python3 -c 'from tapdeck import powerbutton as b; print(b.rule_script(b.devices()))') | sudo sh 2>/dev/null; then
+    ok "power button: Tapdeck asks what to do"
   else
     fail "power button (System → Power → Advanced can set it up later)"
   fi
@@ -164,7 +189,8 @@ case "$LOGIN_THEME $STATE" in
   "1 sddm "*|"1 lightdm "*|*" on repair")
     DM="$(set -- $STATE; echo "$1")"
     # an update may run without a terminal to ask for the password in: then only if sudo needs none
-    ASK=; [ -t 0 ] || ASK=-n
+    ASK=; get_root || ASK=-n
+    info "login screen (up to a minute)"
     if OUT="$(theme_py "print(t.login_theme_script(True, dm='$DM'))" | sudo $ASK bash 2>&1)"; then
       ok "Tapdeck login screen (off again: System > Startup > Advanced)"
     elif [ "$LOGIN_THEME" = 1 ] || [ -z "$ASK" ]; then
