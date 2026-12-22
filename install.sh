@@ -117,7 +117,7 @@ fi
 # ---------------------------------------------------------------- system packages (only missing ones)
 if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
   WANT=""
-  LOG="${TMPDIR:-/tmp}/tapdeck-apt-$(id -u).log"; : > "$LOG" 2>/dev/null || LOG=/dev/null
+  LOG="$(mktemp "${TMPDIR:-/tmp}/tapdeck-apt.XXXXXX" 2>/dev/null || echo /dev/null)"
   # Shows what apt does, and never waits for an answer nobody sees: questions like "keep the old settings
   # file?" (also from an install that was interrupted before) used to be hidden. Now: keep it.
   apt_get() {

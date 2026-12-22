@@ -1545,17 +1545,8 @@ class Tapdeck(MainPages):
     def _auto_install(self, tag):
         """Install a new Tapdeck release quietly; the running one keeps working until you restart."""
         self._auto_installing = True
-        # load every part of Tapdeck now: the install replaces the files this process would import
-        # later (viewer, wizard, …), and old code must not mix with new files until the restart
-        import importlib
-        import pkgutil
-        from . import __path__ as pkg_path
-        for mod in pkgutil.iter_modules(pkg_path):
-            if not mod.name.startswith("_") and mod.name != "__main__":
-                try:
-                    importlib.import_module(f"{__package__}.{mod.name}")
-                except Exception:
-                    pass
+        from .selfupdate import load_all_parts
+        load_all_parts()                     # old code must not mix with the new files until the restart
 
         def done(res):
             self._auto_installing = False
