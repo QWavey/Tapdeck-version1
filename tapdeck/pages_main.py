@@ -736,12 +736,18 @@ class MainPages:
                                    "pull-down opens Tapdeck's panel, not the desktop bar", False, self._edge_block,
                                    font=self.f_bold, small=self.f_small)
         self._edge_row.pack(fill="x", pady=(0, 6))
+        SwitchRow(body, p, "Desktop bars while an app is open",
+                  "GNOME, in on-top mode. Off: only a gold pill at the bottom edge, which leads back here",
+                  self.s["bars_in_apps"], lambda on: self.s.set("bars_in_apps", on),
+                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
 
         def edge_known(st):
             if isinstance(st, dict) and self._edge_row.winfo_exists():
                 self._edge_row.switch.set(st["on"], animate=False)
                 if not st["desktop"]:
                     self._edge_row.set_sub("only for GNOME and KDE")
+                elif st.get("note"):
+                    self._edge_row.set_sub("GNOME extension, also hides the bars: " + st["note"])
         if self.preview:
             edge_known({"desktop": "gnome", "on": MainPages.preview_edge})
         else:
@@ -783,7 +789,9 @@ class MainPages:
 
         def done(res):
             ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
-            if not ok and sw.winfo_exists():
+            if ok:
+                self.s.set("kiosk", "user" if on else "off")     # your choice: on-top mode leaves it alone
+            elif sw.winfo_exists():
                 sw.set(not on)
             self.toast(msg[:100])
         self.bg(lambda: _st.edge_block(on), done)

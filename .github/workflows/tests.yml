@@ -39,3 +39,31 @@ jobs:
           python3 -m unittest -v tests.test_idle && exit $rc
           SH
           su tester -c 'bash /tmp/run.sh'
+  gnome:
+    # Tapdeck in a real GNOME Shell of the version Kali ships, without a screen
+    runs-on: ubuntu-24.04-arm
+    container: kalilinux/kali-rolling
+    timeout-minutes: 25
+    steps:
+      - name: Packages
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates python3 python3-tk python3-gi dbus dbus-daemon procps xterm fonts-dejavu-core \
+            gnome-shell gnome-shell-extension-prefs gnome-shell-extension-dashtodock xwayland libgl1-mesa-dri \
+            libegl-mesa0 adwaita-icon-theme gsettings-desktop-schemas dconf-gsettings-backend
+      - uses: actions/checkout@v4
+      - name: Tapdeck in front of GNOME
+        run: |
+          useradd -m tester
+          mkdir -p /run/dbus /tmp/.X11-unix /tmp/gnome && chmod 1777 /tmp/.X11-unix && chown tester /tmp/gnome
+          dbus-daemon --system --fork
+          cp -r . /home/tester/tapdeck && chown -R tester /home/tester/tapdeck
+          su tester -c 'cd && bash /home/tester/tapdeck/tests/gnome/run.sh /tmp/gnome'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gnome
+          path: |
+            /tmp/gnome/*.png
+            /tmp/gnome/*.log

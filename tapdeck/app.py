@@ -133,6 +133,25 @@ class Tapdeck(MainPages):
                 self.root.lift()
         except tk.TclError:
             pass
+        if not self.preview:
+            # a moment later: at start the window comes first, and quick switching counts once
+            if getattr(self, "_bars_job", None):
+                self.root.after_cancel(self._bars_job)
+            self._bars_job = self.root.after(1500, self._desktop_bars)
+
+    def _desktop_bars(self):
+        """On-top mode also takes the desktop's own bars away (and gives them back)."""
+        self._bars_job = None
+        from . import startup
+        on, owner = self.s["on_top"], self.s["kiosk"]
+
+        def done(res):
+            if len(res) == 2:                       # (3 = it failed: nothing to remember)
+                if res[0] != owner:
+                    self.s.set("kiosk", res[0])
+                if res[1]:
+                    self.toast(res[1][:100])
+        self.bg(lambda: startup.follow_on_top(on, owner), done)
 
     def step_aside(self):
         """An app was opened: let its window be seen (Tapdeck goes below until you come back)."""

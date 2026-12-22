@@ -1,36 +1,461 @@
-// Tapdeck kiosk: switch off GNOME Shell's touch gestures (edge swipes) while enabled.
-// GNOME Shell attaches its gesture recognizers to the stage as Clutter actions; disabling them
-// is the approach used by the "Disable Gestures" extensions. Re-checked every few seconds,
-// because the shell can add gestures later (after unlock, after a monitor change).
+// Tapdeck kiosk: keeps GNOME Shell's own things (top bar, dock, overview, banners, touch swipes)
+// away while Tapdeck is on the screen, and gives them all back the moment it is not.
+//
+// Everything follows from where Tapdeck's window is (see _look):
+//   away   no Tapdeck, minimised, or a small window: a normal GNOME desktop
+//   front  Tapdeck fills the screen: nothing of the shell shows over it
+//   app    an app is in front of Tapdeck: a small gold pill at the bottom edge leads back
+// A closed or crashed Tapdeck has no window, so it always ends in "away": nobody gets locked out.
+//
+// How much is hidden is up to Tapdeck's own settings file: "on_top" (stay on top of everything)
+// and "bars_in_apps" (keep the desktop's bars while an app is in front). Without on_top only the
+// touch swipes are off, and only while Tapdeck is in front.
+//
+// The shell's internals change with every GNOME release. Each one used here is reached through
+// attempt(): if it is gone, that one thing stops working and the rest goes on.
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+const WM_CLASS = 'Tapdeck';
+const GOLD = '#f2c200';
+const DBUS_PATH = '/io/github/qwavey/Tapdeck/Kiosk';
+const DBUS_XML = `<node><interface name="io.github.qwavey.Tapdeck.Kiosk">
+  <method name="Status"><arg type="s" direction="out"/></method>
+</interface></node>`;
+
+const problems = {};        // what did not work, for the Status method
+
+function attempt(what, fn) {
+    try {
+        return fn();
+    } catch (e) {
+        if (!(what in problems))
+            console.warn(`Tapdeck kiosk: ${what}: ${e}`);
+        problems[what] = `${e}`;
+        return undefined;
+    }
+}
+
+// Replace obj[name]; returns the function that puts the original back.
+function override(obj, name, make) {
+    const original = obj[name];
+    if (typeof original !== 'function')
+        throw new Error(`${name} is not there`);
+    const own = Object.hasOwn(obj, name);
+    const mine = make(original);
+    obj[name] = mine;
+    return () => {
+        if (obj[name] !== mine)
+            return;             // another extension wrapped it later: cutting it out would break that one
+        if (own)
+            obj[name] = original;
+        else
+            delete obj[name];
+    };
+}
+
+// ---------------------------------------------------------------- the parts, each with on() and off()
+
+// Touch swipes from the screen edges. The shell keeps its gestures on the stage as Clutter actions
+// and switches some back on by itself (the "leave full screen" one at every focus change).
+class Swipes {
+    on() {
+        this._off ??= new Map();
+        for (const action of global.stage.get_actions()) {
+            if (this._off.has(action) || !action.enabled || action.name === 'close-popup-gesture')
+                continue;
+            this._off.set(action, action.connect('notify::enabled', () => {
+                if (action.enabled)
+                    action.enabled = false;
+            }));
+            action.enabled = false;
+        }
+    }
+
+    off() {
+        for (const [action, id] of this._off ?? []) {
+            action.disconnect(id);
+            action.enabled = true;
+        }
+        this._off = null;
+    }
+}
+
+// The top bar and docks (dash-to-dock, dash-to-panel): taken out of the layout manager, so neither
+// their touch area nor the space they reserve is left, and kept invisible.
+class Bars {
+    on() {
+        this._bars ??= new Map();
+        const layout = Main.layoutManager;
+        for (const {actor, ...params} of [...layout._trackedActors]) {
+            const dock = /dashtodock|dashtopanel/i.test(actor.name ?? '');
+            if (!params.affectsStruts && !params.trackFullscreen && !dock)
+                continue;
+            // a dock that rebuilt itself is tracked again: the old handlers are still good
+            const known = this._bars.get(actor);
+            this._bars.set(actor, known ?? {
+                visible: actor.visible,
+                ids: [
+                    actor.connect('notify::visible', () => actor.visible && actor.hide()),
+                    actor.connect('destroy', () => this._bars?.delete(actor)),
+                ],
+            });
+            this._bars.get(actor).params = params;
+            layout.untrackChrome(actor);
+            actor.hide();
+        }
+    }
+
+    off() {
+        const layout = Main.layoutManager;
+        const bars = this._bars ?? new Map();
+        this._bars = null;
+        for (const [actor, {visible, ids, params}] of bars) {
+            attempt('bring a bar back', () => {
+                ids.forEach(id => actor.disconnect(id));
+                // one that follows full screen gets its real visibility from trackChrome
+                actor.visible = visible || params.trackFullscreen;
+                if (!layout._trackedActors.some(t => t.actor === actor))
+                    layout.trackChrome(actor, params);
+            });
+        }
+        if (bars.size)
+            layout._updateVisibility();
+    }
+}
+
+// The overview: whatever asks for it (Super, hot corner, swipe, a dock) ends in show().
+class Overview {
+    on() {
+        this._undo ??= override(Main.overview, 'show', () => () => {});
+        if (Main.overview.visible)
+            Main.overview.hide();
+    }
+
+    off() {
+        this._undo?.();
+        this._undo = null;
+    }
+}
+
+// Notification banners: they go to the notification list without popping up.
+class Banners {
+    on() {
+        // again every time: the calendar menu clears it when it closes
+        this._active = true;
+        Main.messageTray.bannerBlocked = true;
+    }
+
+    off() {
+        if (!this._active)
+            return;
+        this._active = false;
+        // what came in meanwhile is in the list; showing it all now, one by one, helps nobody
+        if (Array.isArray(Main.messageTray._notificationQueue))
+            Main.messageTray._notificationQueue = [];
+        Main.messageTray.bannerBlocked = false;
+    }
+}
+
+// Popups for the keyboard's window and workspace switching, and the sliding between workspaces.
+class Popups {
+    constructor(switcher, workspaces) {
+        this._targets = [];
+        if (switcher)       // false = "could not show": the shell then drops the popup
+            this._targets.push([switcher.SwitcherPopup.prototype, 'show', () => () => false]);
+        if (workspaces)
+            this._targets.push([workspaces.WorkspaceSwitcherPopup.prototype, 'display', () => () => {}]);
+        this._targets.push([Main.wm._workspaceAnimation, 'animateSwitch',
+            () => (_from, _to, _direction, done) => done()]);
+    }
+
+    on() {
+        this._undo ??= this._targets.map(([obj, name, make]) =>
+            attempt(`replace ${name}`, () => override(obj, name, make)));
+    }
+
+    off() {
+        this._undo?.forEach(undo => undo?.());
+        this._undo = null;
+    }
+}
+
+// The way back from an app: a gold pill at the bottom edge. Tap it or swipe up on it.
+class Pill {
+    constructor(home) {
+        this._home = home;
+    }
+
+    on() {
+        if (!this._actor) {
+            this._actor = new St.Widget({
+                name: 'tapdeckPill', reactive: true, width: 150, height: 18,
+                layout_manager: new Clutter.BinLayout(),
+            });
+            this._actor.add_child(new St.Widget({
+                style: `background-color: ${GOLD}; border-radius: 3px;`, opacity: 190,
+                width: 96, height: 5,
+                x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.END, y_expand: true,
+                margin_bottom: 3,
+            }));
+            // a finger or button that went down on the pill reports its release here too, wherever
+            // it is by then: so this is the tap and the swipe up in one
+            this._actor.connect('touch-event', (_actor, event) => {
+                if (event.type() === Clutter.EventType.TOUCH_END)
+                    this._home();
+                return Clutter.EVENT_STOP;
+            });
+            this._actor.connect('button-release-event', () => {
+                this._home();
+                return Clutter.EVENT_STOP;
+            });
+            Main.layoutManager.addTopChrome(this._actor);
+        }
+        const {x, y, width, height} = Main.layoutManager.primaryMonitor;
+        this._actor.set_position(x + Math.floor((width - 150) / 2), y + height - 18);
+    }
+
+    off() {
+        this._actor?.destroy();
+        this._actor = null;
+    }
+
+    get visible() {
+        return !!this._actor?.visible;
+    }
+}
+
+// ---------------------------------------------------------------- the extension
 
 export default class TapdeckKiosk extends Extension {
     enable() {
-        this._off = new Set();
-        this._apply();
+        for (const key of Object.keys(problems))
+            delete problems[key];
+        this._mode = 'away';
+        this._settings = {on_top: false, bars_in_apps: false};
+        this._windows = new Map();       // Tapdeck's windows -> their signal handlers
+        this._parts = {
+            swipes: new Swipes(), bars: new Bars(), overview: new Overview(), banners: new Banners(),
+            pill: new Pill(() => this._home()),
+        };
+        attempt('read the settings', () => this._watchSettings());
+        attempt('skip the overview at login', () => this._skipFirstOverview());
+        attempt('silence "window is ready"', () => this._silenceReady());
+        attempt('offer the status', () => {
+            this._dbus = Gio.DBusExportedObject.wrapJSObject(DBUS_XML, this);
+            this._dbus.export(Gio.DBus.session, DBUS_PATH);
+        });
+        this._loadPopups();
+
+        const later = () => this._later();
+        for (const [source, signals] of [
+            [global.display, ['notify::focus-window', 'restacked', 'window-created', 'in-fullscreen-changed']],
+            [global.workspace_manager, ['active-workspace-changed']],
+            [Main.layoutManager, ['monitors-changed', 'startup-complete']],
+        ]) {
+            for (const signal of signals)
+                attempt(`watch ${signal}`, () => source.connectObject(signal, later, this));
+        }
+        // with an app in front, the Super key is a home key (the overview is off then)
+        attempt('watch the Super key', () => global.display.connectObject('overlay-key', () => {
+            if (this._mode === 'app' && this._quiet)
+                this._home();
+        }, this));
+        // a safety net: gestures and docks can be added at any time without a signal for it
         this._timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 5, () => {
-            this._apply();
+            this._sync();
             return GLib.SOURCE_CONTINUE;
         });
-    }
-
-    _apply() {
-        for (const action of global.stage.get_actions()) {
-            if (action.enabled) {
-                action.enabled = false;
-                this._off.add(action);
-            }
-        }
+        this._sync();
     }
 
     disable() {
-        if (this._timer) {
-            GLib.source_remove(this._timer);
-            this._timer = 0;
+        // also runs when the screen locks: the lock screen needs its top bar
+        for (const source of [global.display, global.workspace_manager, Main.layoutManager])
+            attempt('stop watching', () => source.disconnectObject(this));
+        for (const id of [this._timer, this._idle]) {
+            if (id)
+                GLib.source_remove(id);
         }
-        for (const action of this._off ?? [])
-            action.enabled = true;
-        this._off = null;
+        this._timer = this._idle = 0;
+        for (const [name, part] of Object.entries(this._parts))
+            attempt(`end ${name}`, () => part.off());
+        for (const window of [...this._windows.keys()])
+            this._forget(window);
+        this._undoReady?.();
+        this._undoReady = null;
+        this._monitor?.cancel();
+        this._monitor = null;
+        attempt('end the status', () => this._dbus?.unexport());
+        this._dbus = null;
+        this._parts = null;
+    }
+
+    // ------------------------------------------------------------ where is Tapdeck?
+    _later() {
+        this._idle ||= GLib.idle_add(GLib.PRIORITY_HIGH, () => {
+            this._idle = 0;
+            this._sync();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _isTapdeck(window) {
+        // the preview is an ordinary app that only looks like Tapdeck
+        return window?.get_wm_class() === WM_CLASS && !window.get_title()?.endsWith('(preview)');
+    }
+
+    _look() {
+        const types = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG,
+            Meta.WindowType.UTILITY];
+        const workspace = global.workspace_manager.get_active_workspace();
+        const windows = global.get_window_actors().map(actor => actor.meta_window)
+            .filter(w => w && !w.is_override_redirect() && types.includes(w.window_type));
+        for (const window of windows) {
+            if (this._isTapdeck(window) && !this._windows.has(window))
+                this._remember(window);
+        }
+        this._window = [...this._windows.keys()].find(w => !w.minimized && this._fills(w)) ?? null;
+        if (!this._window)
+            return 'away';
+        const seen = windows.filter(w => !w.minimized && w.located_on_workspace(workspace));
+        const top = global.display.sort_windows_by_stacking(seen).at(-1);
+        // nothing at all here: Tapdeck is on another workspace, and the pill leads back to it
+        return top && this._isTapdeck(top) ? 'front' : 'app';
+    }
+
+    _fills(window) {
+        if (window.is_fullscreen())
+            return true;
+        // full screen is lost for a moment now and then (Tapdeck takes it back): not a reason to flicker
+        const frame = window.get_frame_rect();
+        const screen = global.display.get_monitor_geometry(Math.max(window.get_monitor(), 0));
+        return frame.width >= screen.width * 0.95 && frame.height >= screen.height * 0.9;
+    }
+
+    _remember(window) {
+        const later = () => this._later();
+        const ids = ['notify::minimized', 'notify::title', 'size-changed'].map(s => window.connect(s, later));
+        ids.push(window.connect('unmanaged', () => {
+            this._windows.delete(window);
+            this._sync();       // closed or crashed: the desktop comes back now, not a moment later
+        }));
+        this._windows.set(window, ids);
+    }
+
+    _forget(window) {
+        attempt('forget a window', () => this._windows.get(window).forEach(id => window.disconnect(id)));
+        this._windows.delete(window);
+    }
+
+    // ------------------------------------------------------------ what follows from it
+    _sync() {
+        // when in doubt: a normal desktop
+        this._mode = attempt('find the window', () => this._look()) ?? 'away';
+        const {on_top: onTop, bars_in_apps: barsInApps} = this._settings;
+        const front = this._mode === 'front';
+        const app = this._mode === 'app' && onTop;
+        this._quiet = onTop && (front || (app && !barsInApps));
+        const want = {
+            swipes: front || this._quiet,
+            bars: this._quiet,
+            overview: this._quiet,
+            banners: front && onTop,
+            popups: front && onTop,
+            pill: app,
+        };
+        for (const [name, part] of Object.entries(this._parts))
+            attempt(name, () => want[name] ? part.on() : part.off());
+    }
+
+    _home() {
+        if (this._window)
+            attempt('go back to Tapdeck', () => Main.activateWindow(this._window));
+    }
+
+    // ------------------------------------------------------------ set up once
+    _watchSettings() {
+        const file = Gio.File.new_for_path(
+            GLib.build_filenamev([GLib.get_user_config_dir(), 'tapdeck', 'settings.json']));
+        const read = () => {
+            try {
+                const [, bytes] = file.load_contents(null);
+                const saved = JSON.parse(new TextDecoder().decode(bytes));
+                for (const key of Object.keys(this._settings))
+                    this._settings[key] = saved[key] === true;
+            } catch {
+                // not there yet, or just being replaced: keep what we know
+            }
+        };
+        read();
+        this._monitor = file.monitor(Gio.FileMonitorFlags.WATCH_MOVES, null);
+        this._monitor.connect('changed', () => {
+            read();
+            this._later();
+        });
+    }
+
+    // GNOME opens the overview after login. Without one in the session mode it just shows the desktop.
+    _skipFirstOverview() {
+        const mode = Main.sessionMode;
+        if (!Main.layoutManager._startingUp || !this._settings.on_top || !mode.hasOverview)
+            return;
+        mode.hasOverview = false;
+        // not tied to this extension being enabled: the start must end with the overview allowed again
+        const id = Main.layoutManager.connect('startup-complete', () => {
+            Main.layoutManager.disconnect(id);
+            // after the other handlers: dash-to-dock does the same trick and puts back what it found
+            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                mode.hasOverview = true;
+                attempt('reset the overview', () => {
+                    if (!Main.overview.visible)     // it would start half open the first time
+                        Main.overview._overview.controls._stateAdjustment.value = 0;
+                });
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+    }
+
+    // "<window> is ready": not over Tapdeck, and never about Tapdeck coming to the front.
+    _silenceReady() {
+        const quiet = source => source?.constructor?.name === 'WindowAttentionSource' &&
+            ((this._mode === 'front' && this._settings.on_top) || this._isTapdeck(source._window));
+        this._undoReady = override(Main.messageTray, 'add', add => function (source, ...rest) {
+            if (!attempt('check a notification', () => quiet(source)))
+                add.call(this, source, ...rest);
+        });
+    }
+
+    // Loaded separately: a module that moved must not keep the whole extension from loading.
+    async _loadPopups() {
+        const parts = this._parts;
+        const load = name => import(`resource:///org/gnome/shell/ui/${name}.js`).catch(e => {
+            attempt(`load ${name}`, () => {
+                throw e;
+            });
+        });
+        const modules = [await load('switcherPopup'), await load('workspaceSwitcherPopup')];
+        if (this._parts !== parts)
+            return;             // disabled meanwhile
+        parts.popups = attempt('set up the popups', () => new Popups(...modules)) ?? {on() {}, off() {}};
+        this._sync();
+    }
+
+    // D-Bus: information only, for Tapdeck's settings page and the tests.
+    Status() {
+        return JSON.stringify({
+            version: this.metadata.version,
+            mode: this._mode,
+            ...this._settings,
+            bar: Main.layoutManager.panelBox.visible,
+            overview: Main.overview.visible,
+            pill: this._parts.pill.visible,
+            problems,
+        });
     }
 }
