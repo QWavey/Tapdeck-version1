@@ -146,8 +146,33 @@ class UpdaterTests(unittest.TestCase):
         self.assertIn("Another installer is running", j.detail)       # plain language ...
         self.assertIn("Could not get lock", j.raw_detail)              # ... the apt line is kept too
 
+    def test_repaired_problems_are_not_errors(self):
+        bad = ["Errors were encountered while processing:", " libfoo1:arm64", " /var/cache/apt/archives/libbar_1.2_arm64.deb",
+               "E: Sub-process /usr/bin/dpkg returned an error code (1)"]
+        j = updater.UpdateJob()
+        for l in ["@@STEP 1 2 Upgrading packages", "@@TRY 1"] + bad + ["@@HEAL Finishing half-installed packages"]:
+            j.feed(l)
+        self.assertEqual((j.state, j.healing), ("running", "Finishing half-installed packages"))
+        j.feed("@@TRY 2")
+        self.assertIsNone(j.healing)
+        j.finish(0)
+        self.assertEqual(j.state, "done")
+        self.assertIn("finishing half-installed packages", " ".join(j.notes()))
+        # still failing after the last try: say which packages, and offer the repair
+        j = updater.UpdateJob()
+        for l in ["@@TRY 1", "E: Could not get lock x", "@@TRY 2"] + bad:
+            j.feed(l)
+        j.finish(100)
+        self.assertEqual(j.problem, "repair")
+        self.assertIn("libfoo1:arm64, libbar", j.detail)
+        # everything but one package went through: a finished update with a note
+        j = updater.UpdateJob()
+        j.feed("@@PARTIAL libfoo1 ")
+        j.finish(0)
+        self.assertEqual(j.summary(), "Updated, but 1 package could not be finished")
+
     def test_script_is_the_requested_sequence(self):
-        s = updater.SCRIPT
+        s = updater.SCRIPT[updater.SCRIPT.index("@@STEP 1"):]
         order = [s.index(x) for x in (" update", "-y full-upgrade", "-y autoremove", " clean")]
         self.assertEqual(order, sorted(order))
 
@@ -180,6 +205,7 @@ class MonitorTests(unittest.TestCase):
 class UpdateOptionTests(unittest.TestCase):
     def test_build_script_options(self):
         safe = updater.build_script(full=False, autoremove=False, clean=False)
+        safe = safe[safe.index("@@STEP 1"):]
         self.assertIn("-y upgrade", safe)
         self.assertNotIn("full-upgrade", safe)
         self.assertNotIn("autoremove", safe)

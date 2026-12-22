@@ -4,47 +4,242 @@
 Uses apt-get (apt's stable interface for scripts) with APT::Status-Fd so the progress
 is machine-readable. Config-file questions keep your current file (--force-confold),
 so nothing can stop and wait for input.
+
+A failed step is not an error yet: the script repairs what went wrong (half-installed packages, damaged
+downloads, full storage, file conflicts, a service that won't start, …) and tries again.
 """
+import os
 import re
+import threading
 import time
 
 STEPS = ["Refreshing package lists", "Upgrading packages", "Removing unused packages", "Cleaning the package cache"]
 
-HEAD = r"""set -e
-export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
-O="-o APT::Status-Fd=1 -o DPkg::Lock::Timeout=180 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+RUN_DIR = "/run/tapdeck"          # the running update: log (readable by you), pid, exit code
+POLICY_FILE = "/usr/sbin/policy-rc.d"
+
+# The toolbox every run shares. `try_apt LABEL CMD…` runs one apt step and, when it fails, works out why,
+# repairs that and tries again (up to 4 times) before anything is called an error.
+HEAL = r"""
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l APT_LISTCHANGES_FRONTEND=none UCF_FORCE_CONFFOLD=1
+export LC_ALL=C.UTF-8 LANG=C.UTF-8
+O="-o APT::Status-Fd=1 -o DPkg::Lock::Timeout=300 -o Acquire::Retries=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+D=${TAPDECK_RUN_DIR:-/run/tapdeck}
+OUT="$D/step.out"
+POLICY=/usr/sbin/policy-rc.d
+MADE_POLICY=
+say() { echo "@@HEAL $*"; }
+has() { grep -qiE "$1" "$OUT" 2>/dev/null; }
+run() { "$@" 2>&1 | tee "$OUT"; return "${PIPESTATUS[0]}"; }
+more() { "$@" 2>&1 | tee -a "$OUT"; return "${PIPESTATUS[0]}"; }
+# packages dpkg has not finished: unpacked, half-configured, half-installed, waiting for triggers
+broken() { dpkg-query -W -f='${db:Status-Abbrev}|${binary:Package}\n' 2>/dev/null | awk -F'|' 'substr($1,2,1) ~ /[UFHWt]/ || substr($1,3,1)=="R" {print $2}'; }
+no_services() {   # let packages finish even when their service cannot start right now
+    [ -e "$POLICY" ] && return
+    printf '#!/bin/sh\nexit 101\n' > "$POLICY" && chmod 755 "$POLICY" && MADE_POLICY=1
+}
+services_again() { [ -n "$MADE_POLICY" ] && rm -f "$POLICY"; MADE_POLICY=; }
+trap services_again EXIT
+online() { getent hosts http.kali.org >/dev/null 2>&1 || getent hosts deb.debian.org >/dev/null 2>&1; }
+
+heal() {   # $1 = attempt number
+    extra=
+    if has 'temporary failure resolving|could not resolve|connection timed out|connection failed|unable to connect|could not connect|network is unreachable'; then
+        say "Waiting for the internet connection"
+        for _ in 1 2 3 4 5 6 7 8 9 10; do online && break; sleep 5; done
+    fi
+    if has 'could not get lock|unable to acquire the dpkg|is another process using it'; then
+        say "Waiting for another installer to finish"
+        sleep 20
+    fi
+    if has 'is not valid yet'; then
+        say "Setting the clock from the internet"
+        timedatectl set-ntp true >/dev/null 2>&1; systemctl restart systemd-timesyncd >/dev/null 2>&1; sleep 12
+    fi
+    if has 'no space left on device|enough free space|disk quota exceeded'; then
+        say "Storage is full: clearing downloaded packages and old logs"
+        apt-get clean; journalctl --vacuum-size=40M >/dev/null 2>&1
+        more apt-get $O -y autoremove >/dev/null
+    fi
+    bad=$(grep -iE 'unexpected end of file|corrupt|not a debian format|lzma error|unable to decompress|cannot access archive|unexpected size|dpkg-deb: error' "$OUT" 2>/dev/null | grep -oE '/var/cache/apt/archives/[^ :'"'"'"]+\.deb' | sort -u)
+    if [ -n "$bad" ] || has 'dpkg-deb: error|not a debian format archive|corrupted filesystem tarfile|unexpected end of file or stream'; then
+        say "A download was damaged: fetching it again"
+        [ -n "$bad" ] && echo "$bad" | xargs -r rm -f
+        apt-get clean
+    fi
+    if has 'hash sum mismatch|unexpected size|mirror sync in progress|404 +not found|failed to fetch|unable to fetch'; then
+        say "The package lists are out of date: loading them again"
+        rm -rf /var/lib/apt/lists/partial/*
+        [ "$1" -ge 2 ] && rm -rf /var/lib/apt/lists/* && apt-get clean
+        more apt-get $O update >/dev/null || sleep 10
+    fi
+    if has 'trying to overwrite'; then
+        say "Two packages share a file: letting the newer one have it"
+        extra="-o Dpkg::Options::=--force-overwrite"
+    fi
+    if [ "$1" -ge 2 ] && [ -n "$(broken)" ]; then no_services; fi
+    if [ -n "$(broken)" ] || has 'dpkg was interrupted|dpkg --configure -a|returned an error code|errors were encountered'; then
+        say "Finishing half-installed packages"
+        more dpkg --force-confdef --force-confold --configure -a
+    fi
+    if [ -n "$(broken)$extra" ] || has 'unmet dependencies|fix-broken install|held broken packages|returned an error code'; then
+        say "Repairing dependencies"
+        more apt-get $O $extra -y -f install
+    fi
+    for pkg in $(broken); do
+        say "Installing $pkg again"
+        more apt-get $O $extra -y --reinstall install "$pkg" || more dpkg --force-confdef --force-confold --configure "$pkg"
+    done
+    [ -n "$(broken)" ] && more dpkg --force-confdef --force-confold --configure -a >/dev/null
+    services_again
+    if has "files list file for package '[^']+' is missing"; then
+        for pkg in $(grep -oE "files list file for package '[^']+' is missing" "$OUT" | cut -d"'" -f2 | sort -u | head -20); do
+            say "Installing $pkg again"
+            apt-get $O -y --reinstall install "$pkg" >/dev/null 2>&1
+        done
+    fi
+    return 0
+}
+
+try_apt() {   # try_apt CMD…: 0 = done (maybe after repairs), otherwise apt's exit code
+    n=1
+    while :; do
+        echo "@@TRY $n"
+        run "$@"; rc=$?
+        [ "$rc" = 0 ] && return 0
+        [ "$n" -ge 4 ] && return "$rc"
+        heal "$n"
+        n=$((n + 1))
+    done
+}
+
+# Everything else is up to date, only these packages refuse: that is a finished update with a note, not a failure
+only_stuck() {
+    stuck=$(broken | tr '\n' ' ')
+    [ -n "$stuck" ] || return 1
+    apt-get -s "$@" 2>/dev/null | grep -qE '^0 upgraded, 0 newly installed' || return 1
+    echo "@@PARTIAL $stuck"
+}
+"""
+
+# Runs INNER on its own, detached from Tapdeck: closing, freezing or restarting Tapdeck (or switching to
+# another app) can no longer stop dpkg halfway. Tapdeck only reads the log. A second start attaches to it.
+DETACH = r"""D=__DIR__
+mkdir -p "$D" && chmod 755 "$D" || exit 1
+L="$D/update.log"
+alive() { p=$(cat "$D/pid" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null && grep -qa tapdeck "/proc/$p/cmdline" 2>/dev/null; }
+if ! alive; then
+    rm -f "$D/rc" "$D/pid"
+    cat > "$D/tapdeck-run.sh" <<'TAPDECK_INNER_END'
+echo $$ > "$TAPDECK_RUN_DIR/pid"
+finish() { rc=$?; services_again; echo "$rc" > "$TAPDECK_RUN_DIR/rc"; rm -f "$TAPDECK_RUN_DIR/pid" "$TAPDECK_RUN_DIR/step.out"; }
+__INNER__
+TAPDECK_INNER_END
+    echo "__KIND__" > "$D/kind"
+    : > "$L"; chmod 644 "$L" "$D/kind"
+    KEEP=
+    [ -d /run/systemd/system ] && command -v systemd-inhibit >/dev/null 2>&1 && \
+        KEEP="systemd-inhibit --what=sleep:idle --who=Tapdeck --why=Updating --mode=block"
+    TAPDECK_RUN_DIR="$D" setsid $KEEP bash "$D/tapdeck-run.sh" >> "$L" 2>&1 </dev/null &
+    for _ in $(seq 50); do [ -s "$D/pid" ] || [ -s "$D/rc" ] && break; sleep 0.1; done
+fi
+P=$(cat "$D/pid" 2>/dev/null)
+if [ -n "$P" ]; then tail -s 0.3 -n +1 -f --pid="$P" "$L"; else cat "$L"; fi
+for _ in $(seq 30); do [ -s "$D/rc" ] && break; sleep 0.1; done
+exit "$(cat "$D/rc" 2>/dev/null || echo 1)"
 """
 
 
-def build_script(full=True, autoremove=True, clean=True):
+def detached(inner, kind="update", run_dir=RUN_DIR):
+    """Wrap a root script so it keeps running without Tapdeck; its output is followed from a log file."""
+    inner = HEAL.strip("\n") + "\ntrap finish EXIT\n" + inner.strip("\n")
+    return DETACH.replace("__DIR__", run_dir).replace("__KIND__", kind).replace("__INNER__", inner)
+
+
+def build_script(full=True, autoremove=True, clean=True, run_dir=RUN_DIR):
     """The update as a root script. Defaults = apt update && apt full-upgrade -y &&
-    apt autoremove -y && apt clean."""
-    steps = [("Refreshing package lists", "apt-get $O update"),
+    apt autoremove -y && apt clean. Every step repairs what it can and goes on."""
+    mode = "full-upgrade" if full else "upgrade"
+    steps = [("Refreshing package lists", r"""try_apt apt-get $O update || {
+    rc=$?
+    # a broken extra repository must not block the system's own updates; Kali's own one must work
+    grep -E '^(E|W|Err)' "$OUT" | grep -qiE 'kali\.org|debian\.org|resolv|lock|space' && exit $rc
+    echo "@@WARN One of your extra package sources does not answer; the others were updated."
+}"""),
              ("Upgrading packages" if full else "Upgrading packages (safe mode)",
-              "apt-get $O -y full-upgrade" if full else "apt-get $O -y upgrade")]
+              f"try_apt apt-get $O -y {mode} || {{ rc=$?; only_stuck {mode} || exit $rc; }}")]
     if autoremove:
-        steps.append(("Removing unused packages", "apt-get $O -y autoremove"))
+        steps.append(("Removing unused packages",
+                      'try_apt apt-get $O -y autoremove || { rc=$?; [ -n "$(broken)" ] || exit $rc; }'))
     if clean:
-        steps.append(("Cleaning the package cache", "apt-get $O clean"))
+        steps.append(("Cleaning the package cache", "try_apt apt-get $O clean || exit $?"))
     body = "".join(f"echo '@@STEP {i} {len(steps)} {label}'\n{cmd}\n" for i, (label, cmd) in enumerate(steps, 1))
-    return HEAD + body + "echo '@@DONE'\n"
+    return detached(body + "echo '@@DONE'\nexit 0\n", "update", run_dir)
 
 
 SCRIPT = build_script()
 
-CHECK_SCRIPT = HEAD + r"""echo '@@STEP 1 1 Refreshing package lists'
-apt-get $O update
+CHECK_SCRIPT = detached(r"""echo '@@STEP 1 1 Refreshing package lists'
+try_apt apt-get $O update || exit $?
 echo '@@UPGRADABLE'
 apt list --upgradable 2>/dev/null | tail -n +2
 echo '@@DONE'
-"""
+exit 0
+""", "check")
 
-REPAIR_SCRIPT = HEAD + r"""echo '@@STEP 1 2 Finishing interrupted installs'
-dpkg --configure -a
+REPAIR_SCRIPT = detached(r"""echo '@@STEP 1 2 Finishing interrupted installs'
+run dpkg --force-confdef --force-confold --configure -a || heal 1
 echo '@@STEP 2 2 Fixing broken dependencies'
-apt-get $O -y -f install
+try_apt apt-get $O -y -f install || { rc=$?; only_stuck -f install || exit $rc; }
 echo '@@DONE'
-"""
+exit 0
+""", "repair")
+
+
+def running(run_dir=RUN_DIR):
+    """The kind ('update', 'check', 'repair') of an update that is still running without Tapdeck, else None."""
+    try:
+        with open(os.path.join(run_dir, "pid"), encoding="ascii") as fh:
+            pid = int(fh.read().strip())
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            if b"tapdeck" not in fh.read():
+                return None
+        with open(os.path.join(run_dir, "kind"), encoding="utf-8") as fh:
+            return fh.read().strip() or "update"
+    except (OSError, ValueError):
+        return None
+
+
+def follow(on_line, on_done, run_dir=RUN_DIR, stop=lambda: False):
+    """Watch an update that is already running (no root needed): called after Tapdeck was restarted.
+    on_line(text) and on_done(rc) are called from the watching thread."""
+    def work():
+        rc = 1
+        try:
+            with open(os.path.join(run_dir, "update.log"), encoding="utf-8", errors="replace") as fh:
+                part = ""
+                last_look = False
+                while not stop():
+                    chunk = fh.readline()
+                    if chunk:
+                        part += chunk
+                        if part.endswith("\n"):
+                            on_line(part.rstrip("\n"))
+                            part = ""
+                        continue
+                    if last_look:
+                        break
+                    if running(run_dir) is None:
+                        last_look = True          # ended: read what came in between, then stop
+                    time.sleep(0.3)
+            with open(os.path.join(run_dir, "rc"), encoding="ascii") as fh:
+                rc = int(fh.read().strip() or 1)
+        except (OSError, ValueError):
+            pass
+        if not stop():
+            on_done(rc)
+    threading.Thread(target=work, daemon=True).start()
+
 
 UPGRADABLE_RE = re.compile(r"^(\S+?)/\S+\s+(\S+)\s+\S+(?:\s+\[upgradable from: ([^\]]+)\])?")
 
@@ -73,16 +268,34 @@ APT_PROBLEMS = [
      "The download mirror is being updated right now. Try again in a few minutes."),
     (("404  not found", "404 not found", "failed to fetch"), "mirror",
      "Some files were missing on the mirror (lists out of date). Try again: the lists are refreshed first."),
+    (("returned an error code", "errors were encountered while processing"), "repair",
+     "A package could not finish installing, even after repairing. The rest of the system is fine."),
 ]
 
 
 def explain(log):
     """(kind, text) for a failed apt run, or (None, None) when no known problem is found."""
-    text = "\n".join(log).lower()
+    # only the last attempt counts: problems before it were repaired already
+    tries = [i for i, l in enumerate(log) if l.startswith("@@TRY ")]
+    text = "\n".join(log[tries[-1]:] if tries else log).lower()
     for pats, kind, msg in APT_PROBLEMS:
         if any(p in text for p in pats):
             return kind, msg
     return None, None
+
+
+def stuck_packages(log):
+    """Names from dpkg's "Errors were encountered while processing:" list (last one in the log)."""
+    names, on = [], False
+    for line in log:
+        if line.lower().startswith("errors were encountered while processing"):
+            names, on = [], True
+        elif on and line.startswith(" ") and line.strip():
+            n = line.strip().rsplit("/", 1)[-1]
+            names.append(re.sub(r"_.*\.deb$", "", n))
+        else:
+            on = False
+    return names
 
 
 def parse_upgradable(lines):
@@ -96,7 +309,6 @@ def parse_upgradable(lines):
 
 
 def reboot_required():
-    import os
     return os.path.exists("/var/run/reboot-required")
 
 SUMMARY_RE = re.compile(r"(\d+) upgraded, (\d+) newly installed, (\d+) to remove")
@@ -123,6 +335,10 @@ class UpdateJob:
         self._collect = False
         self.finished = None
         self.listeners = []
+        self.healing = None        # what is being repaired right now (None: nothing)
+        self.repairs = []          # everything that was repaired during this run
+        self.partial = []          # packages that could not be finished although the update went through
+        self.warning = ""
 
     @property
     def progress(self):
@@ -148,8 +364,20 @@ class UpdateJob:
             self.step = int(parts[1])
             self.total = int(parts[2])
             self.step_pct = 0.0
+            self.healing = None
             self.detail = parts[3] if len(parts) > 3 else ""
             self.labels[self.step] = self.detail
+        elif line.startswith("@@TRY "):
+            self.healing = None
+        elif line.startswith("@@HEAL "):
+            self.healing = line[7:].strip()
+            if self.healing not in self.repairs:
+                self.repairs.append(self.healing)
+            self.detail = self.healing
+        elif line.startswith("@@PARTIAL"):
+            self.partial = line.split()[1:]
+        elif line.startswith("@@WARN "):
+            self.warning = line[7:].strip()
         elif self._collect and not line.startswith("@@"):
             self.upgradable.extend(parse_upgradable([line]))
         elif line.startswith(("dlstatus:", "pmstatus:")):
@@ -183,6 +411,9 @@ class UpdateJob:
             self.problem, nice = explain(self.log)
             self.raw_detail = raw
             self.detail = nice or raw
+            names = stuck_packages(self.log)
+            if self.problem == "repair" and names:
+                self.detail += " Stuck: " + ", ".join(names[:4]) + ("…" if len(names) > 4 else "")
         self._notify()
 
     def summary(self):
@@ -191,6 +422,9 @@ class UpdateJob:
         if self.kind == "check":
             n = len(self.upgradable or [])
             return "Everything is up to date" if n == 0 else f"{n} update{'s' if n != 1 else ''} available"
+        if self.partial:
+            return ("Repaired" if self.kind == "repair" else "Updated") + \
+                f", but {len(self.partial)} package{'s' if len(self.partial) != 1 else ''} could not be finished"
         if self.kind == "repair":
             return "Package system repaired"
         parts = []
@@ -199,6 +433,19 @@ class UpdateJob:
         if self.removed:
             parts.append(f"{self.removed} removed")
         return "Up to date" + (" · " + ", ".join(parts) if parts else "")
+
+    def notes(self):
+        """Extra lines for the result card: what was repaired, what is still open."""
+        res = []
+        if self.partial:
+            res.append("Not finished: " + ", ".join(self.partial[:5]) + ("…" if len(self.partial) > 5 else "") +
+                       ". Everything else is up to date; the next update tries again.")
+        if self.warning:
+            res.append(self.warning)
+        if self.repairs and self.state == "done":
+            res.append("Repaired on the way: " + "; ".join(r[0].lower() + r[1:] for r in self.repairs[:3]) +
+                       ("…" if len(self.repairs) > 3 else "") + ".")
+        return res
 
     def _notify(self):
         for fn in list(self.listeners):

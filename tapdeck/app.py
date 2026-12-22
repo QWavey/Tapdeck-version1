@@ -70,6 +70,7 @@ class Tapdeck(MainPages):
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
         self.go("home", reset=True)
         self._tick_status()
+        root.after(1200, self._resume_update)
         from . import __version__
         last = self.s["seen_version"]
         if not last and self.s["welcomed"]:
@@ -1155,6 +1156,33 @@ class Tapdeck(MainPages):
                 self.notify(f"Tapdeck {tag} could not be installed automatically", "Update",
                             lambda: self.go("update"))
         self.bg(lambda: self.selfupdate.install_release(tag, self.s["github_token"] or None, lambda t: None), done)
+
+    def update_finished(self, job, rc):
+        """An update, check or repair ended (started here, or picked up after a restart)."""
+        job.finish(rc)
+        if rc == 0 and job.kind == "update":
+            self.s.set("last_update", time.strftime("%d %b %Y, %H:%M"))
+            self.s.set("updates_available", 0)
+        elif rc == 0 and job.kind == "check":
+            self.s.set("updates_available", len(job.upgradable or []))
+        self.toast(job.summary())
+        self._draw_status()
+
+    def _resume_update(self):
+        """A system update keeps running when Tapdeck is closed or restarted: show it again."""
+        if self.preview or os.name != "posix" or self.update_job is not None:
+            return
+        from . import updater
+        kind = updater.running()
+        if not kind:
+            return
+        job = updater.UpdateJob()
+        job.kind = kind
+        self.update_job = job
+        updater.follow(lambda line: self.call_soon(job.feed, line),
+                       lambda rc: self.call_soon(self.update_finished, job, rc),
+                       stop=lambda: getattr(self, "_closing", False))
+        self.notify("The system update is still running", "Show", lambda: self.go("update"))
 
     def reboot_required(self):
         if self.preview:

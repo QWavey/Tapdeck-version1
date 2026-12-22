@@ -847,8 +847,8 @@ class UpdatePage:
                 took = int((job.finished or time.time()) - job.started)
                 problem = getattr(job, "problem", None)
                 _card(app, self.box, "shield" if ok else ("wifi_off" if problem == "offline" else "x"), job.summary(),
-                      [f"Finished in {took // 60} min {took % 60} s" if ok else job.detail],
-                      "#2fbf71" if ok else "#f0524f")
+                      ([f"Finished in {took // 60} min {took % 60} s"] + job.notes()) if ok else [job.detail] + job.notes(),
+                      ("#f2a200" if job.partial else "#2fbf71") if ok else "#f0524f")
                 fix = None if ok else {"offline": ("Open Wi-Fi", "wifi", lambda: app.go("wifi")),
                                        "repair": ("Repair interrupted installs", "refresh",
                                                   lambda: self.start("repair")),
@@ -930,7 +930,7 @@ class UpdatePage:
                                 ("upd_clean", "Clean the download cache", "apt clean; frees space on the SD card")):
             SwitchRow(body, p, title, sub, app.s[key], lambda v, k=key: app.s.set(k, v), font=app.f_bold,
                       small=app.f_small).pack(fill="x", pady=(0, 4))
-        Row(body, p, "Repair interrupted installs", "dpkg --configure -a, then fix broken dependencies",
+        Row(body, p, "Repair interrupted installs", "finishes half-installed packages and fixes dependencies (updates do this by themselves too)",
             icon="tool", font=app.f_bold, small=app.f_small, command=lambda: self.start("repair"),
             height=62, width=500).pack(fill="x", pady=(4, 0))
         SwitchRow(body, p, "Check automatically", "every 3 hours: new Tapdeck version and system updates (shows a notice)",
@@ -1076,8 +1076,8 @@ class UpdatePage:
             return
         self._shown_step = job.step
         self.bar.set(job.progress)
-        self.pct.configure(text=f"{int(job.progress * 100)} %")
-        self.detail.configure(text=job.detail)
+        self.pct.configure(text=f"{int(job.progress * 100)} %" + ("  ·  repairing, then it goes on" if job.healing else ""))
+        self.detail.configure(text=job.healing + "…" if job.healing else job.detail)
         if self.show_log and getattr(self, "log", None) is not None and self.log.winfo_exists():
             l = _log_line(job.log[-1]) if job.log else ""
             if l:
@@ -1106,15 +1106,7 @@ class UpdatePage:
             job.kind = kind
             app.update_job = job
 
-            def done(rc, out):
-                job.finish(rc)
-                if rc == 0 and kind == "update":
-                    app.s.set("last_update", time.strftime("%d %b %Y, %H:%M"))
-                    app.s.set("updates_available", 0)
-                elif rc == 0 and kind == "check":
-                    app.s.set("updates_available", len(job.upgradable or []))
-                app.toast(job.summary())
-            app.root_runner.run(script, on_line=job.feed, on_done=done)
+            app.root_runner.run(script, on_line=job.feed, on_done=lambda rc, out: app.update_finished(job, rc))
             if self.box.winfo_exists():
                 self.render()
         app.as_root(reason, None, None, then=go, on_cancel=lambda: setattr(app, "_update_starting", False))
@@ -1144,8 +1136,14 @@ def _cidr_ok(text):
 
 def _log_line(line):
     """Readable log line, or None for machine status lines."""
-    if line.startswith(("dlstatus:", "pmstatus:")) or line.startswith("@@DONE"):
+    if line.startswith(("dlstatus:", "pmstatus:", "@@DONE", "@@TRY 1", "@@PARTIAL", "@@UPGRADABLE")):
         return None
+    if line.startswith("@@HEAL "):
+        return "-- repairing: " + line[7:]
+    if line.startswith("@@TRY "):
+        return f"-- trying again ({line[6:].strip()} of 4)"
+    if line.startswith("@@WARN "):
+        return "-- " + line[7:]
     if line.startswith("@@STEP "):
         parts = line.split(" ", 3)
         return f"== {parts[3] if len(parts) > 3 else ''} =="

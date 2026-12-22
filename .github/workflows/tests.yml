@@ -1,0 +1,39 @@
+name: tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  kali-arm:
+    # the same system as on the PocketTerm35: Kali on 64-bit ARM
+    runs-on: ubuntu-24.04-arm
+    container: kalilinux/kali-rolling
+    timeout-minutes: 25
+    steps:
+      - name: Packages
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates python3 python3-tk xvfb xauth openbox x11-utils xdotool imagemagick zsh zsh-syntax-highlighting \
+            fonts-dejavu-core procps sudo wmctrl python3-pil python3-pil.imagetk librsvg2-bin adwaita-icon-theme hicolor-icon-theme desktop-file-utils
+      - uses: actions/checkout@v4
+      - name: Self-healing update (breaks and repairs a real dpkg)
+        run: TAPDECK_ROOT_TESTS=1 python3 -m unittest -v tests.test_heal_root
+      - name: All tests as a normal user, with a display
+        run: |
+          useradd -m tester
+          cp -r . /home/tester/tapdeck && chown -R tester /home/tester/tapdeck
+          cat > /tmp/run.sh <<'SH'
+          cd /home/tester/tapdeck
+          export DISPLAY=:7 HOME=/home/tester
+          Xvfb :7 -screen 0 640x480x24 >/dev/null 2>&1 &
+          sleep 2; openbox >/dev/null 2>&1 &
+          sleep 1
+          python3 -m unittest discover -s tests -v
+          SH
+          su tester -c 'bash /tmp/run.sh'

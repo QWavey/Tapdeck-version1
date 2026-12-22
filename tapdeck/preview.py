@@ -4,6 +4,7 @@ Everything here is sample data held in memory. Nothing on the machine is changed
 no Wi-Fi, Bluetooth, apt or sudo calls are made. The status bar shows PREVIEW.
 """
 import os
+import re
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -247,7 +248,9 @@ class PreviewRoot:
             self.net.mode[iface] = "monitor" if state == "on" else "managed"
             self.tk.after(900, lambda: on_done and on_done(0, f"{iface} switched"))
             return
-        if "@@UPGRADABLE" in script:
+        kind = re.search(r'echo "(\w+)" > "\$D/kind"', script)
+        kind = kind.group(1) if kind else ""
+        if kind == "check":
             lines = ["@@STEP 1 1 Refreshing package lists"] + [f"dlstatus:{i}:{i * 20}:Retrieving file {i} of 5" for i in range(1, 6)]
             lines += ["@@UPGRADABLE"] + [f"{n}/kali-rolling {v} arm64 [upgradable from: {o}]" for n, v, o in (
                 ("libc6", "2.41-9", "2.41-7"), ("openssl", "3.5.1-1", "3.5.0-2"), ("firefox-esr", "128.6.0esr-1", "128.5.1esr-1"),
@@ -257,11 +260,11 @@ class PreviewRoot:
         if script.startswith("#preview-autologin"):
             self.tk.after(600, lambda: on_done and on_done(0, ""))
             return
-        if "dpkg --configure -a" in script:
+        if kind == "repair":
             self._play(["@@STEP 1 2 Finishing interrupted installs", "@@STEP 2 2 Fixing broken dependencies",
                         "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.", "@@DONE"], on_line, on_done)
             return
-        if "@@STEP" in script:
+        if kind == "update":
             self.updated = True
             self._fake_update(on_line, on_done)
             return
@@ -277,7 +280,11 @@ class PreviewRoot:
         lines += [f"dlstatus:{i}:{p}:Retrieving file {i} of 6" for i, p in enumerate((10, 30, 55, 75, 90, 100), 1)]
         lines += ["Reading package lists...", "@@STEP 2 4 Upgrading packages",
                   "12 upgraded, 1 newly installed, 0 to remove and 0 not upgraded."]
-        lines += [f"pmstatus:pkg{i}:{i * 7.5:.1f}:Installing pkg{i}" for i in range(1, 14)]
+        lines += [f"pmstatus:pkg{i}:{i * 7.5:.1f}:Installing pkg{i}" for i in range(1, 8)]
+        lines += ["dpkg: error processing package libdemo1 (--configure):", "Errors were encountered while processing:",
+                  " libdemo1", "E: Sub-process /usr/bin/dpkg returned an error code (1)",
+                  "@@HEAL Finishing half-installed packages", "@@HEAL Repairing dependencies", "@@TRY 2"]
+        lines += [f"pmstatus:pkg{i}:{i * 7.5:.1f}:Installing pkg{i}" for i in range(8, 14)]
         lines += ["@@STEP 3 4 Removing unused packages", "0 upgraded, 0 newly installed, 2 to remove and 0 not upgraded.",
                   "pmstatus:old-lib:50.0:Removing old-lib", "pmstatus:old-lib:100.0:Removed old-lib",
                   "@@STEP 4 4 Cleaning the package cache", "@@DONE"]
