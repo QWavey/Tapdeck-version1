@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Tapdeck
+Description=PocketTerm boot picture in Tapdeck's look
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/tapdeck
+ScriptFile=/usr/share/plymouth/themes/tapdeck/tapdeck.script

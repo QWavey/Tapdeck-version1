@@ -1,0 +1,76 @@
+# Tapdeck boot picture: logo, name and three quiet dots. Esc shows the boot messages (Plymouth does that).
+Window.SetBackgroundTopColor(0.067, 0.071, 0.078);
+Window.SetBackgroundBottomColor(0.067, 0.071, 0.078);
+
+cx = Window.GetX() + Window.GetWidth() / 2;
+cy = Window.GetY() + Window.GetHeight() / 2;
+
+logo.image = Image("logo.png");
+logo.sprite = Sprite(logo.image);
+logo.sprite.SetPosition(cx - logo.image.GetWidth() / 2, cy - logo.image.GetHeight() / 2 - 48, 10);
+
+name.image = Image("name.png");
+name.sprite = Sprite(name.image);
+name.sprite.SetPosition(cx - name.image.GetWidth() / 2, cy + 28, 10);
+
+dot = Image("dot.png");
+for (i = 0; i < 3; i++) {
+  dots[i] = Sprite(dot);
+  dots[i].SetPosition(cx - 35 + i * 30, cy + 84, 10);
+  dots[i].SetOpacity(0.25);
+}
+
+busy = 1;
+t = 0;
+fun refresh() {
+  t++;
+  if (busy == 1 && t % 4 == 0) {
+    for (i = 0; i < 3; i++) {
+      wave = Math.Sin(t / 14 - i * 0.9);
+      dots[i].SetOpacity(0.55 + 0.4 * wave);
+    }
+  }
+}
+Plymouth.SetRefreshFunction(refresh);
+
+# text under the dots: disk checks, and the question for the password of an encrypted disk
+note = Sprite();
+note.SetZ(20);
+fun show_note(text) {
+  img = Image.Text(text, 0.92, 0.91, 0.89);
+  note.SetImage(img);
+  note.SetPosition(cx - img.GetWidth() / 2, cy + 120, 20);
+}
+fun message(text) { show_note(text); }
+Plymouth.SetMessageFunction(message);
+fun hide_message(text) { show_note(""); }
+Plymouth.SetHideMessageFunction(hide_message);
+
+fun hide_bullets() {
+  for (i = 0; bullets[i]; i++) bullets[i].SetOpacity(0);
+}
+fun ask_password(prompt, count) {
+  busy = 0;
+  for (i = 0; i < 3; i++) dots[i].SetOpacity(0);
+  show_note(prompt);
+  hide_bullets();
+  if (count > 24) count = 24;
+  for (i = 0; i < count; i++) {
+    if (!bullets[i]) bullets[i] = Sprite(dot);
+    bullets[i].SetPosition(cx - count * 8 + i * 16, cy + 84, 20);
+    bullets[i].SetOpacity(1);
+  }
+}
+Plymouth.SetDisplayPasswordFunction(ask_password);
+fun ask_question(prompt, entry) {
+  busy = 0;
+  for (i = 0; i < 3; i++) dots[i].SetOpacity(0);
+  show_note(prompt + " " + entry);
+}
+Plymouth.SetDisplayQuestionFunction(ask_question);
+fun normal() {
+  busy = 1;
+  hide_bullets();
+  show_note("");
+}
+Plymouth.SetDisplayNormalFunction(normal);
