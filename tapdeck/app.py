@@ -10,8 +10,9 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
-from . import anim, bt, catalog, monitor, net, privileged, screen, session, sysinfo
+from . import anim, appicons, bt, catalog, monitor, net, privileged, screen, session, sysinfo
 from .pages_main import MainPages
+from .keynav import type_into
 from .settings import TEXT_SCALE, Settings
 from .ui import Button, Gestures, Keyboard, NavButton, Pressable, draw_icon, round_rect
 
@@ -43,16 +44,29 @@ class Tapdeck(MainPages):
         self._page_token = None
         self.apps, self.cats = [], []
         self.sessions, self.term_cur = [], 0      # Tapdeck terminal sessions
+        self.form_state = {}     # command forms being filled in (pages_form.py)
         self._setup_backends()
         root.title(APP_NAME + (" (preview)" if self.preview else ""))
         root.minsize(480, 360)
         self._geometry()
         Pressable.gestures = Gestures(root)
         # Esc: a page may use it first (clear the Files filter / viewer search), otherwise Back
-        root.bind("<Escape>", lambda e: "break" if self.page_key(e) else self.back())
+        root.bind("<Escape>", lambda e: "break" if self.terminal_key(e) or self.page_key(e) else self.back())
         root.bind("<Key>", self._key)
         root.bind_all("<FocusIn>", lambda e: setattr(self, "_last_focus", e.widget)
                       if isinstance(e.widget, tk.Widget) and e.widget is not self.root else None, add="+")
+        root.bind_class("TapdeckKeys", "<KeyPress>", self._key_sound)
+        self._hear_keys(root)
+        root.bind_all("<FocusIn>", lambda e: isinstance(e.widget, tk.Widget) and self._hear_keys(e.widget), add="+")
+        if self.s["tap_sound"] != "off" and os.name == "posix":
+            from . import sound as _sound
+            root.after(3000, lambda: _sound.warm(self.s["tap_sound"]))
+        from .cover import Cover
+        self.cover = Cover(self)          # screen saver, lock screen, power button window
+        self.touched()
+        root.bind_all("<ButtonPress>", self.touched, add="+")
+        root.bind_all("<KeyPress>", self.touched, add="+")
+        self.icons = appicons.Icons(self)
         self.reload_apps()
         self.build()
         from .keynav import KeyNav
@@ -67,9 +81,12 @@ class Tapdeck(MainPages):
         self.apply_on_top()
         self._start_hotplug()
         self._start_rescue()
+        self._start_cover()
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
         self.go("home", reset=True)
         self._tick_status()
+        root.after(1200, self._resume_update)
+        self._prepare_quick(2500)
         from . import __version__
         last = self.s["seen_version"]
         if not last and self.s["welcomed"]:
@@ -93,12 +110,14 @@ class Tapdeck(MainPages):
             self.audio = preview.PreviewAudio()
             self.selfupdate = preview.PreviewSelfUpdate()
             self.startup = preview.PreviewStartup()
+            self.cli = preview.PreviewCli()
 
             self.net = preview.PreviewNet()
             self.bt = preview.PreviewBt()
             self.root_runner = preview.PreviewRoot(self.root, self.net)
             self.snapshot = preview.snapshot
             self.app_dirs = [preview.APPS_DIR]
+            self.icon_loader = preview.PreviewIcons
         else:
             self.net, self.bt, self.screen = net, bt, screen
             self.monitor = monitor.Backend()
@@ -106,13 +125,15 @@ class Tapdeck(MainPages):
             from . import audio, files
             self.files_backend = files
             self.audio = audio
-            from . import selfupdate, startup
+            from . import cliform, selfupdate, startup
+            self.cli = cliform
             self.selfupdate = selfupdate
             self.startup = startup
 
             self.root_runner = privileged.Root(self.root)
             self.snapshot = sysinfo.snapshot
             self.app_dirs = None
+            self.icon_loader = appicons.Loader
 
     # ------------------------------------------------------------ window and style
     # ------------------------------------------------------------ on-top (kiosk) mode
@@ -125,12 +146,35 @@ class Tapdeck(MainPages):
                 self.root.lift()
         except tk.TclError:
             pass
+        if not self.preview:
+            # a moment later: at start the window comes first, and quick switching counts once
+            if getattr(self, "_bars_job", None):
+                self.root.after_cancel(self._bars_job)
+            self._bars_job = self.root.after(1500, self._desktop_bars)
+
+    def _desktop_bars(self):
+        """On-top mode also takes the desktop's own bars away (and gives them back)."""
+        self._bars_job = None
+        from . import startup
+        on, owner = self.s["on_top"], self.s["kiosk"]
+
+        def done(res):
+            if len(res) == 2:                       # (3 = it failed: nothing to remember)
+                if res[0] != owner:
+                    self.s.set("kiosk", res[0])
+                if res[1]:
+                    self.toast(res[1][:100])
+        self.bg(lambda: startup.follow_on_top(on, owner), done)
 
     def step_aside(self):
         """An app was opened: let its window be seen (Tapdeck goes below until you come back)."""
         self._aside_until = time.monotonic() + 2.0
         self._aside = True                          # keys now belong to that app, not to "type to search"
         if not self.s["on_top"]:
+            try:
+                self.root.attributes("-topmost", False)
+            except tk.TclError:
+                pass
             return
         self._aside_until = time.monotonic() + 2.0   # ignore focus blips while the app window opens
         self._aside = True                          # don't pull focus back while that app is in use
@@ -141,13 +185,25 @@ class Tapdeck(MainPages):
             pass
 
     def _regain_top(self, e=None):
+        wait = getattr(self, "_aside_until", 0) - time.monotonic()
+        if wait > 0 and e is not None and self._aside:
+            # a blip while the app opens, or you went straight back: whoever has the focus then, counts
+            self.root.after(int(wait * 1000) + 50, lambda: self._has_focus() and self._regain_top())
         if time.monotonic() > getattr(self, "_aside_until", 0):
-            self._aside = False                     # you came back to Tapdeck
+            was, self._aside = getattr(self, "_aside", False), False     # you came back to Tapdeck
+            if was:
+                self._back_again()
         if self.s["on_top"] and time.monotonic() > getattr(self, "_aside_until", 0):
             try:
                 self.root.attributes("-topmost", True)
             except tk.TclError:
                 pass
+
+    def _has_focus(self):
+        try:
+            return self.root.focus_get() is not None
+        except (tk.TclError, KeyError):
+            return False
 
     def _geometry(self):
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
@@ -156,7 +212,7 @@ class Tapdeck(MainPages):
             fs = "off"
         elif self.args.fullscreen or self.s["on_top"]:
             fs = "on"
-        full = fs == "on" or (fs == "auto" and sw <= 800 and sh <= 600)
+        full = fs == "on" or (fs == "auto" and max(sw, sh) <= 800 and min(sw, sh) <= 600)     # also turned
         self._want_full = full
         if full:
             self.root.geometry(f"{sw}x{sh}+0+0")
@@ -303,6 +359,8 @@ class Tapdeck(MainPages):
         self.stage = tk.Frame(self.root, bg=p["bg"])
         self.stage.pack(side="top", fill="both", expand=True)
         self.body = None
+        if self.cover.mode is not None or self.cover.prompt is not None:
+            self.cover.rebuilt()
 
     NAV_ORDER = ("back", "home", "search", "term", "sys")
 
@@ -310,6 +368,9 @@ class Tapdeck(MainPages):
         """Nav bar tap: the new page slides in from the side of the button (right of the current one:
         from the right; left of it: from the left)."""
         cur = getattr(self, "_nav_active", None)
+        here = self.stack[-1][0] if self.stack else None
+        if here == {"search": "search", "term": "terminal", "sys": "system"}.get(key) and self.overlay is None:
+            return                            # already there
         if cur in self.NAV_ORDER and key in self.NAV_ORDER and cur != key:
             self._pending_dir = 1 if self.NAV_ORDER.index(key) > self.NAV_ORDER.index(cur) else -1
         try:
@@ -345,11 +406,26 @@ class Tapdeck(MainPages):
         if getattr(self, "_closing", False):
             return
 
+        away = self.is_away()
+
         def work():
             snap = self.snapshot()
             self.call_soon(self._set_status, snap)
         threading.Thread(target=work, daemon=True).start()
-        self._tick_job = self.root.after(10000, self._tick_status)
+        # behind an app nobody sees the status bar: only the battery warning still matters
+        self._tick_job = self.root.after(60000 if away else 10000, self._tick_status)
+
+    def is_away(self):
+        """Another app is in front (or the screen saver is on): do as little as possible, so games
+        and other apps get the processor and the Pi stays cooler."""
+        return bool(getattr(self, "_aside", False) or getattr(self, "_saver_on", False))
+
+    def _back_again(self):
+        """In front again after being away: show fresh values at once."""
+        if getattr(self, "_tick_job", None):
+            self.root.after_cancel(self._tick_job)
+            self._tick_job = None
+        self._tick_status()
 
     def _set_status(self, snap):
         self.status = snap
@@ -381,16 +457,18 @@ class Tapdeck(MainPages):
         w = c.winfo_width()
         p = self.pal
         c.create_text(12, 16, text=APP_NAME, anchor="w", fill=p["fg"], font=self.f_bold)
+        tw = self.root.tk.call("font", "measure", self.f_bold, APP_NAME)
+        left = 24 + tw + (94 if self.preview else 0)
         if self.preview:
-            tw = self.root.tk.call("font", "measure", self.f_bold, APP_NAME)
             round_rect(c, 22 + tw, 6, 106 + tw, 26, 10, fill=p["acc"], outline="")
             c.create_text(64 + tw, 16, text="PREVIEW", fill=p["on_acc"], font=self.f_nav)
-        parts = []
+        parts, ssid = [], None
         st = self.status
         job = self.update_job
         if job and job.state == "running":
             parts.append(f"updating {int(job.progress * 100)}%")
         if st.get("ssid"):
+            ssid = len(parts)
             parts.append(st["ssid"])
         if st.get("ip"):
             parts.append(st["ip"])
@@ -411,6 +489,13 @@ class Tapdeck(MainPages):
             if st.get("charging"):
                 c.create_line(bx + 13, 10, bx + 9, 16, bx + 14, 16, bx + 10, 22, fill=p["bar"], width=2)
             right = bx - 12
+        def wide():
+            return self.root.tk.call("font", "measure", self.f_status, "   ".join(parts)) > right - left
+        while ssid is not None and len(parts[ssid]) > 5 and wide():       # a long Wi-Fi name gives way
+            parts[ssid] = parts[ssid].rstrip("…")[:-1] + "…"
+        while len(parts) > 1 and wide():
+            parts.pop(ssid if ssid is not None else 0)
+            ssid = None
         c.create_text(right, 16, text="   ".join(parts), anchor="e", fill=p["mut"], font=self.f_status)
         c.create_line(w - 20, 13, w - 15, 18, w - 10, 13, fill=p["acc"], width=2, capstyle="round", joinstyle="round")
         if self.s["show_clock"] and not getattr(self, "_clock_job", None):
@@ -424,6 +509,18 @@ class Tapdeck(MainPages):
                 page.stop()                       # e.g. a song playing in the file viewer
             except Exception:
                 pass
+        for name in ("_dog", "_hp", "_idle_watch", "_power_btn"):
+            part = getattr(self, name, None)       # background watchers (a freeze watchdog that goes on
+            if part is not None:                   # would end the process 10 s later)
+                part.stop()
+        if getattr(self, "guard", None):
+            self.guard.closed = True               # a change still on its way stops
+            got = self._guard_lock.acquire(timeout=2)
+            try:
+                self.guard.release()               # the desktop gets its own settings back
+            finally:
+                if got:
+                    self._guard_lock.release()
         if not self.preview and os.name == "posix":
             from . import rescue
             rescue.remove_pid()
@@ -459,6 +556,8 @@ class Tapdeck(MainPages):
 
     # ------------------------------------------------------------ navigation with slide transitions
     def go(self, page, reset=False, push=True, direction=1, **kw):
+        if push and not reset and self.stack and self.stack[-1] == (page, kw):
+            push, direction = False, 0        # already there (double tap): draw it again, not a second step for Back
         pend = getattr(self, "_pending_dir", None)
         if pend is not None:
             self._pending_dir = None
@@ -526,9 +625,17 @@ class Tapdeck(MainPages):
         self.go("home", reset=True, direction=-1 if len(self.stack) > 1 else 0)
 
     def back(self):
+        if self.cover.open():
+            self.cover.close_prompt()
+            return
         if self.overlay:
             cancel = getattr(self, "overlay_cancel", None)
-            self.close_overlay()
+            if hasattr(self.overlay, "under"):
+                self.close_layer()
+            elif hasattr(self.overlay, "hide"):
+                self.overlay.close()              # the quick panel slides away
+            else:
+                self.close_overlay()
             if cancel:
                 cancel()
             return
@@ -554,7 +661,7 @@ class Tapdeck(MainPages):
     def terminal_key(self, e):
         """On the Terminal page every key belongs to the shell, even when the keyboard focus
         slipped to the window itself. Returns True when the key was sent there."""
-        if self.overlay is not None or not self.stack or self.stack[-1][0] != "terminal":
+        if self.overlay is not None or self.cover.open() or not self.stack or self.stack[-1][0] != "terminal":
             return False
         page = getattr(self, "current_page", None)
         if page is None or not hasattr(page, "_key") or isinstance(e.widget, (tk.Entry, tk.Text)):
@@ -571,7 +678,7 @@ class Tapdeck(MainPages):
     def page_key(self, e):
         """A page that handles typing itself (Files filter) gets the key first."""
         page = getattr(self, "current_page", None)
-        if self.overlay is None and page is not None and hasattr(page, "handle_key") and \
+        if self.overlay is None and not self.cover.open() and page is not None and hasattr(page, "handle_key") and \
                 not isinstance(e.widget, (tk.Entry, tk.Text)):
             try:
                 return bool(page.handle_key(e))
@@ -583,7 +690,7 @@ class Tapdeck(MainPages):
         # typing a letter anywhere outside a text field starts a search
         if self.terminal_key(e) or self.page_key(e):
             return "break"
-        if isinstance(e.widget, (tk.Entry, tk.Text)) or self.overlay:
+        if isinstance(e.widget, (tk.Entry, tk.Text)) or self.overlay or self.cover.open():
             return
         if getattr(self, "_aside", False) or (self.stack and self.stack[-1][0] in ("terminal", "viewer", "diag")):
             return        # keys meant for an app you opened (or the terminal page) never start a search
@@ -628,6 +735,8 @@ class Tapdeck(MainPages):
             flags = {"busy": False, "cancelled": False}
 
             def cancel():
+                if flags["cancelled"]:
+                    return
                 flags["cancelled"] = True
                 if on_cancel:
                     on_cancel()
@@ -648,6 +757,8 @@ class Tapdeck(MainPages):
                     elif dlg.alive():
                         dlg.busy(False)
                         dlg.error("Wrong password. Try again.")
+                    else:
+                        cancel()         # something else took the dialog's place meanwhile
                 self.root_runner.check_password(pw, checked)
             self.ask_text("Password needed", f"Your sudo password, to {reason}", secret=True, ok_label="OK",
                           on_submit=submit, on_cancel=cancel, keep_open=True)
@@ -659,6 +770,7 @@ class Tapdeck(MainPages):
         ov = tk.Frame(self.root, bg=self.pal["bar"])
         ov.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.overlay = ov
+        self.cover.hold()                 # it must not lie over the lock screen or the screen saver
         return ov
 
     def _slide_in(self, widget, **place):
@@ -671,12 +783,59 @@ class Tapdeck(MainPages):
         anim.Animation(widget, 200, step)
 
     def close_overlay(self, animate=True):
+        """Close what is on top of the page: a dialog, the quick panel, or a floating window and the
+        panel under it."""
         ov = self.overlay
         if ov is None:
             return
         self.overlay = None
         self.overlay_cancel = None
-        ov.destroy()
+        while ov is not None:
+            under = getattr(ov, "under", None)
+            if hasattr(ov, "hide"):
+                ov.hide()                 # the quick panel is kept for the next pull
+            else:
+                ov.destroy()
+            ov = under
+        self.repaint()
+
+    def open_layer(self):
+        """A floating window over the open quick panel (which stays visible) or over the page.
+        A tap next to it closes it. Returns the empty frame; the caller fills and places it."""
+        under = self.overlay if hasattr(self.overlay, "hide") else None
+        if under is None:
+            self.close_overlay(animate=False)
+        win = tk.Frame(self.root, bg=self.pal["bg"])
+        win.under = under
+        if Pressable.gestures:
+            Pressable.gestures.sheet = None
+        self.overlay = win
+        self.overlay_cancel = None
+        win.bind("<ButtonPress-1>", lambda e: self.close_layer() if e.widget is win and not (
+            0 <= e.x < win.winfo_width() and 0 <= e.y < win.winfo_height()) else None)
+
+        def grab():
+            try:
+                if win.winfo_exists() and self.overlay is win and not self.cover.open():
+                    win.grab_set()
+            except tk.TclError:
+                pass
+        win.after_idle(grab)
+        self.cover.hold()
+        return win
+
+    def close_layer(self):
+        """Close only the floating window; the quick panel under it takes over again."""
+        win = self.overlay
+        under = getattr(win, "under", None)
+        if win is None or under is None or not under.winfo_exists():
+            self.close_overlay()
+            return
+        win.destroy()
+        self.overlay = under
+        self.overlay_cancel = None
+        self.keynav.reset()
+        under.resume()
         self.repaint()
 
     def repaint(self):
@@ -729,9 +888,10 @@ class Tapdeck(MainPages):
                font=self.f_bold, height=64, width=200, bg=p["tile"]).pack(side="left", expand=True, fill="x")
         self._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.86)
 
-    def sheet(self, title, sub, actions, close_label="Cancel", icon=None):
+    def sheet(self, title, sub, actions, close_label="Cancel", icon=None, picture=None):
         """Action sheet from the bottom: actions = [(label, kind, fn)]. A close button is added.
-        icon: optional icon key drawn left of the title (e.g. "wifi_off" for connection problems)."""
+        icon: optional icon key drawn left of the title (e.g. "wifi_off" for connection problems).
+        picture: optional Tk image shown there instead (an app's own icon)."""
         p = self.pal
         ov = self._open_overlay()
         ov.bind("<ButtonRelease-1>", lambda e: self.close_overlay() if e.widget is ov else None)
@@ -743,6 +903,8 @@ class Tapdeck(MainPages):
             cv = tk.Canvas(head, width=40, height=40, bg=p["tile"], highlightthickness=0)
             draw_icon(cv, icon, 2, 2, 36, p["fg"])
             cv.pack(side="left", padx=(0, 10))
+        if picture:
+            tk.Label(head, image=picture, bg=p["tile"]).pack(side="left", padx=(0, 10))
         tk.Label(head, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(side="left", fill="x")
         if sub:
             tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small if (actions and "\n" not in sub) else self.f_body, anchor="w",
@@ -808,14 +970,14 @@ class Tapdeck(MainPages):
         from . import osk
 
         def found(which):
-            if not isinstance(which, list) or not which or self.overlay is not None:
-                if isinstance(which, list):
-                    self.s.set("osk_asked", True)
-                return
+            if not isinstance(which, list) or (which and (self.overlay is not None or self.cover.open())):
+                return                              # something is open: ask at the next start
             self.s.set("osk_asked", True)
+            if not which:
+                return
             self.confirm("Turn off the system keyboard?",
                          "The desktop's on-screen keyboard can pop up over Tapdeck. Tapdeck has its own keyboard. "
-                         "Turn the system one off? (y/n)", "Yes, turn it off",
+                         "Turn the system one off?", "Yes, turn it off",
                          lambda: self.set_system_osk(False, which))
         self.bg(osk.detect, found)
 
@@ -825,6 +987,9 @@ class Tapdeck(MainPages):
         if self.preview:
             self.toast("Preview: system keyboard " + ("on" if on else "off"))
             self.s.set("osk_disabled", [] if on else ["gnome"])
+            return
+        if getattr(self, "_osk_busy", False):
+            self._osk_next = (on, switch)            # switched again before it was done: the last choice counts
             return
         if on and not self.s["osk_disabled"]:
             # Tapdeck turned nothing off: turning "on" must not start a keyboard that was never on
@@ -846,6 +1011,13 @@ class Tapdeck(MainPages):
             return ok, msg, found
 
         def done(r):
+            self._osk_busy = False
+            finish(r)
+            nxt, self._osk_next = self._osk_next, None
+            if nxt and nxt[0] != on:
+                self.set_system_osk(nxt[0], switch=nxt[1])
+
+        def finish(r):
             if on:
                 ok, msg = r[0], r[1]
                 if ok:
@@ -860,7 +1032,175 @@ class Tapdeck(MainPages):
                 if not ok:
                     revert()
                 self.toast("System keyboard off" if ok else msg[:80])
+        self._osk_busy, self._osk_next = True, None
         self.bg((lambda: osk.enable(self.s["osk_disabled"])) if on else off, done)
+
+    # ------------------------------------------------------------ screen saver, lock, power button
+    def touched(self, e=None):
+        self._last_touch = time.monotonic()
+
+    def user_name(self):
+        if self.preview:
+            return "kali"
+        from .startup import current_user
+        return current_user()
+
+    def _start_cover(self):
+        from . import cover, guard, idle
+        self._idle_watch = idle.IdleWatch(
+            lambda: self.s["saver_secs"], lambda: self.call_soon(self._idle_now),
+            # what Tapdeck saw itself; behind another app it can't know
+            own=lambda: None if getattr(self, "_aside", False) else time.monotonic() - self._last_touch,
+            blocked=lambda: self.cover.mode is not None
+            or getattr(self, "_awake_on", False) or getattr(getattr(self, "current_page", None), "proc", None) is not None)
+        self._idle_watch.start()
+        if self.preview or os.name != "posix":
+            return
+        self.guard = guard.Guard()
+        if os.path.exists(cover.lock_file()):               # restarted while it was locked
+            self.root.after(50, lambda: self.can_check_password() and self.cover.show_lock())
+        self.root.after(1500, self.apply_saver)
+        self.root.after(9000, self.apply_cool)
+        self.root.after(1800, self.start_power_button)
+
+    def _idle_now(self):
+        if self.cover.mode is None and self.s["saver_secs"]:
+            self.cover.show_saver()
+
+    def apply_saver(self):
+        """The desktop's screen saver and lock are off while Tapdeck's own is on (put back on quit)."""
+        if self.preview or not getattr(self, "guard", None):
+            return
+        on = self.s["saver_secs"] > 0
+
+        def work():
+            from .privileged import run_user
+            want = self.session.saver_settings()
+            tell = self.session.saver_reload()
+            with self._guard_lock:
+                if on:
+                    wake = self.screen.display_power_command(True)
+                    self.guard.take(want, after=([wake] if wake and "gdbus" in wake else []) + tell)
+                else:
+                    self.guard.give_back([st.id for st in want])
+                for cmd in tell:
+                    run_user(cmd, timeout=6)
+        self.bg(work)
+
+    def apply_settings(self):
+        """Everything that runs follows the settings again (after "Reset all settings")."""
+        self.apply_on_top()
+        self.apply_saver()
+        self.apply_cool()
+        if self.s["power_button"] == "system":
+            self.stop_power_button()
+        else:
+            self.start_power_button()
+
+    def apply_cool(self):
+        if self.preview or not getattr(self, "guard", None):
+            return
+        on = self.s["keep_cool"]
+
+        def work():
+            from . import cool
+            want = cool.settings()
+            with self._guard_lock:
+                if on:
+                    self.guard.take(want)
+                else:
+                    self.guard.give_back([st.id for st in want])
+        self.bg(work)
+
+    _guard_lock = threading.Lock()
+
+    def can_check_password(self):
+        """Never lock what could not be opened again."""
+        if self.preview:
+            return True
+        from . import pam
+        import shutil
+        return pam.available() or shutil.which("sudo") is not None
+
+    def check_login(self, pw, done):
+        """done(True/False) on the Tk thread."""
+        if self.preview:
+            self.root.after(400, done, pw != "wrong")
+            return
+        from . import pam
+
+        def checked(ok):
+            if ok is None or isinstance(ok, tuple):       # PAM can't be asked here: sudo knows the password too
+                self.root_runner.check_password(pw, done)
+            else:
+                done(ok)
+        self.bg(lambda: pam.check(self.user_name(), pw), checked)
+
+    def sleep_now(self):
+        """Screen off, everything quiet; a touch, a key or the power button wakes it."""
+        self.cover.show_saver(off=True)
+        if not self.preview:
+            from .privileged import run_user
+            self.bg(lambda: self.session.can_suspend() and run_user(["systemctl", "suspend"], timeout=30))
+
+    def start_power_button(self, asked=False):
+        """Hear the power button before the desktop does (see powerbutton.py)."""
+        if self.preview or not getattr(self, "guard", None):
+            return
+        from . import powerbutton as pb
+        if self.s["power_button"] == "system":
+            if asked:
+                self.toast("Set up. Switch off “Leave the power button to the desktop” to use it.")
+            return
+
+        def found(devs):
+            if not isinstance(devs, list) or not devs or getattr(self, "_closing", False):
+                return
+            if any(d["readable"] for d in devs):
+                if getattr(self, "_power_btn", None) is None:
+                    self._power_btn = pb.Listener(lambda: self.call_soon(self.cover.power_pressed))
+                    self._power_btn.start()
+
+                def take():
+                    from .privileged import run_user
+                    with self._guard_lock:
+                        want = pb.desktop_settings()
+                        if self.guard.take(want, inhibit="handle-power-key", after=pb.desktop_reload()):
+                            for cmd in pb.desktop_reload():
+                                run_user(cmd, timeout=6)
+                self.bg(take)
+                if asked:
+                    self.toast("Ready: press the power button to try it")
+            elif asked:
+                self.toast("The power button can't be read yet. Restart the PocketTerm once.")
+            elif any(d["only_power"] for d in devs) and not self.s["power_asked"]:
+                self.s.set("power_asked", True)
+                self.notify("Tapdeck can ask what to do when you press the power button.", "Set up",
+                            self.setup_power_button, seconds=12)
+        self.bg(pb.devices, found)
+
+    def stop_power_button(self):
+        """Leave the button to the desktop again."""
+        from . import powerbutton as pb
+        b, self._power_btn = getattr(self, "_power_btn", None), None
+        if b is not None:
+            b.stop()
+
+        def give():
+            from .privileged import run_user
+            with self._guard_lock:
+                self.guard.inhibit = None
+                self.guard.give_back([st.id for st in pb.desktop_settings()])
+                for cmd in pb.desktop_reload():
+                    run_user(cmd, timeout=6)
+        if getattr(self, "guard", None):
+            self.bg(give)
+
+    def setup_power_button(self):
+        from . import powerbutton as pb
+        self.as_root("let Tapdeck hear the power button", pb.rule_script(pb.devices()),
+                     lambda rc, out: self.root.after(700, lambda: self.start_power_button(asked=True)) if rc == 0
+                     else self.toast(out.strip()[-100:]))
 
     # ------------------------------------------------------------ plugged-in devices
     def _start_hotplug(self):
@@ -943,10 +1283,12 @@ class Tapdeck(MainPages):
             _signal.signal(_signal.SIGTERM, on_term)
         except (ValueError, OSError):
             pass
-        if self.s["rescue_key"] != __version__:
+        # the shortcut names this folder and belongs to this desktop: set it up again when either changes
+        key = "|".join((__version__, os.environ.get("XDG_CURRENT_DESKTOP", ""), str(rescue._cmd())))
+        if self.s["rescue_key"] != key:
             def done(res):
                 if isinstance(res, tuple) and res[0]:
-                    self.s.set("rescue_key", __version__)
+                    self.s.set("rescue_key", key)
             self.bg(rescue.install_shortcut, done)
         self._dog = rescue.Watchdog(self._hung)
         self._dog.start()
@@ -981,24 +1323,28 @@ class Tapdeck(MainPages):
         rescue.restart_running([a for a in sys.argv[1:] if a in ("--windowed", "--fullscreen")])
         os._exit(1)
 
-    def _open_drive(self, dev, tries=8, body=None):
-        """Open a just-plugged-in drive in Files once the desktop has mounted it (up to ~8 s).
-        Stops waiting if you went somewhere else meanwhile."""
+    def _open_drive(self, dev, tries=8, wait=None):
+        """Open a just-plugged-in drive in Files once it is mounted (up to ~8 s). Desktops that don't do
+        that by themselves (KDE): Tapdeck asks for it. Stops waiting if you went somewhere else meanwhile."""
         from . import files
-        if body is None:
-            body = self.body
-            self._drive_wait = body                    # a second tap replaces the first wait
-        elif body is not self.body or getattr(self, "_drive_wait", None) is not body:
+        here = self.stack[-1] if self.stack else None        # stays the same when the page only refreshes
+        if wait is None:
+            wait = self._drive_wait = [here]                 # a second tap replaces the first wait
+        elif here is not wait[0] or getattr(self, "_drive_wait", None) is not wait:
             return
+        if tries == 5 and dev and not self.preview:
+            from .privileged import run_user
+            self.bg(lambda: files.mount_of(dev) or run_user(
+                ["udisksctl", "mount", "--no-user-interaction", "-b", "/dev/" + biggest_partition(dev)], timeout=20))
         mount = files.mount_of(dev) if dev and not self.preview else None
         if mount:
             self.go("files", path=mount)
         elif tries > 0 and dev and not self.preview:
-            self.root.after(1000, lambda: self._open_drive(dev, tries - 1, body))
+            self.root.after(1000, lambda: self._open_drive(dev, tries - 1, wait))
         else:
             self.go("files")
             if dev and not self.preview:
-                self.toast("The drive isn't mounted yet: open it from the places at the top")
+                self.toast("The drive could not be opened. Unplug it and plug it in again.")
 
     def portal_check(self, state):
         if state == "portal":
@@ -1075,9 +1421,48 @@ class Tapdeck(MainPages):
 
     def click_sound(self, kind="tap"):
         """Tap / key sound at the chosen level (Look & feel → Tap sound)."""
-        if self.s["tap_sound"] != "off":
-            from . import sound
-            sound.play(self.s["tap_sound"], kind)
+        if self.s["tap_sound"] == "off":
+            return
+        from . import sound
+        if not self.s["key_sounds"] and (kind == "key" or kind in sound.TYPING):
+            return
+        sound.play(self.s["tap_sound"], kind)
+
+    def _hear_keys(self, widget):
+        """Typing sounds: called first for every key press in `widget` (text fields and the terminal stop
+        a key event, so a normal window-wide binding would miss it)."""
+        try:
+            tags = widget.bindtags()
+            if "TapdeckKeys" not in tags:
+                widget.bindtags(("TapdeckKeys",) + tuple(tags))
+        except (tk.TclError, AttributeError):
+            pass
+
+    def _key_sound(self, e):
+        """The first to see every key: typing sounds, and nothing gets past the lock screen."""
+        self.touched()
+        if not self.cover.allows(e.widget):
+            self.cover.hold(focus=True)          # something that opened under it took the keyboard
+            return "break"
+        from . import sound
+        now = time.monotonic()
+        last, t = getattr(self, "_key_heard", (None, 0.0))
+        self._key_heard = (e.keysym, now)
+        if e.keysym == last and now - t < 0.065:
+            return                               # a key held down repeats: one sound is enough
+        if getattr(self, "_aside", False):
+            if now > getattr(self, "_aside_until", 0) + 4:
+                self._regain_top()               # the app never took the keyboard (or is gone): you are here
+            if self._aside:
+                return
+        kind = sound.key_kind(e.keysym, e.char, e.state if isinstance(e.state, int) else 0)
+        page = getattr(self, "current_page", None)
+        typing = isinstance(e.widget, (tk.Entry, tk.Text)) or (
+            self.overlay is None and page is not None and (hasattr(page, "_key") or hasattr(page, "handle_key")))
+        if not typing and kind in ("nav", "enter", "space"):
+            return                               # moving around with the keys has its own sounds (keynav.py)
+        if kind:
+            self.click_sound(kind)
 
     def online(self):
         """True when the internet is reachable (TCP to a Debian mirror), False otherwise."""
@@ -1156,6 +1541,53 @@ class Tapdeck(MainPages):
                             lambda: self.go("update"))
         self.bg(lambda: self.selfupdate.install_release(tag, self.s["github_token"] or None, lambda t: None), done)
 
+    def update_finished(self, job, rc):
+        """An update, check or repair ended (started here, or picked up after a restart)."""
+        job.finish(rc)
+        if rc == 0 and job.kind == "update":
+            self.s.set("last_update", time.strftime("%d %b %Y, %H:%M"))
+            self.s.set("updates_available", 0)
+        elif rc == 0 and job.kind == "check":
+            self.s.set("updates_available", len(job.upgradable or []))
+        if not self.preview:
+            self.s.set("update_seen", self._update_stamp())
+        self.toast(job.summary())
+        self._draw_status()
+
+    @staticmethod
+    def _update_stamp():
+        """When the last update ended, as text ("" = none since the start of the device)."""
+        from .updater import RUN_DIR
+        try:
+            return str(os.stat(os.path.join(RUN_DIR, "rc")).st_mtime_ns)
+        except OSError:
+            return ""
+
+    def _resume_update(self):
+        """A system update keeps running when Tapdeck is closed or restarted: show it again. One that
+        ended meanwhile still tells how it went."""
+        if self.preview or os.name != "posix" or self.update_job is not None:
+            return
+        from . import updater
+        kind = updater.running()
+        ended = not kind and self._update_stamp() not in ("", self.s["update_seen"])
+        if ended:
+            try:
+                with open(os.path.join(updater.RUN_DIR, "kind"), encoding="utf-8") as fh:
+                    kind = fh.read().strip() or "update"
+            except OSError:
+                pass
+        if not kind:
+            return
+        job = updater.UpdateJob()
+        job.kind = kind
+        self.update_job = job
+        updater.follow(lambda line: self.call_soon(job.feed, line),
+                       lambda rc: self.call_soon(self.update_finished, job, rc),
+                       stop=lambda: getattr(self, "_closing", False))
+        if not ended:
+            self.notify("The system update is still running", "Show", lambda: self.go("update"))
+
     def reboot_required(self):
         if self.preview:
             return bool(getattr(self.root_runner, "updated", False))
@@ -1187,6 +1619,10 @@ class Tapdeck(MainPages):
         elif abs(sb["dy"]) < 8:
             self.open_quick()                 # a plain tap opens it too
 
+    def _prepare_quick(self, ms):
+        from .quick import prepare
+        self.root.after(ms, lambda: prepare(self))
+
     def open_quick(self):
         if self.overlay is None:
             from .quick import open_quick
@@ -1196,13 +1632,40 @@ class Tapdeck(MainPages):
     def reload_apps(self):
         self.apps = catalog.load_apps(self.app_dirs)
         self.cats = catalog.build_categories(self.apps)
+        self.icons.reset([a.icon for a in self.apps])
+
+
+def biggest_partition(dev, sysfs="/sys/block"):
+    """sda -> "sda1" (the largest one: the first may be a small boot partition), or the disk itself."""
+    best, size = dev, -1
+    try:
+        for name in sorted(os.listdir(os.path.join(sysfs, dev))):
+            if name.startswith(dev):
+                with open(os.path.join(sysfs, dev, name, "size")) as fh:
+                    n = int(fh.read())
+                if n > size:
+                    best, size = name, n
+    except (OSError, ValueError):
+        pass
+    return best
 
 
 class TextDialog:
+    """on_cancel runs once when the dialog goes away without an answer: Cancel, Esc, Back, or because
+    something else took its place (a banner's button, another dialog)."""
+
     def __init__(self, app, title, prompt, on_submit, secret, ok_label, initial, on_cancel, validate):
-        self.app, self.on_submit, self.on_cancel, self.validate = app, on_submit, on_cancel, validate
+        self.app, self.on_submit, self.validate = app, on_submit, validate
+        self.finished = self.submitted = False
+
+        def once():
+            if not self.finished:
+                self.finished = True
+                on_cancel()
+        self.on_cancel = once if on_cancel else None
         p = app.pal
         self.ov = ov = app._open_overlay()
+        ov.bind("<Destroy>", self._gone)
         top = tk.Frame(ov, bg=p["bar"])
         top.pack(fill="x", padx=10, pady=(8, 0))
         Button(top, p, "Cancel", command=self.cancel, font=app.f_bold, height=46, width=110, bg=p["bar"]).pack(side="left")
@@ -1227,17 +1690,25 @@ class TextDialog:
         self.entry.bind("<Escape>", lambda e: (self.cancel(), "break")[1])
         self.entry.focus_set()
         self.entry.icursor("end")
-        app.overlay_cancel = on_cancel
+        app.overlay_cancel = self.on_cancel
+
+    def _gone(self, e):
+        if e.widget is self.ov and self.on_cancel and not self.finished and not self.submitted:
+            def late():
+                try:
+                    self.on_cancel()
+                except tk.TclError:                  # it wanted to change something that is gone too
+                    pass
+            try:
+                self.app.root.after_idle(late)
+            except tk.TclError:
+                pass
 
     def key(self, k):
-        if k == "\b":
-            self.var.set(self.var.get()[:-1])
-        elif k == "\n":
+        if k == "\n":
             self.submit()
             return
-        else:
-            self.var.set(self.var.get() + k)
-        self.entry.icursor("end")
+        type_into(self.entry, k)
         self.msg.configure(text="")
 
     def toggle_show(self):
@@ -1253,9 +1724,11 @@ class TextDialog:
             if err:
                 self.error(err)
                 return
+        self.submitted = True
         self.on_submit(text, self)
 
     def error(self, text):
+        self.submitted = False
         if not self.alive():
             return
         self.msg.configure(text=text)
@@ -1280,11 +1753,15 @@ class TextDialog:
             self.msg.configure(fg="#f0524f")
 
     def close(self):
+        self.finished = True
         if self.app.overlay is self.ov:
             self.app.close_overlay()
 
     def cancel(self):
+        # (the floating Wi-Fi window puts its own "come back" into overlay_cancel)
+        cancel = self.on_cancel or (self.app.overlay_cancel if self.app.overlay is self.ov else None)
         self.app.overlay_cancel = None
-        self.close()
-        if self.on_cancel:
-            self.on_cancel()
+        if self.app.overlay is self.ov:
+            self.app.close_overlay()
+        if cancel:
+            cancel()

@@ -1,0 +1,22 @@
+htop 3.4.1
+(C) 2004-2019 Hisham Muhammad. (C) 2020-2025 htop dev team.
+Released under the GNU GPLv2+.
+
+-C --no-color                   Use a monochrome color scheme
+-d --delay=DELAY                Set the delay between updates, in tenths of seconds
+-F --filter=FILTER              Show only the commands matching the given filter
+   --no-function-bar            Hide the function bar
+-h --help                       Print this help screen
+-H --highlight-changes[=DELAY]  Highlight new and old processes
+-M --no-mouse                   Disable the mouse
+-n --max-iterations=NUMBER      Exit htop after NUMBER iterations/frame updates
+-p --pid=PID[,PID,PID...]       Show only the given PIDs
+   --readonly                   Disable all system and process changing features
+-s --sort-key=COLUMN            Sort by COLUMN in list view (try --sort-key=help for a list)
+-t --tree                       Show the tree view (can be combined with -s)
+-u --user[=USERNAME]            Show only processes for a given user (or $USER)
+-U --no-unicode                 Do not use unicode but plain ASCII
+-V --version                    Print version info
+
+Press F1 inside htop for online help.
+See 'man htop' for more information.

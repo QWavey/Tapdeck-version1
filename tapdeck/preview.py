@@ -3,7 +3,9 @@
 Everything here is sample data held in memory. Nothing on the machine is changed:
 no Wi-Fi, Bluetooth, apt or sudo calls are made. The status bar shows PREVIEW.
 """
+import math
 import os
+import re
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -147,7 +149,8 @@ class PreviewBt:
     def status(self):
         time.sleep(0.3)
         return {"available": True, "controller": "B8:27:EB:00:00:00", "powered": self.powered,
-                "blocked": False, "name": "pocketterm"}
+                "blocked": False, "name": "pocketterm",
+                "connected": [d for d in self.devs if d["connected"]] if self.powered else []}
 
     def devices(self):
         return [dict(d) for d in self.devs] if self.powered else []
@@ -247,7 +250,9 @@ class PreviewRoot:
             self.net.mode[iface] = "monitor" if state == "on" else "managed"
             self.tk.after(900, lambda: on_done and on_done(0, f"{iface} switched"))
             return
-        if "@@UPGRADABLE" in script:
+        kind = re.search(r'echo "(\w+)" > "\$D/kind"', script)
+        kind = kind.group(1) if kind else ""
+        if kind == "check":
             lines = ["@@STEP 1 1 Refreshing package lists"] + [f"dlstatus:{i}:{i * 20}:Retrieving file {i} of 5" for i in range(1, 6)]
             lines += ["@@UPGRADABLE"] + [f"{n}/kali-rolling {v} arm64 [upgradable from: {o}]" for n, v, o in (
                 ("libc6", "2.41-9", "2.41-7"), ("openssl", "3.5.1-1", "3.5.0-2"), ("firefox-esr", "128.6.0esr-1", "128.5.1esr-1"),
@@ -257,11 +262,11 @@ class PreviewRoot:
         if script.startswith("#preview-autologin"):
             self.tk.after(600, lambda: on_done and on_done(0, ""))
             return
-        if "dpkg --configure -a" in script:
+        if kind == "repair":
             self._play(["@@STEP 1 2 Finishing interrupted installs", "@@STEP 2 2 Fixing broken dependencies",
                         "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.", "@@DONE"], on_line, on_done)
             return
-        if "@@STEP" in script:
+        if kind == "update":
             self.updated = True
             self._fake_update(on_line, on_done)
             return
@@ -277,7 +282,11 @@ class PreviewRoot:
         lines += [f"dlstatus:{i}:{p}:Retrieving file {i} of 6" for i, p in enumerate((10, 30, 55, 75, 90, 100), 1)]
         lines += ["Reading package lists...", "@@STEP 2 4 Upgrading packages",
                   "12 upgraded, 1 newly installed, 0 to remove and 0 not upgraded."]
-        lines += [f"pmstatus:pkg{i}:{i * 7.5:.1f}:Installing pkg{i}" for i in range(1, 14)]
+        lines += [f"pmstatus:pkg{i}:{i * 7.5:.1f}:Installing pkg{i}" for i in range(1, 8)]
+        lines += ["dpkg: error processing package libdemo1 (--configure):", "Errors were encountered while processing:",
+                  " libdemo1", "E: Sub-process /usr/bin/dpkg returned an error code (1)",
+                  "@@HEAL Finishing half-installed packages", "@@HEAL Repairing dependencies", "@@TRY 2"]
+        lines += [f"pmstatus:pkg{i}:{i * 7.5:.1f}:Installing pkg{i}" for i in range(8, 14)]
         lines += ["@@STEP 3 4 Removing unused packages", "0 upgraded, 0 newly installed, 2 to remove and 0 not upgraded.",
                   "pmstatus:old-lib:50.0:Removing old-lib", "pmstatus:old-lib:100.0:Removed old-lib",
                   "@@STEP 4 4 Cleaning the package cache", "@@DONE"]
@@ -312,6 +321,9 @@ class PreviewScreen:
 
     def set_blanking(self, seconds):
         PreviewScreen.blank = seconds
+        return True, ""
+
+    def display_power(self, on):
         return True, ""
 
 
@@ -361,6 +373,12 @@ class PreviewMonitor:
 
 
 class PreviewSession:
+    def saver_settings(self):
+        return {}
+
+    def saver_reload(self):
+        return []
+
     def lock(self):
         time.sleep(0.3)
         return True, ""
@@ -500,14 +518,92 @@ class PreviewStartup:
         return "#preview-autologin"
 
 
-def _write_png(path, w, h):
-    """A small gradient PNG (pure Python), so the picture viewer can be tried in preview mode."""
+class PreviewCli:
+    """Command forms from the bundled help texts of a few everyday tools; no program is run."""
+    folder = os.path.join(HERE, "preview_help")
+
+    def programs(self):
+        return sorted(f[:-4] for f in os.listdir(self.folder) if f.count(".") == 1 and "-" not in f)
+
+    def interfaces(self):
+        return ["eth0", "wlan0", "wlan1", "lo"]
+
+    def load(self, name, sub=(), fresh=False):
+        from . import cliform
+        time.sleep(0.3)
+
+        def read(fn):
+            try:
+                with open(os.path.join(self.folder, fn), encoding="utf-8") as fh:
+                    return fh.read()
+            except OSError:
+                return ""
+        base = "-".join([name] + list(sub))
+        text, full = read(base + ".txt"), read(base + ".all.txt")
+        if not text:
+            return cliform.make(name, sub, {"text": "", "short": "", "why": "There is no sample help text for it in the preview."})
+
+        def run(argv):
+            return (full if argv[-1] == "all" else text), True
+        return cliform.make(name, sub, cliform.read_help(name, sub, name, run=run))
+
+
+def _png(w, h, rows, color_type=2):
+    """PNG file content in pure Python. rows: the pixel bytes of each line (type 2: RGB, 6: RGBA)."""
     import struct
     import zlib
-    rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (x * 255 // w, y * 255 // h, 180)) for y in range(h))
 
     def chunk(t, d):
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + r for r in rows))) + chunk(b"IEND", b""))
+
+
+def _write_png(path, w, h):
+    """A small gradient PNG, so the picture viewer can be tried in preview mode."""
     with open(path, "wb") as fh:
-        fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
-                 + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+        fh.write(_png(w, h, [bytes(v for x in range(w) for v in (x * 255 // w, y * 255 // h, 180)) for y in range(h)]))
+
+
+# Sample app pictures: background colour and a white shape, a test on x, y from -1 to 1. Drawn when needed,
+# so preview mode has no picture files of its own; sample apps without one show the default icon.
+SAMPLE_ICONS = {
+    "tapdeck-globe": ("#e8702a", lambda x, y: x * x + y * y < .42 and abs(y) > .06 and abs(x) > .06
+                      and not .85 < x * x / .13 + y * y / .42 < 1.25),
+    "tapdeck-keys": ("#4a7fd6", lambda x, y: (-.6 < y < -.25 and abs(x) < .55) or (0 < y < .62 and any(
+        abs(x - c) < .14 for c in (-.41, 0, .41)) and not .24 < y < .38)),
+    "tapdeck-code": ("#2f9e6e", lambda x, y: abs(y) < .5 and .3 < abs(x) + abs(y) * .8 - .1 < .56),
+    "tapdeck-paint": ("#8d5bd0", lambda x, y: x * x + y * y < .42 and (x - .32) ** 2 + (y - .3) ** 2 > .05
+                      and all((x - a) ** 2 + (y - b) ** 2 > .014 for a, b in ((-.3, -.1), (0, -.35), (.32, -.18)))),
+    "tapdeck-ball": ("#d9a514", lambda x, y: .2 < x * x + y * y < .45 or x * x + y * y < .06),
+    "tapdeck-play": ("#d8484f", lambda x, y: -.36 < x < .6 and abs(y) < (.6 - x) * .6),
+    "tapdeck-wave": ("#1f8fb3", lambda x, y: abs(x) < .68 and abs(y - .4 * math.sin(x * 7)) < .15),
+    "tapdeck-page": ("#5b6fd8", lambda x, y: abs(x) < .45 and abs(y) < .62
+                     and not (abs(x) < .3 and any(abs(y - c) < .06 for c in (-.3, 0, .3)))),
+}
+
+
+class PreviewIcons:
+    """Stands in for appicons.Loader."""
+
+    def __init__(self, names):
+        pass
+
+    def load(self, batch):
+        return {(name, size): self._draw(size, *SAMPLE_ICONS[name]) if name in SAMPLE_ICONS else None
+                for name, size in batch}
+
+    @staticmethod
+    def _draw(size, color, shape):
+        bg = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+        steps = [(i + .5) / 3 for i in range(3)]             # 3 x 3 samples per pixel: smooth edges
+        rows = []
+        for py in range(size):
+            row = bytearray()
+            for px in range(size):
+                pts = [((px + a) * 2 / size - 1, (py + b) * 2 / size - 1) for a in steps for b in steps]
+                inside = sum(max(abs(x) - .5, 0) ** 2 + max(abs(y) - .5, 0) ** 2 < .2 for x, y in pts)   # round corners
+                white = sum(bool(shape(x, y)) for x, y in pts) / 9
+                row += bytes([round(c + (255 - c) * white) for c in bg] + [inside * 255 // 9])
+            rows.append(row)
+        return _png(size, size, rows, 6)

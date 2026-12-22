@@ -1,5 +1,6 @@
-"""Performance modes: power-profiles-daemon when present, otherwise the CPU frequency governor."""
-import glob
+"""Performance modes: power-profiles-daemon when it really controls the processor, otherwise the CPU
+frequency governor."""
+import re
 import shutil
 
 from .privileged import run_user
@@ -16,18 +17,49 @@ def _governor():
         return None
 
 
+UNIT = "/etc/systemd/system/tapdeck-power.service"      # sets the chosen mode again after a reboot
+
+
+def ppd_works(listing):
+    """power-profiles-daemon has no driver for the Raspberry Pi: it accepts every mode ("placeholder")
+    and changes nothing, so "Power saver" stayed as warm as before. True when a real driver is behind it."""
+    drivers = re.findall(r"^\s*(?:Cpu|Platform)?Driver:\s*(\S+)", listing, re.M)
+    return any(d != "placeholder" for d in drivers)
+
+
 def status():
     """{"how": "ppd"|"governor"|None, "mode": key|None}"""
-    if shutil.which("powerprofilesctl"):
-        rc, out = run_user(["powerprofilesctl", "get"])
-        if rc == 0 and out.strip() in dict(MODES):
-            return {"how": "ppd", "mode": out.strip()}
     g = _governor()
+    if shutil.which("powerprofilesctl"):
+        rc, out = run_user(["powerprofilesctl", "list"])
+        if rc == 0 and (ppd_works(out) or not g):
+            m = re.search(r"^\s*\*\s*([\w-]+):", out, re.M)
+            if m and m.group(1) in dict(MODES):
+                return {"how": "ppd", "mode": m.group(1)}
     if g:
         back = {v: k for k, v in GOVERNOR.items()}
         back.update({"ondemand": "balanced", "conservative": "power-saver"})
         return {"how": "governor", "mode": back.get(g, "balanced")}
     return {"how": None, "mode": None}
+
+
+def governor_script(mode, keep=True):
+    """Root script: use the CPU governor for `mode` now, and (keep) after every start."""
+    want = {"power-saver": "powersave", "balanced": "schedutil ondemand", "performance": "performance"}[mode]
+    # one line that works in the unit file as well as here; $$ is systemd's way to write $
+    apply = ("for p in /sys/devices/system/cpu/cpufreq/policy*; do for g in " + want + "; do "
+             "grep -qw $g $p/scaling_available_governors && echo $g > $p/scaling_governor && break; done; done")
+    lines = [apply, f"grep -qxE '{want.replace(' ', '|')}' /sys/devices/system/cpu/cpufreq/policy*/scaling_governor "
+                    "|| { echo 'the processor did not take this mode'; exit 1; }"]
+    if keep and mode == "balanced":         # what the system does by itself
+        lines.append(f"[ ! -e {UNIT} ] || {{ systemctl disable tapdeck-power.service; rm -f {UNIT}; systemctl daemon-reload; }} >/dev/null 2>&1")
+    elif keep:
+        unit = ("[Unit]\nDescription=Tapdeck: processor mode " + mode + "\nAfter=raspi-config.service cpufrequtils.service "
+                "power-profiles-daemon.service\n\n[Service]\nType=oneshot\nExecStart=/bin/sh -c '"
+                + apply.replace("$", "$$") + "'\n\n[Install]\nWantedBy=multi-user.target\n")
+        lines.append(f"if [ -d /run/systemd/system ]; then cat > {UNIT} <<'TAPDECK_UNIT'\n{unit}TAPDECK_UNIT\n"
+                     "systemctl daemon-reload; systemctl enable tapdeck-power.service >/dev/null 2>&1; fi")
+    return "\n".join(lines + ["exit 0"])
 
 
 def set_mode(how, mode):
@@ -38,15 +70,5 @@ def set_mode(how, mode):
         rc, out = run_user(["powerprofilesctl", "set", mode])
         return rc == 0, out, None
     if how == "governor":
-        gov = GOVERNOR[mode]
-        files = glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")
-        avail = ""
-        try:
-            with open("/sys/devices/system/cpu/cpufreq/policy0/scaling_available_governors") as fh:
-                avail = fh.read()
-        except OSError:
-            pass
-        if gov not in avail and gov == "schedutil" and "ondemand" in avail:
-            gov = "ondemand"
-        return False, "needs root", "for f in " + " ".join(files) + f"; do echo {gov} > $f; done"
+        return False, "needs root", governor_script(mode)
     return False, "not supported here", None

@@ -385,6 +385,58 @@ ARROWS = {"Up": "A", "Down": "B", "Right": "C", "Left": "D", "Home": "H", "End":
           "KP_Up": "A", "KP_Down": "B", "KP_Right": "C", "KP_Left": "D", "KP_Home": "H", "KP_End": "F"}
 
 
+def on_input_line(screen):
+    """A shell (or another line editor) waits for input right now, so arrow keys and backspace edit its
+    line. Only line editors ask for bracketed paste while they wait; full-screen programs also switch to
+    the alternate screen."""
+    mode = screen.mode
+    if (2004 << 5) not in mode or any((m << 5) in mode for m in (47, 1047, 1049)):
+        return False
+    return not getattr(getattr(screen, "history", None), "bottom", None)      # scrolled back: not the live line
+
+
+def replace_keys(screen, start, end, app_cursor=False):
+    """The key presses that delete the marked cells (row, column; both included) from the line being typed
+    and leave the cursor there. None when they are not part of that line (program output, for example)."""
+    if not on_input_line(screen):
+        return None
+    cols, cy, cx = screen.columns, screen.cursor.y, min(screen.cursor.x, screen.columns)
+
+    def cell(y, x):
+        return screen.buffer[y][x].data
+
+    def filled(y):                                     # the line goes on in the next row
+        return cell(y, cols - 1) != " "
+    first = last = cy
+    while first > 0 and filled(first - 1):
+        first -= 1
+    while last < screen.lines - 1 and filled(last):
+        last += 1
+    (r1, c1), (r2, c2) = sorted((start, end))
+    if r1 < first or r2 > last:
+        return None
+    cells = [(y, x) for y in range(first, last + 1) for x in range(cols)]
+    a, b, cur = ((y - first) * cols + x for y, x in ((r1, c1), (r2, c2), (cy, cx)))
+    typed = max([i for i, (y, x) in enumerate(cells) if cell(y, x) != " "] + [cur - 1]) + 1
+    b = min(b + 1, typed)                              # not behind the end of the text
+    if b <= a:
+        return None
+    count = lambda i, j: sum(1 for y, x in cells[i:j] if cell(y, x) != "")  # noqa: E731  (wide letters: 2 cells)
+    arrow = key_bytes("Right" if b > cur else "Left", "", app_cursor=app_cursor)
+    return arrow * count(min(cur, b), max(cur, b)) + b"\x7f" * count(a, b)
+
+
+def paste_bytes(text, bracketed):
+    """Clipboard text the way a terminal hands it over. In bracketed paste the shell shows it and waits for
+    Enter; an end mark hidden in the text must not end that early (the rest would run at once)."""
+    text = text.replace("\r\n", "\n")
+    if bracketed:
+        while "\x1b[201~" in text or "\x1b[200~" in text:
+            text = text.replace("\x1b[201~", "").replace("\x1b[200~", "")
+        return b"\x1b[200~" + text.encode("utf-8") + b"\x1b[201~"
+    return text.replace("\n", "\r").encode("utf-8")
+
+
 def key_bytes(keysym, char, ctrl=False, alt=False, app_cursor=False):
     """Bytes a terminal sends for a key press."""
     if keysym in ARROWS:

@@ -4,9 +4,15 @@ GDM), plus Tapdeck's XDG autostart. Turning autologin off removes exactly what w
 SDDM and LightDM get a small drop-in file of their own; GDM's daemon.conf is edited in its
 [daemon] section (a backup is kept as daemon.conf.tapdeck-bak). Scripts run as root."""
 import getpass
+import json
 import os
 import re
 import shlex
+import shutil
+import threading
+
+from .logintheme import (login_theme_check, login_theme_on, login_theme_script,  # noqa: F401
+                         switch_to_sddm_script)
 
 USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 SDDM_FILE = "/etc/sddm.conf.d/zz-tapdeck-autologin.conf"
@@ -55,9 +61,6 @@ def current_session():
     return None
 
 
-THEME_CONF = "/etc/sddm.conf.d/zz-tapdeck-theme.conf"
-
-
 KIOSK_UUID = "tapdeck-kiosk@tapdeck"
 
 
@@ -70,45 +73,94 @@ def _kiosk_src():
     return None
 
 
+def on_gnome():
+    return "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
+
+
+def _kiosk_dest():
+    return os.path.expanduser(f"~/.local/share/gnome-shell/extensions/{KIOSK_UUID}")
+
+
+def _kiosk_version(folder):
+    try:
+        return json.loads(_read(os.path.join(folder, "metadata.json")) or "{}").get("version")
+    except ValueError:
+        return None
+
+
+def kiosk_copy():
+    """Put this Tapdeck's copy of the GNOME extension in place (new, or older than ours).
+    Returns "new" | "updated" | "same", or None when Tapdeck's own files are missing."""
+    src, dest = _kiosk_src(), _kiosk_dest()
+    if not src:
+        return None
+    had = os.path.isfile(os.path.join(dest, "extension.js"))
+    names = [f for f in ("extension.js", "metadata.json")
+             if _read(os.path.join(src, f)) != _read(os.path.join(dest, f))]
+    if names:
+        os.makedirs(dest, exist_ok=True)
+        for f in names:
+            shutil.copy(os.path.join(src, f), os.path.join(dest, f))
+    return "same" if not names else "updated" if had else "new"
+
+
+def _kiosk_note():
+    """In words, what GNOME made of the switched-on extension."""
+    from .privileged import run_user
+    rc, out = run_user(["gnome-extensions", "info", KIOSK_UUID], timeout=8)
+    if rc != 0:
+        return "starts after you log out and back in"       # Wayland: GNOME looks for new ones at login only
+    state = re.search(r"State:\s*(.+)", out)
+    state = state.group(1).strip().upper() if state else ""
+    running = re.search(r"Version:\s*(\d+)", out)
+    if (running and int(running.group(1))) != _kiosk_version(_kiosk_dest()):
+        # GNOME still has the copy from before the update (or refused that one)
+        return ("works; its update" if "ACTIVE" in state else "the updated one") + " starts after your next login"
+    if "OUT OF DATE" in state:
+        return "this GNOME version is too new for it: update Tapdeck"
+    if "ERROR" in state:
+        return "GNOME reports an error in it: update Tapdeck, then log out and back in"
+    return "works"
+
+
 def edge_block_status():
-    """{"desktop": "gnome"|"kde"|None, "on": bool} for "Block the desktop's edge swipes"."""
-    import shutil
+    """{"desktop": "gnome"|"kde"|None, "on": bool, "note": str} for "Block the desktop's edge swipes"."""
     from .privileged import run_user
     d = os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
-    if "GNOME" in d and shutil.which("gnome-extensions"):
-        rc, out = run_user(["gnome-extensions", "list", "--enabled"], timeout=8)
-        return {"desktop": "gnome", "on": rc == 0 and KIOSK_UUID in out}
+    if on_gnome() and shutil.which("gnome-extensions"):
+        # the setting, not `gnome-extensions list`: that one leaves out what waits for the next login
+        rc, out = run_user(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], timeout=8)
+        on = rc == 0 and KIOSK_UUID in out
+        return {"desktop": "gnome", "on": on, "note": _kiosk_note() if on else ""}
     if "KDE" in d:
         tool = shutil.which("kreadconfig6") or shutil.which("kreadconfig5")
         if tool:
             rc, out = run_user([tool, "--file", "kwinrc", "--group", "TouchEdges", "--key", "Top"], timeout=5)
-            return {"desktop": "kde", "on": out.strip() == "None"}
-    return {"desktop": None, "on": False}
+            return {"desktop": "kde", "on": out.strip() == "None", "note": ""}
+    return {"desktop": None, "on": False, "note": ""}
 
 
 def edge_block(on):
-    """Turn the desktop's touch edge swipes off (on=True) or back on. Returns (ok, message)."""
-    import shutil
+    """Turn the desktop's touch edge swipes off (on=True) or back on. Returns (ok, message).
+    On GNOME this is the Tapdeck kiosk extension, which in on-top mode also hides the bars."""
     from .privileged import run_user
     st = edge_block_status()
     if st["desktop"] == "gnome":
         if on:
-            src = _kiosk_src()
-            if not src:
+            if not kiosk_copy():
                 return False, "the Tapdeck kiosk extension files are missing (update Tapdeck)"
-            dest = os.path.expanduser(f"~/.local/share/gnome-shell/extensions/{KIOSK_UUID}")
-            os.makedirs(dest, exist_ok=True)
-            for f in ("metadata.json", "extension.js"):
-                shutil.copy(os.path.join(src, f), os.path.join(dest, f))
             run_user(["gsettings", "set", "org.gnome.shell", "disable-user-extensions", "false"], timeout=5)
             rc, out = run_user(["gnome-extensions", "enable", KIOSK_UUID], timeout=8)
             if rc != 0:
                 # a new extension is only found after logging in again (Wayland); enable it then
-                _add_enabled_extension(KIOSK_UUID)
+                _list_extension("disabled-extensions", False)
+                _list_extension("enabled-extensions", True)
                 return True, "On after you log out and back in"
             return True, "Desktop swipes are off"
         rc, out = run_user(["gnome-extensions", "disable", KIOSK_UUID], timeout=8)
-        return rc == 0, "Desktop swipes are back" if rc == 0 else out.strip()[-100:]
+        if rc != 0:                                     # not known to GNOME yet: take it off the list
+            _list_extension("enabled-extensions", False)
+        return True, "Desktop swipes are back"
     if st["desktop"] == "kde":
         tool = shutil.which("kwriteconfig6") or shutil.which("kwriteconfig5")
         args = [tool, "--file", "kwinrc", "--group", "TouchEdges", "--key", "Top"]
@@ -121,29 +173,48 @@ def edge_block(on):
     return False, "only for GNOME and KDE"
 
 
-def _add_enabled_extension(uuid):
+def _list_extension(key, listed):
+    """Put the kiosk extension on one of GNOME's extension lists, or take it off."""
     from .privileged import run_user
-    rc, out = run_user(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], timeout=5)
-    if rc != 0 or uuid in out:
+    rc, out = run_user(["gsettings", "get", "org.gnome.shell", key], timeout=5)
+    if rc != 0 or (KIOSK_UUID in out) == listed:
         return
-    items = re.findall(r"'([^']+)'", out) + [uuid]
-    run_user(["gsettings", "set", "org.gnome.shell", "enabled-extensions",
+    items = [i for i in re.findall(r"'([^']+)'", out) if i != KIOSK_UUID] + ([KIOSK_UUID] if listed else [])
+    run_user(["gsettings", "set", "org.gnome.shell", key,
               "[" + ", ".join(f"'{i}'" for i in items) + "]"], timeout=5)
 
 
-def login_theme_on():
-    return os.path.exists(THEME_CONF)
+_follow_lock = threading.Lock()
 
 
-def login_theme_script(on, src_dir):
-    """Root script: install/select the Tapdeck SDDM theme, or go back to the previous theme."""
-    q = shlex.quote
-    if not on:
-        return f"rm -f {q(THEME_CONF)}"
-    return (f"mkdir -p /usr/share/sddm/themes/tapdeck && cp {q(src_dir)}/* /usr/share/sddm/themes/tapdeck/ && "
-            "(command -v sddm-greeter-qt6 >/dev/null && ! grep -q '^QtVersion' /usr/share/sddm/themes/tapdeck/metadata.desktop "
-            "&& echo QtVersion=6 >> /usr/share/sddm/themes/tapdeck/metadata.desktop || true) && "
-            f"mkdir -p /etc/sddm.conf.d && printf '[Theme]\\nCurrent=tapdeck\\n' > {q(THEME_CONF)}")
+def follow_on_top(on, owner):
+    """The desktop's own bars go away together with on-top mode, and come back with it. Runs at every
+    start too, which keeps the installed extension as new as Tapdeck.
+    owner = who switched the GNOME extension on: "" nobody, "on_top" this function, "user" the switch
+    in Startup; "off" = the user switched it off, so it stays off.
+    Returns (owner, message for the user or "")."""
+    from . import bars
+    with _follow_lock:                  # two quick taps on the switch: one after the other
+        st = edge_block_status()
+        if st["desktop"] != "gnome":
+            bars.take_over() if on else bars.give_back()
+            return owner, ""
+        copied = kiosk_copy() if st["on"] else None
+        if on and owner != "off":
+            if st["on"]:
+                return owner or "user", ("The update of Tapdeck's GNOME extension starts after your next login"
+                                         if copied == "updated" else "")
+            fresh = not os.path.isdir(_kiosk_dest())
+            if owner == "on_top" and not fresh:
+                return "off", ""        # switched off in GNOME's Extensions app: that counts as well
+            ok, msg = edge_block(True)
+            if not ok:
+                return owner, msg
+            return "on_top", "The desktop's bars go away after your next login" if fresh else ""
+        if not on and owner == "on_top":
+            edge_block(False)
+            return "", ""
+        return owner, ""
 
 
 def autologin_status():

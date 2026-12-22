@@ -1,0 +1,35 @@
+DF(1)                            User Commands                           DF(1)
+
+NAME
+       df - report file system space usage
+
+SYNOPSIS
+       df [OPTION]... [FILE]...
+
+DESCRIPTION
+       This  manual  page documents the GNU version of df.
+
+OPTIONS
+       Show information about the file system on which each FILE resides, or all file systems by default.
+
+       -a, --all
+              include pseudo, duplicate, inaccessible file systems
+
+       -B, --block-size=SIZE
+              scale sizes by SIZE before printing them; e.g., '-BM' prints sizes in units of 1,048,576 bytes
+
+       -h, --human-readable
+              print sizes in powers of 1024 (e.g., 1023M)
+
+       -t, --type=TYPE
+              limit listing to file systems of type TYPE
+
+       --help display this help and exit
+
+EXAMPLES
+       df -h /home
+
+AUTHOR
+       Written by Torbjorn Granlund, David MacKenzie, and Paul Eggert.
+
+GNU coreutils 9.7                 June 2025                              DF(1)

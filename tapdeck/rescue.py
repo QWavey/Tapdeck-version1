@@ -54,6 +54,11 @@ def claim_single_instance():
                 ended = True
             if time.monotonic() > deadline:
                 fh.close()
+                try:
+                    # a handler instead of "ignore": programs started from now on don't inherit it
+                    signal.signal(signal.SIGHUP, lambda *_a: None)
+                except (ValueError, OSError):
+                    pass
                 return                             # never hang the start-up on this
             time.sleep(0.2)
     fh.seek(0)

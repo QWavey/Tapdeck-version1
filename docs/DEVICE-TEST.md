@@ -73,7 +73,9 @@ tapdeck --windowed
 - [ ] Drag down from the status bar: the panel follows the finger; let go halfway → opens; small slow drag → slides back.
 - [ ] Wi-Fi off → Update page says "No internet connection" with Open Wi-Fi.
 - [ ] Update → Advanced → Check automatically is on; a notice appears when a new Tapdeck release exists (within 3 h, first check ~90 s after start).
-- [ ] System → Startup → Advanced → Tapdeck login screen on, log out: the login screen is Tapdeck-styled and still asks for user and password. If it looks wrong: switch it off again (or `sudo rm /etc/sddm.conf.d/zz-tapdeck-theme.conf`).
+- [ ] System → Startup → Advanced → Tapdeck login screen on: no orange text under the switch (if there is, it says what is wrong; tap Repair). Log out: big clock, gold **Log in** button, user and password are asked for. Tap the password: the keyboard slides in under the fields. Log in with it.
+- [ ] On the login screen: the ▾ in the user field lists the users, the desktop button lists GNOME / Plasma / Xfce, the power button asks again before it restarts.
+- [ ] Switch it off, log out: the login screen from before is back.
 
 ## 9. New in 1.10
 - [ ] Update from 1.9: after the restart a "Updated to Tapdeck 1.10.0" list appears; tap closes it. No setup wizard.

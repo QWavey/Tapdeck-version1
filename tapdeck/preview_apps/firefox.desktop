@@ -3,5 +3,6 @@ Type=Application
 Name=Firefox ESR
 Comment=Web browser
 Exec=firefox-esr %u
+Icon=tapdeck-globe
 Terminal=false
 Categories=Network;WebBrowser;

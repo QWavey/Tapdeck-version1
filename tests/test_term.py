@@ -94,6 +94,50 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(s.buffer[0][2].fg, "brightgreen")
 
 
+class PasteTests(unittest.TestCase):
+    def test_hidden_end_mark_cannot_run_the_rest(self):
+        evil = "ls\x1b[20\x1b[201~1~\nrm x\r\n"
+        out = term.paste_bytes(evil, True)
+        self.assertEqual(out.count(b"\x1b[201~"), 1)
+        self.assertTrue(out.endswith(b"rm x\n\x1b[201~"))
+        self.assertEqual(term.paste_bytes("a\r\nb", False), b"a\rb")
+
+
+@unittest.skipIf(term.pyte is None, "needs pyte")
+class ReplaceTests(unittest.TestCase):
+    """Marked text on the line being typed is deleted with the keys a person would press."""
+    PROMPT = "\x1b[?2004h$ "
+
+    def keys(self, text, start, end, before="old output\r\n", cols=20, tail=""):
+        screen = term._screen(cols, 6)
+        term.pyte.Stream(screen).feed(before + self.PROMPT + text + tail)
+        return term.replace_keys(screen, start, end)
+
+    def test_word_in_the_middle(self):
+        # "$ ping old now", cursor at the end (column 14), marked "old" (7-9)
+        self.assertEqual(self.keys("ping old now", (1, 7), (1, 9)), b"\x1b[D" * 4 + b"\x7f" * 3)
+
+    def test_last_word_and_marked_past_the_end(self):
+        self.assertEqual(self.keys("ping old", (1, 7), (1, 9)), b"\x7f" * 3)
+        self.assertEqual(self.keys("ping old", (1, 7), (1, 19)), b"\x7f" * 3)
+
+    def test_cursor_left_of_the_marking(self):
+        self.assertEqual(self.keys("ping old", (1, 7), (1, 9), tail="\x1b[8D"), b"\x1b[C" * 8 + b"\x7f" * 3)
+
+    def test_wrapped_line(self):
+        # 2 + 24 letters on a 20 wide screen: the last 6 are in the next row
+        self.assertEqual(self.keys("a" * 24, (1, 18), (2, 1)), b"\x1b[D" * 4 + b"\x7f" * 4)
+
+    def test_wide_letters_count_once(self):
+        self.assertEqual(self.keys("a漢字 b", (1, 3), (1, 6)), b"\x1b[D" * 2 + b"\x7f" * 2)
+
+    def test_output_and_programs_are_left_alone(self):
+        self.assertIsNone(self.keys("ping", (0, 0), (0, 2)), "output")
+        self.assertIsNone(self.keys("ping", (1, 8), (1, 12)), "only empty space")
+        self.assertIsNone(self.keys("ping", (1, 2), (1, 5), tail="\x1b[?1049h"), "a full-screen program")
+        self.assertIsNone(self.keys("ping", (1, 2), (1, 5), tail="\x1b[?2004l"), "a command is running")
+
+
 @unittest.skipUnless(os.name == "posix" and term.pyte is not None, "needs a pty (Linux)")
 class RealShellTests(unittest.TestCase):
     """A real shell in a pty, keys translated the way the terminal page does it (catches mistakes
@@ -114,6 +158,38 @@ class RealShellTests(unittest.TestCase):
             self.assertTrue(any(line.strip() == "td-42" for line in sess.screen.display), sess.screen.display)
         finally:
             sess.close()
+
+    def test_replace_a_marked_word(self):
+        import shutil
+        import time
+        for shell in ("bash --norc --noprofile -i", "zsh -f -i"):
+            if not shutil.which(shell.split()[0]):
+                continue
+            with self.subTest(shell):
+                sess = term.Session("Shell", shell, cols=60, rows=10)
+
+                def see(text):
+                    end = time.monotonic() + 5
+                    while not any(text in line for line in sess.screen.display):
+                        self.assertLess(time.monotonic(), end, sess.screen.display)
+                        time.sleep(0.05)
+                    return next((y, line.index(text)) for y, line in enumerate(sess.screen.display) if text in line)
+                try:
+                    end = time.monotonic() + 5
+                    while not sess.bracketed_paste() and time.monotonic() < end:
+                        time.sleep(0.05)
+                    sess.write(b"echo one two-$((40+2)) three")
+                    y, x = see("two-")
+                    see("three")
+                    keys = term.replace_keys(sess.screen, (y, x), (y, x + 12), app_cursor=sess.app_cursor())
+                    self.assertIsNotNone(keys)
+                    sess.write(keys + term.paste_bytes("new-$((6*7))", True))
+                    see("one new-$((6*7)) three")
+                    sess.write(b"\r")
+                    see("one new-42 three")
+                    self.assertIsNone(term.replace_keys(sess.screen, (y, 0), (y, 3)), "the old line is output now")
+                finally:
+                    sess.close()
 
 
 @unittest.skipUnless(os.name == "posix" and term.pyte is not None, "needs a pty (Linux)")

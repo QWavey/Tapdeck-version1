@@ -34,7 +34,14 @@ DEFAULTS = {
     "tile_order": [],          # home tile labels in the user's order (others follow in default order)
     "hide_cursor": True,
     "tap_sound": "medium",      # off | low | medium | high
+    "key_sounds": True,         # typing sounds (physical and on-screen keyboard), as loud as the tap sound
     "osk_asked": False,
+    "update_seen": "",          # end of the last system update whose result was shown
+    "saver_secs": 300,          # Tapdeck's own screen saver after this many quiet seconds (0 = never)
+    "saver_lock": False,        # ask for the password when the screen saver ends
+    "keep_cool": True,          # the desktop's invisible background work pauses while Tapdeck runs (cool.py)
+    "power_button": "ask",      # ask | poweroff | sleep | reboot | system (= leave it to the desktop)
+    "power_asked": False,       # the one-time offer to set up the power button was shown
     "auto_update": True,
     "auto_install": False,
     "viewer_font": 14,
@@ -49,7 +56,11 @@ DEFAULTS = {
     "apps_in": "tapdeck",      # tapdeck | desktop : where terminal apps open
     "term_font": 15,        # hidden while full screen
     "on_top": False,           # full screen above every other window (steps aside for launched apps)
+    "bars_in_apps": False,     # GNOME: the desktop's bars are back while an app is in front of Tapdeck
+    "kiosk": "",               # who switched the GNOME extension on: "" | on_top | user | off (see startup.py)
     "github_token": "",        # only needed while the repository is private and gh is not logged in
+    "forms": [],               # saved command forms: {"name", "tool", "sub", "values", "root", "cwd"}
+    "form_last": {},           # program -> the values its form had when it ran last (never passwords)
     "app_opts": {},            # app id -> {"root": bool, "hold": "auto"|"wait", "args": str}
 }
 

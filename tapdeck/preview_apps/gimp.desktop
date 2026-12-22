@@ -3,5 +3,6 @@ Type=Application
 Name=GIMP
 Comment=Image editor
 Exec=gimp %U
+Icon=tapdeck-paint
 Terminal=false
 Categories=Graphics;2DGraphics;

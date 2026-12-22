@@ -30,6 +30,7 @@ def status():
     st["powered"] = bool(re.search(r"Powered:\s*yes", out))
     m = re.search(r"Alias:\s*(.+)", out) or re.search(r"Name:\s*(.+)", out)
     st["name"] = m.group(1).strip() if m else None
+    st["connected"] = _list("Connected") if st["powered"] else []
     return st
 
 

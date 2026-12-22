@@ -8,13 +8,14 @@ from . import files as files_mod
 from .pages_conn import BluetoothPage, UpdatePage, WifiPage
 from .pages_extra import DisplayPage, MonitorPage
 from .pages_files import FilesPage
+from .pages_form import FormMixin
 from .pages_term import TerminalPage
 from . import term as termmod
 from .settings import ACCENTS, THEMES
 from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, draw_icon
 
 
-class MainPages:
+class MainPages(FormMixin):
     # ------------------------------------------------------------ shared pieces
     def header(self, title, sub=""):
         h = tk.Frame(self.body, bg=self.pal["bg"])
@@ -64,16 +65,21 @@ class MainPages:
 
     def app_row(self, parent, app, sub=None):
         fav = app.id in self.s["favourites"]
-        Row(parent, self.pal, app.name, sub if sub is not None else app.comment, icon="star" if fav else "term",
-            font=self.f_bold, small=self.f_small, command=lambda a=app: self.go("app", app_id=a.id),
-            on_long=lambda a=app: self.app_menu(a), height=64, width=500).pack(fill="x")
+        row = Row(parent, self.pal, app.name, sub if sub is not None else app.comment, icon="term",
+                  right_text="★" if fav else "", font=self.f_bold, small=self.f_small,
+                  command=lambda a=app: self.go("app", app_id=a.id),
+                  on_long=lambda a=app: self.app_menu(a), height=64, width=500)
+        row.pack(fill="x")
+        self.icons.show(row, app.icon, Row.PICTURE, row.set_picture)
 
     def app_menu(self, app):
         fav = app.id in self.s["favourites"]
         self.sheet(app.name, app.comment or app.command(), [
             ("Open", "primary", lambda: self.launch(app)),
             ("Remove from favourites" if fav else "Add to favourites", "normal", lambda: self.toggle_fav(app)),
-            ("Details", "normal", lambda: self.go("app", app_id=app.id))])
+            ("Details", "normal", lambda: self.go("app", app_id=app.id))]
+            + ([("Open as form", "normal", lambda: self.open_form(app.program()))] if app.terminal and app.program() else []),
+            picture=self.icons.get(app.icon, Row.PICTURE))
 
     def toggle_fav(self, app, quiet=False):
         favs = [x for x in self.s["favourites"] if x != app.id]
@@ -303,7 +309,8 @@ class MainPages:
                  ("bt", "Bluetooth", "power & devices", lambda: self.go("bluetooth")),
                  ("update", "Update", upd, lambda: self.go("update")),
                  ("chart", "Monitor", "CPU, heat, memory", lambda: self.go("monitor")),
-                 ("folder", "Files", "home, downloads, USB", lambda: self.go("files"))]
+                 ("folder", "Files", "home, downloads, USB", lambda: self.go("files")),
+                 ("form", "Command forms", "any program, by touch", lambda: self.go("forms"))]
         for c in self.cats:
             tiles.append((c.icon, c.label, self._n(len(c.apps)), lambda c=c: self.go("category", key=c.key)))
         tiles.append(("sliders", "System", "look, setup, power", lambda: self.go("system")))
@@ -353,7 +360,7 @@ class MainPages:
         self.sheet(label, "Arrange the home screen", acts)
 
     def home_tile_names(self):
-        return (["Favourites", "Wi-Fi", "Bluetooth", "Update", "Monitor", "Files"] + [c.label for c in self.cats])
+        return (["Favourites", "Wi-Fi", "Bluetooth", "Update", "Monitor", "Files", "Command forms"] + [c.label for c in self.cats])
 
     def page_favourites(self):
         favs = [a for a in self.apps if a.id in self.s["favourites"]]
@@ -405,7 +412,17 @@ class MainPages:
         top = tk.Canvas(box, height=56, bg=p["bg"], highlightthickness=0)
         top.pack(fill="x")
         draw_icon(top, "term", 0, 8, 40, p["acc"])
-        top.create_text(56, 28, text=app.name, anchor="w", fill=p["fg"], font=self.f_title)
+
+        def picture(img):
+            top.delete("all")
+            top.picture = img            # Tk itself keeps no reference
+            top.create_image(20, 28, image=img)
+            title()
+
+        def title():
+            top.create_text(56, 28, text=app.name, anchor="w", fill=p["fg"], font=self.f_title)
+        title()
+        self.icons.show(top, app.icon, 40, picture)
         if app.comment:
             tk.Label(box, text=app.comment, bg=p["bg"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
                      wraplength=580).pack(fill="x", pady=(4, 0))
@@ -414,6 +431,10 @@ class MainPages:
         tk.Label(box, text="$ " + self.app_command(app), bg=p["tile"], fg=p["fg"],
                  font=("DejaVu Sans Mono", self.f_small[1]), anchor="w", justify="left", wraplength=580,
                  padx=10, pady=8).pack(fill="x", pady=(10, 0))
+        if app.terminal and app.program():
+            Row(box, p, "Open as form", f"the options of {app.program()} as switches and fields", icon="form", font=self.f_bold,
+                small=self.f_small, height=60, width=500,
+                command=lambda: self.open_form(app.program())).pack(fill="x", pady=(8, 0))
 
         def adv(body):
             o = self.app_opts(app)
@@ -453,6 +474,8 @@ class MainPages:
         ("brightness screen display rotate rotation blank timeout", "Display", "brightness, rotation", "image", "go", ("display",)),
         ("volume sound audio mute quick", "Quick settings", "Wi-Fi, Bluetooth, brightness, volume", "chev", "quick", ()),
         ("files folder usb eject trash downloads", "Files", "browse, USB eject", "folder", "go", ("files",)),
+        ("command forms form tool cli options arguments gui program", "Command forms", "any program as a touch form", "form", "go",
+         ("forms",)),
         ("theme colour color dark light accent font text size tiles", "Look & feel", "theme, colours, tiles", "palette", "go", ("sys_look",)),
         ("terminal konsole xterm shell", "Terminal settings", "which terminal", "term", "go", ("sys_term",)),
         ("reboot restart shutdown power off lock logout log out", "Power", "reboot, power off, lock", "power", "go", ("sys_power",)),
@@ -625,8 +648,8 @@ class MainPages:
     def page_bluetooth(self):
         self.current_page = BluetoothPage(self)
 
-    def page_files(self, path=None):
-        self.current_page = FilesPage(self, path)
+    def page_files(self, path=None, pick=None):
+        self.current_page = FilesPage(self, path, pick)
 
     SHORTCUTS = [
         ("Ctrl+Alt+R", "restart Tapdeck (also when it hangs)"),
@@ -678,6 +701,7 @@ class MainPages:
             ("bt", "Bluetooth", "power and devices", lambda: self.go("bluetooth")),
             ("update", "Update system", "apt update, full-upgrade, autoremove, clean", lambda: self.go("update")),
             ("chart", "System monitor", "CPU, temperature, memory, storage, processes", lambda: self.go("monitor")),
+            ("form", "Command forms", "any command-line program as a touch form", lambda: self.go("forms")),
             ("term", "Terminal", "which terminal, what happens when an app ends", lambda: self.go("sys_term")),
             ("setup", "PocketTerm35 setup", "display overlay, KDE, network, touch", lambda: self.go("setup")),
             ("refresh", "Reload app list", f"{len(self.apps)} apps from the desktop menu", self._reload),
@@ -728,20 +752,35 @@ class MainPages:
         tk.Frame(body, bg=p["bg"], height=4).pack()
         from . import startup as _st
         self._theme_row = SwitchRow(body, p, "Tapdeck login screen",
-                                    "SDDM theme in Tapdeck's look; still asks for user and password",
+                                    "Tapdeck's look; still asks for user and password",
                                     (not self.preview) and _st.login_theme_on(), self._login_theme,
                                     font=self.f_bold, small=self.f_small)
         self._theme_row.pack(fill="x", pady=(0, 6))
+        self._theme_note = tk.Frame(body, bg=p["bg"])      # what is wrong with it, and the way out
+        self._theme_note.pack(fill="x")
+        self._check_login_theme()
+        from . import bootsplash
+        if self.preview or bootsplash.available():
+            self._boot_row = SwitchRow(body, p, "PocketTerm boot picture", "instead of the text that scrolls by at start "
+                                       "(Esc still shows it)", (not self.preview) and bootsplash.on(), self._boot_picture,
+                                       font=self.f_bold, small=self.f_small)
+            self._boot_row.pack(fill="x", pady=(0, 6))
         self._edge_row = SwitchRow(body, p, "Block the desktop's edge swipes",
                                    "pull-down opens Tapdeck's panel, not the desktop bar", False, self._edge_block,
                                    font=self.f_bold, small=self.f_small)
         self._edge_row.pack(fill="x", pady=(0, 6))
+        SwitchRow(body, p, "Desktop bars while an app is open",
+                  "GNOME, in on-top mode. Off: only a gold pill at the bottom edge, which leads back here",
+                  self.s["bars_in_apps"], lambda on: self.s.set("bars_in_apps", on),
+                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
 
         def edge_known(st):
             if isinstance(st, dict) and self._edge_row.winfo_exists():
                 self._edge_row.switch.set(st["on"], animate=False)
                 if not st["desktop"]:
                     self._edge_row.set_sub("only for GNOME and KDE")
+                elif st.get("note"):
+                    self._edge_row.set_sub("GNOME extension, also hides the bars: " + st["note"])
         if self.preview:
             edge_known({"desktop": "gnome", "on": MainPages.preview_edge})
         else:
@@ -783,32 +822,93 @@ class MainPages:
 
         def done(res):
             ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (False, str(res))
-            if not ok and sw.winfo_exists():
+            if ok and _st.on_gnome():
+                self.s.set("kiosk", "user" if on else "off")     # your choice: on-top mode leaves it alone
+            elif not ok and sw.winfo_exists():
                 sw.set(not on)
             self.toast(msg[:100])
         self.bg(lambda: _st.edge_block(on), done)
 
+    def _check_login_theme(self):
+        """Look whether the login screen really shows Tapdeck's look; when not, say why and offer the repair."""
+        from . import startup as _st
+        if self.preview:
+            return
+        note = self._theme_note
+
+        def show(st):
+            if not note.winfo_exists() or not isinstance(st, dict):
+                return
+            for w in note.winfo_children():
+                w.destroy()
+            tk.Frame(note, bg=self.pal["bg"], height=1).pack()      # an emptied frame would keep its height
+            self._theme_state = st
+            sw = self._theme_row.switch
+            sw.disabled = not st["on"] and st["dm"] not in ("sddm", "lightdm")
+            sw.set(st["on"], animate=False)
+            if st["ok"]:
+                return
+            tk.Label(note, text=st["text"], bg=self.pal["bg"], fg="#f2a200", font=self.f_small, wraplength=580,
+                     justify="left", anchor="w").pack(fill="x", padx=4, pady=(0, 4))
+            if st["action"]:
+                label, cmd = {"repair": ("Repair", lambda: self._login_theme(True)),
+                              "switch": ("Use SDDM instead…", self._switch_to_sddm)}[st["action"]]
+                Button(note, self.pal, label, font=self.f_bold, height=56, width=260, command=cmd).pack(
+                    anchor="w", pady=(0, 8))
+        self.bg(_st.login_theme_check, show)
+
     def _login_theme(self, on):
-        import os as _os
         from . import startup as _st
         if self.preview:
             self.toast("Preview: login theme " + ("on" if on else "off"))
             return
-        src = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "data", "sddm-tapdeck")
-        if on and not _os.path.isdir(src):
-            src = _os.path.expanduser("~/.local/share/tapdeck/data/sddm-tapdeck")
-        sw = self._theme_row.switch
+        dm = (getattr(self, "_theme_state", None) or {}).get("dm") or "sddm"
+        self._run_login_theme(_st.login_theme_script(on, dm=dm),
+                              "Login screen: " + ("Tapdeck" if on else "as before") + " (after logout)")
 
-        def back():
+    def _boot_picture(self, on):
+        from . import bootsplash
+        if self.preview:
+            self.toast("Preview: boot picture " + ("on" if on else "off"))
+            return
+        sw = self._boot_row.switch
+        sw.set_busy(True)
+
+        def end(ok):
             if sw.winfo_exists():
-                sw.set(not on)
+                sw.set_busy(False)
+                if not ok:
+                    sw.set(not on)
 
         def done(rc, out):
-            if rc != 0:
-                back()
-            self.toast(("Login screen: " + ("Tapdeck" if on else "default") + " (after logout)")
-                       if rc == 0 else out.strip()[-100:])
-        self.as_root("change the login screen", _st.login_theme_script(on, src), done, on_cancel=back)
+            end(rc == 0)
+            last = (out.strip().splitlines() or ["it did not work"])[-1]
+            self.toast(("Boot picture on: you see it at the next start" if on else "Boot picture off") if rc == 0 else last[:160])
+        self.as_root("change the boot picture", bootsplash.enable_script() if on else bootsplash.disable_script(),
+                     done, on_cancel=lambda: end(False))
+
+    def _switch_to_sddm(self):
+        from . import startup as _st
+        self.confirm("Use SDDM as login screen?",
+                     "GDM is replaced by SDDM with Tapdeck's look from the next restart on (SDDM is installed when "
+                     "it is missing). You still log in with user and password. GNOME's own screen lock works only "
+                     "with GDM. Back again: sudo dpkg-reconfigure gdm3", "Use SDDM",
+                     lambda: self._run_login_theme(_st.switch_to_sddm_script(), "SDDM is used after a restart"))
+
+    def _run_login_theme(self, script, ok_text):
+        sw = self._theme_row.switch
+        sw.set_busy(True)
+
+        def end():
+            if sw.winfo_exists():
+                sw.set_busy(False)
+                self._check_login_theme()         # also puts the switch where the system really is
+
+        def done(rc, out):
+            end()
+            last = (out.strip().splitlines() or ["it did not work"])[-1]
+            self.toast(ok_text if rc == 0 else last[:160])
+        self.as_root("change the login screen", script, done, on_cancel=end)
 
     def _autologin(self, on, then=None):
         st = getattr(self, "_autologin_state", None)
@@ -911,6 +1011,9 @@ class MainPages:
         Segmented(f, p, [("off", "Off"), ("low", "Soft"), ("medium", "Medium"), ("high", "Loud")], self.s["tap_sound"],
                   lambda v: (self.s.set("tap_sound", v), v != "off" and __import__("tapdeck.sound", fromlist=["play"]).play(v)),
                   font=self.f_bold).pack(fill="x")
+        SwitchRow(f, p, "Typing sounds", "soft key sounds; backspace, enter, space and caps lock have their own",
+                  self.s["key_sounds"], lambda v: self.s.set("key_sounds", v), font=self.f_bold,
+                  small=self.f_small).pack(fill="x", pady=(4, 0))
         self._section(f, "Behaviour")
         for key, title, sub in (("animations", "Animations", "slides, switches, press feedback"),
                                 ("show_status", "Status bar", "network, temperature, clock at the top"),
@@ -984,7 +1087,8 @@ class MainPages:
                 "Reboot?", "Unsaved work in other apps is lost.", "Reboot", lambda: self._power("reboot"), danger=True)),
             ("power", "Power off", "shut the PocketTerm down", lambda: self.confirm(
                 "Power off?", "Unsaved work in other apps is lost.", "Power off", lambda: self._power("poweroff"), danger=True)),
-            ("lock", "Lock screen", "the desktop's lock screen", self._lock),
+            ("moon", "Sleep", "screen off until you touch it or press the power button", self.sleep_now),
+            ("lock", "Lock screen", "asks for your login password", self._lock),
             ("door", "Log out", "end this desktop session", lambda: self.confirm(
                 "Log out?", "All apps in this session close.", "Log out", self._logout, danger=True)),
             ("key", "Forget sudo password", "Tapdeck keeps it in memory until you quit", self._forget_pw),
@@ -995,7 +1099,18 @@ class MainPages:
             Row(f, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,
                 height=66, width=500, chevron=False).pack(fill="x")
 
+        from .powerbutton import CHOICES
+        self._section(f, "When the power button is pressed")
+        Segmented(f, p, CHOICES, self.s["power_button"], self._set_power_button, font=self.f_small, height=50).pack(fill="x")
+
         def adv(body):
+            SwitchRow(body, p, "Leave the power button to the desktop", "Tapdeck then does not notice it",
+                      self.s["power_button"] == "system",
+                      lambda v: (self._set_power_button("system" if v else "ask"), self.root.after(250, self.refresh)),
+                      font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 4))
+            Row(body, p, "Set up the power button again", "if pressing it still shows the desktop's own window", icon="power",
+                font=self.f_bold, small=self.f_small, height=62, width=500, chevron=False,
+                command=self.setup_power_button).pack(fill="x", pady=(0, 4))
             Row(body, p, "Really power off (Pi 5)", "if 'Power off' only sleeps and wakes up again", icon="power",
                 font=self.f_bold, small=self.f_small, height=62, width=500, chevron=False,
                 command=lambda: self.confirm(
@@ -1017,7 +1132,19 @@ class MainPages:
         self.as_root("change the Pi 5 power-off setting", script,
                      lambda rc, out: self.toast("Set. It applies after the next reboot." if rc == 0 else out.strip()[-110:]))
 
+    def _set_power_button(self, what):
+        before = self.s["power_button"]
+        self.s.set("power_button", what)
+        if what == "system":
+            self.stop_power_button()
+        elif before == "system" or getattr(self, "_power_btn", None) is None:
+            self.s.set("power_asked", False)        # not set up yet: offer it again
+            self.start_power_button()
+
     def _lock(self):
+        if self.can_check_password():
+            self.cover.lock_now()
+            return
         self.bg(self.session.lock, lambda r: None if r[0] else self.toast("Lock failed: " + r[1][:80]))
 
     def _logout(self):

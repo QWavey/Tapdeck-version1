@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.13.0
+- Added: press the power button and Tapdeck asks "Shut down, Sleep or Reboot?" with "Remember my decision" (change it later under System → Power). The button also wakes the screen.
+- Added: Tapdeck's own screen saver (a big clock, then the screen turns off) and lock screen with your login password. The desktop's broken one stays off while Tapdeck runs. System → Display.
+- Added: hold on empty space in the terminal for Paste. Marked text shows Copy and Replace; Replace changes the line you are typing.
+- Added: hold Wi-Fi or Bluetooth in the pull-down panel for a floating window to connect or switch, with "More settings".
+- Added: typing sounds for the real and the on-screen keyboard, different for space, backspace, Enter and Caps Lock (Look & feel → Typing sounds).
+- Added: each app shows its own icon beside its name; apps without one keep the terminal icon.
+- Added: "Keep cool" (System → Monitor, on): the desktop's file indexing and animations pause while Tapdeck runs.
+- Added: Command forms: any command-line program as a touch form with switches and fields, made from its own help text (Home → Command forms, or "Open as form" on an app).
+- Added: PocketTerm boot picture instead of the scrolling text at start (System → Startup → Advanced, off).
+- Added: on GNOME a gold pill at the bottom edge leads back to Tapdeck from any app: tap it, swipe up on it, or press the Super key.
+- Changed: new touch login screen with its own keyboard, user list and restart/power off. It still asks for user and password.
+- Changed: the pull-down panel is new: it slides over the page, no cut-off buttons and no black gaps.
+- Fixed: Kali's top bar, dock and notifications no longer show over Tapdeck when it stays on top. The old extension did not know GNOME 51, which Kali ships now. Active after the next login.
+- Fixed: the Tapdeck login screen also shows when another setting names a different one; Startup says why it doesn't show and repairs it.
+- Fixed: a USB stick that the desktop does not open by itself is opened by Tapdeck.
+- Fixed: the on-screen keyboard types where the cursor is, not always at the end.
+- Fixed: buttons that stayed dead after a password question was closed in an unusual way.
+- Fixed: Power saver did nothing on the Raspberry Pi. It now slows the processor down, also after a restart.
+- Fixed: Tapdeck itself uses almost no processor time when idle, so the device stays cooler.
+- Fixed: a failed system update ("dpkg returned an error code (1)") is repaired and continued by itself, also when you leave the page or Tapdeck closes.
+- Fixed: closing an "Advanced" part left garbled text behind.
+- Fixed: hidden marks in copied text could run a pasted command before you pressed Enter.
+
 ## 1.12.17
 - Changed: while pairing, Tapdeck reminds you to confirm on the device if it asks.
 

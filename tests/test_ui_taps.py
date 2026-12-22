@@ -12,10 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 try:
     import tkinter as tk
-    _root = tk.Tk()
-    _root.destroy()
-    HAVE_TK = True
-except Exception:
+    HAVE_TK = os.name == "nt" or bool(os.environ.get("DISPLAY"))     # (opening a test window costs seconds)
+except ImportError:
     HAVE_TK = False
 
 
@@ -402,6 +400,42 @@ class TapTests(unittest.TestCase):
         self.pump(0.2)
         self.assertFalse(bool(self.root.attributes("-topmost")))
         self.assertEqual(self.errors, [])
+
+    def test_terminal_hold_offers_paste_or_copy_and_replace(self):
+        from types import SimpleNamespace as NS
+        app = self.app
+        app.open_terminal()
+        self.pump(0.5)
+        page = app.current_page
+        sent = []
+        sess = page.session()
+        sess.write = sent.append
+        app.root.clipboard_clear()
+        app.root.clipboard_append("hello")
+        rows = sess.screen.display
+        empty = next(y for y, line in enumerate(rows) if not line.strip())
+        at = lambda y, x: NS(x=int(4 + (x + .5) * page.cw), y=int(3 + (y + .5) * page.ch))  # noqa: E731
+        page._press(at(empty, 10))
+        self.pump(0.6)
+        self.assertIsNotNone(page._paste_btn)
+        self.assertIsNone(page._sel)
+        page._drag(NS(x=at(empty, 10).x + 5, y=at(empty, 10).y))       # a finger is never still
+        page._release(at(empty, 10))
+        self.assertIsNotNone(page._paste_btn, "stays after the finger is up")
+        page._paste_btn.command()
+        self.assertEqual((sent, page._paste_btn), ([b"hello"], None))
+        page._press(at(0, 2))
+        self.pump(0.6)
+        page._release(at(0, 2))
+        self.assertIsNotNone(page._sel)
+        self.assertTrue(page._mark_btn.winfo_ismapped() or page._mark_btn.winfo_manager())
+        page._replace_mark()                                          # output: nothing is typed
+        self.assertEqual((sent, page._sel), ([b"hello"], None))
+        page._press(at(empty, 10))
+        self.pump(0.6)
+        page._press(at(empty, 3))                                     # a tap elsewhere closes Paste
+        page._release(at(empty, 3))
+        self.assertIsNone(page._paste_btn)
 
     def test_terminal_exit_closes_tab_and_root_marker(self):
         from tapdeck import term

@@ -54,6 +54,7 @@ class App:
     terminal: bool
     categories: list = field(default_factory=list)
     path: str = ""
+    icon: str = ""        # name in the icon theme, or a file (appicons.py finds and loads it)
 
     @property
     def letter(self):
@@ -160,6 +161,7 @@ def load_apps(dirs=None):
                 terminal=e.get("Terminal", "").lower() == "true",
                 categories=[c for c in e.get("Categories", "").split(";") if c],
                 path=os.path.join(d, fn),
+                icon=e.get("Icon", ""),
             ))
     apps.sort(key=lambda a: a.name.lower())
     return apps
