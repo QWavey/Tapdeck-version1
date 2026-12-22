@@ -13,6 +13,8 @@ import threading
 import time
 import unicodedata
 
+from .terminal import home_folder
+
 try:
     import pyte
 except ImportError:
@@ -134,10 +136,36 @@ class Screen(pyte.Screen if pyte else object):
         super().reset()
         self.g1_charset = self.g0_charset        # both plain, like xterm: a stray SO byte garbles nothing
 
+    def save_cursor(self):
+        self.savepoints.clear()                  # one place, like xterm (pyte stacks them)
+        super().save_cursor()
+
     def restore_cursor(self):
         hidden = self.cursor.hidden              # visible or not is a mode, not part of the saved cursor
+        saved = self.savepoints[-1] if self.savepoints else None
+        if saved:                                # stays saved: status lines restore it again and again
+            saved = saved._replace(cursor=copy.copy(saved.cursor))
         super().restore_cursor()
+        if saved:
+            self.savepoints.append(saved)
+            if mo.DECOM not in self.mode:        # (pyte moves it into the scroll region; apt saves it below)
+                self.cursor.y = min(saved.cursor.y, self.lines - 1)
         self.cursor.hidden = hidden
+
+    def set_margins(self, top=None, bottom=None):
+        if top is None:                          # pyte itself, after a resize
+            super().set_margins()
+        else:                                    # 0 or left out = the edge of the screen (ESC[;r, ESC[r)
+            super().set_margins(top or 1, bottom or self.lines)
+
+    def cursor_up(self, count=None):
+        # the region only stops a cursor that is inside it (pyte pulled one from outside into it)
+        top, y = self._region()[0], self.cursor.y
+        self.cursor.y = max(y - (count or 1), top if y >= top else 0)
+
+    def cursor_down(self, count=None):
+        bottom, y = self._region()[1], self.cursor.y
+        self.cursor.y = min(y + (count or 1), bottom if y <= bottom else self.lines - 1)
 
     # ---------------- moving lines
     def _region(self):
@@ -151,6 +179,11 @@ class Screen(pyte.Screen if pyte else object):
         for y, line in enumerate(rows, top):
             if line is not None:
                 self.buffer[y] = line
+        bg = self.cursor.attrs.bg
+        if bg != "default":                      # new lines get the background colour (vim relies on it)
+            blank = self.default_char._replace(bg=bg)
+            for y in range(bottom + 1 - n, bottom + 1) if n > 0 else range(top, top - n):
+                self.buffer[y].update(dict.fromkeys(range(self.columns), blank))
 
     def scroll_up(self, count=1):
         top, bottom = self._region()
@@ -209,6 +242,7 @@ class Screen(pyte.Screen if pyte else object):
                 if wrap:
                     if x < cols:                 # one cell left, too small for a wide character: stays empty
                         line[x] = cur.attrs._replace(data="")
+                    line.wrapped = cols          # goes on in the next row: copied as one line
                     self.carriage_return()
                     self.linefeed()
                     line, x = self.buffer[cur.y], 0
@@ -278,6 +312,9 @@ class Screen(pyte.Screen if pyte else object):
 
     def erase_in_line(self, how=0, *args, **kwargs):
         super().erase_in_line(how)
+        line = self.buffer[self.cursor.y]
+        if how != 1 and getattr(line, "wrapped", 0):
+            line.wrapped = 0                     # its end is gone
         self._mend()
 
     def erase_in_display(self, how=0, *args, **kwargs):
@@ -328,6 +365,8 @@ class Stream(pyte.ByteStream if pyte else object):
         self._basic = {ch: getattr(screen, name) for ch, name in self.basic.items()}
         self._commands = {ch: getattr(screen, name) for ch, name in dict(
             self.csi, S="scroll_up", T="scroll_down", b="repeat", Z="back_tab").items()}
+        self._commands["s"] = lambda *numbers: screen.save_cursor()            # the other way to write ESC 7
+        self._commands["u"] = lambda *numbers: screen.restore_cursor()         # and ESC 8
 
     def select_other_charset(self, code):
         pass                                     # always UTF-8
@@ -491,10 +530,10 @@ class _View:
             self.dirty = True
 
     def to_live(self):
-        """You typed: show the place where it appears."""
-        if self.screen.back:
+        """You typed: show the place where it appears, and what comes next (a marking pins the view)."""
+        if self.screen.back or self.screen.held:
             with self.lock:
-                self.screen.back = 0
+                self.screen.back, self.screen.held = 0, None
                 self.dirty = True
 
 
@@ -510,6 +549,7 @@ class Session(_View):
         self.title, self.command = title, command
         self.cols, self.rows = cols, rows
         self.on_exit = on_exit
+        cwd = cwd or home_folder()
         self.lock = threading.Lock()
         self.screen = _screen(cols, rows)
         self.stream = _stream(self.screen)
@@ -528,7 +568,7 @@ class Session(_View):
             master, slave = os.openpty()
             try:
                 self._proc = subprocess.Popen([setsid, "-c"] + argv, stdin=slave, stdout=slave, stderr=slave,
-                                              env=env, cwd=cwd or None, close_fds=True)
+                                              env=env, cwd=cwd, close_fds=True)
             except BaseException:
                 os.close(master)                  # e.g. the folder is gone (USB stick unplugged)
                 raise
@@ -874,7 +914,9 @@ def replace_keys(screen, start, end, app_cursor=False):
         return None
     cells = [(y, x) for y in range(first, last + 1) for x in range(cols)]
     a, b, cur = ((y - first) * cols + x for y, x in ((r1, c1), (r2, c2), (cy, cx)))
-    typed = max([i for i, (y, x) in enumerate(cells) if cell(y, x) != " "] + [cur - 1]) + 1
+    # (grey: zsh's suggestion for the rest of the line. It is not typed, and Right would accept all of it)
+    typed = max([i for i, (y, x) in enumerate(cells) if cell(y, x) != " " and
+                 screen.buffer[y][x].fg not in ("999999", "brightblack")] + [cur - 1]) + 1
     b = min(b + 1, typed)                              # not behind the end of the text
     if b <= a:
         return None

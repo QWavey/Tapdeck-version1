@@ -58,6 +58,13 @@ def notify_launch():
 RUN_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or os.path.expanduser("~/.cache"), "tapdeck")
 
 
+def home_folder():
+    """Where programs start. Tapdeck itself runs in its program folder: files a program saves must not land
+    there (an update or uninstall would delete them). None when there is no home folder."""
+    home = os.path.expanduser("~")
+    return home if os.path.isdir(home) else None
+
+
 def installed_terminals():
     return [t for t in TERMINALS if shutil.which(t)]
 
@@ -89,6 +96,8 @@ def build_script(title, command, hold="auto"):
         # first, not last: a command with `exec` or a closed window never gets to the end (bash keeps the
         # open file, so it can go already)
         'rm -f -- "$0"',
+        # home, also in a terminal that is running already and opens the window in a folder of its own
+        "cd 2>/dev/null",
         f"printf '\\033]0;%s\\007' {q_title}",
         "start=$SECONDS",
         command,
@@ -138,7 +147,7 @@ def open_in_terminal(title, command, preferred="auto", hold="auto"):
     script = write_script(title, command, hold)
     argv = TERMINALS[term] + [script]
     try:
-        subprocess.Popen(argv, start_new_session=True,
+        subprocess.Popen(argv, start_new_session=True, cwd=home_folder(),
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as exc:
         return False, f"Could not start {term}: {exc}"
@@ -151,9 +160,9 @@ def open_shell(preferred="auto"):
 
 
 def run_detached(argv):
-    """Start a program without a terminal (used for power actions)."""
+    """Start a program without a terminal (apps with a window of their own)."""
     try:
-        subprocess.Popen(argv, start_new_session=True,
+        subprocess.Popen(argv, start_new_session=True, cwd=home_folder(),
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
     except OSError:

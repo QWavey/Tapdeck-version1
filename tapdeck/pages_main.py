@@ -176,7 +176,7 @@ class MainPages(FormMixin):
             return None
         self.sessions.append(sess)
         if len(self.sessions) > 6:                 # keep the tab row short: drop the oldest finished one
-            done = [x for x in self.sessions if not x.alive]
+            done = [x for x in self.sessions[:-1] if not x.alive]      # (never the new one)
             if done:
                 self.term_close(done[0])          # closes it properly (and keeps its log, if wanted)
         self.term_cur = self.sessions.index(sess)
@@ -210,8 +210,8 @@ class MainPages(FormMixin):
             self.term_cur -= 1                   # the tab in front stays in front
         self.term_cur = max(0, min(self.term_cur, len(self.sessions) - 1))
         if self.stack and self.stack[-1][0] == "terminal":
-            if self.sessions:
-                self.refresh()
+            if self.sessions or self.overlay or self.cover.open():
+                self.refresh()                   # (Back would only close what is on top; a new shell starts)
             else:
                 self.back()
 
@@ -266,6 +266,9 @@ class MainPages(FormMixin):
             return
         i = self.sessions.index(sess) if sess in self.sessions else len(self.sessions)
         self.term_close(sess)
+        if getattr(sess, "restart", None):       # it knows better (the update has to be downloaded again)
+            sess.restart()
+            return
         new = self.term_new(sess.title, sess.command, show=False)
         if new and new in self.sessions:
             self.sessions.remove(new)

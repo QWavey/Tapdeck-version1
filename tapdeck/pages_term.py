@@ -1,5 +1,6 @@
 """Terminal page: renders a term.Session (pyte screen) on a Canvas, with session tabs, a touch
 key row (Esc, Tab, Ctrl, Alt, arrows) and the on-screen keyboard. Physical keys go straight in."""
+import re
 import sys
 import tkinter as tk
 import tkinter.font as tkfont
@@ -16,10 +17,12 @@ PALETTE = {
     "blue": "#8cc8ff", "magenta": "#ff79c6", "cyan": "#6fe3d6", "white": "#e8e6e1",
     "brightblack": "#80848c", "brightred": "#ff8a8a", "brightgreen": "#5fd38a", "brightbrown": "#ffe07a",
     "brightyellow": "#ffe07a", "brightblue": "#a9d6ff", "brightmagenta": "#ff9ad5", "brightcyan": "#9af0e6",
-    "brightwhite": "#ffffff",
+    "brightwhite": "#ffffff", "bfightmagenta": "#ff9ad5",       # (pyte's own spelling, for the background)
 }
 KEYROW = [("Esc", "Escape"), ("Tab", "Tab"), ("Ctrl", "ctrl"), ("Alt", "alt"), ("↑", "Up"), ("↓", "Down"),
           ("←", "Left"), ("→", "Right"), ("|", "|"), ("-", "-"), ("/", "/"), ("~", "~")]
+# "cd /folder && " in front of a command
+CD = re.compile(r"""(?:cd (?:'[^']*'|"[^"]*"|\\.|[^\s'"\\;&|])+ *(?:&&|;) *)*""")
 
 
 def colour(value, default):
@@ -33,6 +36,8 @@ def colour(value, default):
 
 
 class TerminalPage:
+    _y0, _moved = None, True                     # no finger down yet (it can still rest there from the page before)
+
     def __init__(self, app):
         self.app = app
         p = app.pal
@@ -90,13 +95,14 @@ class TerminalPage:
         a, p = self.app, self.app.pal
         for w in self.top.winfo_children():
             w.destroy()
-        # up to 4 tabs fit: show the window of 4 that contains the current session
-        first = max(0, min(a.term_cur - 3, len(a.sessions) - 4))
+        self._alive = [s.alive for s in a.sessions]
+        # up to 4 tabs fit: the current one with a neighbour on each side, so every tab can be reached
+        first = max(0, min(a.term_cur - 1, len(a.sessions) - 4))
         for i, s in list(enumerate(a.sessions))[first:first + 4]:
             title = (s.title[:12] + "…") if len(s.title) > 13 else s.title
             if not s.alive:
                 title += " ✓" if s.exit_code == 0 else " ✗"
-            elif getattr(s, "is_root", False):
+            elif getattr(s, "is_root", False) and not title.startswith("# "):
                 title = "# " + title            # running as root
             Button(self.top, p, title, kind="primary" if i == a.term_cur else "normal", font=a.f_small,
                    height=36, width=92, bg=CHROME, command=lambda i=i: self._switch(i),
@@ -186,21 +192,24 @@ class TerminalPage:
         a, s = self.app, self.session()
         if s is None:
             return
-        if s.alive and getattr(s, "is_root", False):
+        # sudo goes behind a "cd": that is no program, sudo can't run it
+        cmd = "sudo -i" if s.command is None else s.command
+        cd = CD.match(cmd).group()
+        sudo = cmd.startswith("sudo ", len(cd))
+        if s.alive and (getattr(s, "is_root", False) or sudo and s.command):
             a.toast("This session already runs as root")
             return
         if s.command is None and s.alive:
             if not (s.at_shell() or term.on_input_line(s.screen)):       # (the second: a shell in a shell)
                 a.toast("A program is running here. Leave it first, or open a new tab.")
                 return
-            s.write(b"sudo -i\r")
+            s.write(b"\x05\x15sudo -i\r")       # Ctrl+E, Ctrl+U: a half-typed command goes first
             self._wake()
             self._grab_keys()
             return
-        cmd = "sudo -i" if s.command is None else s.command
-        if not cmd.startswith("sudo "):
-            cmd = "sudo " + cmd
-        a.term_new(f"# {s.title}", cmd)
+        if not sudo:
+            cmd = cd + "sudo " + cmd[len(cd):]
+        a.term_new(s.title if s.title.startswith("# ") else f"# {s.title}", cmd)
 
     def _kill(self):
         a, s = self.app, self.session()
@@ -304,8 +313,7 @@ class TerminalPage:
         s = self.session()
         if s is None:
             return
-        with s.lock:
-            text = "\n".join(line.rstrip() for line in s.screen.display).strip("\n")
+        text = self._text(s, (0, 0), (s.screen.lines - 1, s.screen.columns - 1)).strip("\n")
         r = self.app.root
         r.clipboard_clear()
         r.clipboard_append(text)
@@ -392,12 +400,15 @@ class TerminalPage:
     def _grab_keys(self):
         """Keyboard to the terminal, also from the desktop (focus_force): every caller is a tap or
         the page opening because you tapped Terminal."""
+        if self.app.cover.open():
+            return                               # a shell ended under the lock screen: the keys stay there
         try:
             if self.canvas.winfo_ismapped():
                 self.canvas.focus_force()
             else:
                 self.canvas.focus_set()
-                self.app.root.after(300, lambda: self.canvas.winfo_exists() and self.canvas.focus_force())
+                self.app.root.after(300, lambda: self.canvas.winfo_exists() and self.app.overlay is None
+                                    and not self.app.cover.open() and self.canvas.focus_force())
         except tk.TclError:
             pass
 
@@ -430,6 +441,8 @@ class TerminalPage:
 
     def _start_mark(self, cell):
         self._hold_job = None
+        if not self.canvas.winfo_exists():
+            return                               # the page was left meanwhile
         # mark the whole word under the finger at once, so you see the hold worked; on empty space: Paste
         r, c = cell
         self._blank = False
@@ -531,16 +544,28 @@ class TerminalPage:
             self._wake()
         self._grab_keys()
 
+    def _text(self, s, start, end):
+        """The text from one cell to another as it is on the display. A line that was too long for one row
+        stays one line."""
+        (r1, c1), (r2, c2) = start, end
+        with s.lock:
+            wrapped = [getattr(line, "wrapped", 0) for line in s.screen.view()]
+        text = ""
+        for r in range(r1, r2 + 1):
+            row, a = self._drawn(r), c1 if r == r1 else 0
+            if r == r2:
+                text += "".join(row[a:c2 + 1]).rstrip()
+            elif r < len(wrapped) and wrapped[r]:
+                text += "".join(row[a:wrapped[r]])
+            else:
+                text += "".join(row[a:]).rstrip() + "\n"
+        return text
+
     def _copy_mark(self):
         s, sel = self.session(), getattr(self, "_sel", None)
         if s is None or not sel:
             return
-        (r1, c1), (r2, c2) = sorted(sel)
-        lines = []
-        for r in range(r1, r2 + 1):
-            row = self._drawn(r)
-            lines.append("".join(row[c1 if r == r1 else 0:(c2 + 1) if r == r2 else len(row)]).rstrip())
-        text = "\n".join(lines)
+        text = self._text(s, *sorted(sel))
         self.app.root.clipboard_clear()
         self.app.root.clipboard_append(text)
         self._sel = None
@@ -562,6 +587,8 @@ class TerminalPage:
         if abs(e.y - getattr(self, "_ystart", e.y)) > 16 and getattr(self, "_hold_job", None):
             self.app.root.after_cancel(self._hold_job)       # moving: it's a scroll, not a hold
             self._hold_job = None
+        if self._y0 is None:
+            return
         dy = e.y - self._y0
         self._y0 = e.y
         self._acc += dy
@@ -612,22 +639,25 @@ class TerminalPage:
         if self.app._page_token is not self.token or not self.canvas.winfo_exists():
             return
         s = self.session()
-        busy = s is not None and s.dirty
-        if busy:
-            self._draw(s)
-            self._idle = 0
-        else:
-            self._idle = getattr(self, "_idle", 0) + 1
-        if s is not None and not s.alive and getattr(self, "_shown_dead", None) is not s:
-            self._shown_dead = s
-            self._tabs()
-        # 25 looks per second while something happens; after 2 quiet seconds 8 (a key press wakes it at
-        # once), behind another app 2
-        ms = 500 if self.app.is_away() else 40 if self._idle < 50 else 125
-        self._loop_job = self.app.root.after(ms, self._loop)
+        self._idle = 0 if s is not None and s.dirty else getattr(self, "_idle", 0) + 1
+        try:
+            if self._idle == 0:
+                self._draw(s)
+            if self._alive != [x.alive for x in self.app.sessions]:
+                self._tabs()                     # one ended, maybe in another tab: ✓ or ✗
+        finally:
+            # (also after an error in there, or the terminal would stand still from then on)
+            # 25 looks per second while something happens; after 2 quiet seconds 8 (a key press wakes it at
+            # once), behind another app 2
+            ms = 500 if self.app.is_away() else 40 if self._idle < 50 else 125
+            self._loop_job = self.app.root.after(ms, self._loop)
 
     def _wake(self):
-        """Something was typed: look for the answer right away, not at the next slow round."""
+        """Something was typed: look for the answer right away, not at the next slow round. A marking ends,
+        or it would hold the view while the answer comes in below."""
+        if getattr(self, "_sel", None):
+            self._sel = None
+            self._show_mark()
         if getattr(self, "_idle", 0) >= 50 and getattr(self, "_loop_job", None):
             self.app.root.after_cancel(self._loop_job)
             self._loop_job = self.app.root.after(15, self._loop)
