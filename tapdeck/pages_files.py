@@ -83,6 +83,9 @@ class FilesPage:
         self.filter_lbl = tk.Label(app.body, text="", bg=p["bg"], fg=p["acc"], font=app.f_bold, anchor="w")
         self.area = app.scroll()
         self.render()
+        if not pick:                             # what a copy left here when Tapdeck was killed (can be gigabytes)
+            app.bg(lambda: fs.clean_leftovers(self.path), lambda n: folder_changed(app)
+                   if isinstance(n, int) and n and app.current_page is self and app.s["files_hidden"] else None)
 
     def open_dir(self, path):
         self.app.go("files", path=path, **({"pick": self.picking} if self.picking else {}))

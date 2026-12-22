@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 import urllib.parse
 from unittest import mock
@@ -159,6 +160,119 @@ class CompleteOrNothing(Base):
         with mock.patch("tapdeck.files.shutil.copy2", side_effect=RecursionError("too deep")):
             self.assertEqual(files.paste("copy", self.a, self.b), (False, "too deep"))
         self.assertEqual(os.listdir(self.b), [])
+
+
+class NamesOnTheDrive(Base):
+    def test_only_the_case_differs(self):
+        """README and readme (or two folders) on a drive that ignores case: the first copy stays, a move deletes nothing."""
+        real_list = os.listdir
+        same = lambda f: os.path.basename(f).lower() in [n.lower() for n in real_list(os.path.dirname(f))]
+        for names, inner in ((("README", "readme"), ""), (("Docs", "docs"), "/x.txt")):
+            src = self.p("a/sub/" + names[0].lower() + "-both")
+            for n in names:
+                self.w(f"a/sub/{os.path.basename(src)}/{n}{inner}", "same size")
+            for mode in ("copy", "move"):
+                with self.subTest(names=names, mode=mode), self.other_drive(), \
+                        mock.patch("tapdeck.files.os.listdir", lambda d: list(names) if d == src else real_list(d)), \
+                        mock.patch("tapdeck.files.os.path.lexists", lambda f: os.path.isdir(os.path.dirname(f)) and same(f)):
+                    ok, msg = files.paste(mode, src, self.b)
+                self.assertEqual(ok, "partly")
+                self.assertIn("1 item could not be copied (" + files.TWIN_NAMES, msg)
+                self.assertEqual("original was kept" in msg, mode == "move")
+                self.assertEqual(self.r(src, *(names[0] + inner).split("/")), "same size")
+                self.assertEqual(self.r(src, *(names[1] + inner).split("/")), "same size")
+                self.assertEqual(self.r(self.b, os.path.basename(src), *(names[0] + inner).split("/")), "same size")
+
+    def test_name_the_drive_cant_store(self):
+        """Said before the copy, not after it."""
+        real = os.mkdir
+
+        def mkdir(f, *a):
+            if os.path.basename(f) == "one.txt":
+                raise OSError(errno.EINVAL, os.strerror(errno.EINVAL), "x/10:30.pcap")
+            real(f, *a)
+        with self.other_drive(), mock.patch("tapdeck.files.os.mkdir", mkdir), mock.patch("tapdeck.files._copy") as copy:
+            for mode in ("copy", "move"):
+                self.assertEqual(files.paste(mode, self.p("a/one.txt"), self.b), (False, files.CANT_STORE))
+            copy.assert_not_called()
+        self.assertEqual(os.listdir(self.b), [])
+        self.assertEqual(files._why(OSError(errno.EINVAL, "Not a normal file", "a:b")), "Not a normal file")
+        self.assertEqual(files._why(OSError(errno.EINVAL, os.strerror(errno.EINVAL), "ab")), os.strerror(errno.EINVAL))
+
+
+class StoppedCopies(Base):
+    def start(self, mode, src):
+        """A copy that waits in the middle of a file. Returns (go on, thread, result)."""
+        go_on, inside, res, real = threading.Event(), threading.Event(), [], shutil.copy2
+
+        def copy2(s, d, **k):
+            real(s, d, **k)
+            inside.set()
+            go_on.wait(20)
+        for m in (self.other_drive(), mock.patch("tapdeck.files.shutil.copy2", copy2)):
+            m.start()
+            self.addCleanup(m.stop)
+        t = threading.Thread(target=lambda: res.append(files.paste(mode, src, self.b)), daemon=True)
+        t.start()
+        self.addCleanup(t.join, 20)
+        self.addCleanup(go_on.set)
+        self.assertTrue(inside.wait(20))
+        return go_on, t, res
+
+    def test_tapdeck_closes(self):
+        for src in ("a", "a/one.txt"):
+            with self.subTest(src=src):
+                go_on, t, res = self.start("move", self.p(src))
+                self.assertTrue(files.busy())
+                files.stop_copies(wait=0.05)            # stuck in a big file: removed from outside
+                self.assertEqual(os.listdir(self.b), [])
+                go_on.set()
+                t.join(20)
+                self.assertIs(res[0][0], False)
+                self.assertFalse(files.busy())
+                self.assertEqual(os.listdir(self.b), [], "and it does not come back")
+                self.assertEqual(self.tree(self.a), ["one.txt", "sub", "sub/two.txt"])
+
+    def test_no_real_name_after_the_stop(self):
+        real = files._to_disk
+
+        def stopped(done):
+            real(done)
+            for stop in files._jobs.values():
+                stop.set()
+        with self.other_drive(), mock.patch("tapdeck.files._to_disk", stopped):
+            self.assertEqual(files.paste("move", self.a, self.b), (False, "The copy was stopped"))
+        self.assertEqual(os.listdir(self.b), [])
+        self.assertEqual(self.tree(self.a), ["one.txt", "sub", "sub/two.txt"])
+
+    def test_leftovers(self):
+        me = os.getpid()
+        alive, dead, own = ".tapdeck-11-1.part", ".tapdeck-22-7.part", f".tapdeck-{me}-3.part"
+        for n in (alive, own, ".tapdeck-22-7.part.txt", "tapdeck-22-7.part"):
+            self.w("b/" + n)
+        self.w(f"b/{dead}/sub/x")
+        before = sorted(os.listdir(self.b))
+        root = os.path.realpath(self.d)
+        with mock.patch("tapdeck.files._alive", lambda pid: pid == 11):
+            for mounts in ([], [(root, "ext4"), (self.b, "fuse.sshfs")]):      # unknown, or a share
+                with mock.patch("tapdeck.files._mounts", lambda: mounts):
+                    self.assertEqual(files.clean_leftovers(self.b), 0)
+            self.assertEqual(sorted(os.listdir(self.b)), before)
+            with mock.patch("tapdeck.files._mounts", lambda: [(root, "fuse.sshfs"), (self.b, "vfat")]):
+                with mock.patch.dict(files._jobs, {os.path.join("other", "way", own): threading.Event()}):
+                    self.assertEqual(files.clean_leftovers(self.b), 1)
+                self.assertTrue(os.path.exists(self.p("b/" + own)), "this one is still being copied")
+                self.assertEqual(files.clean_leftovers(self.b), 1)
+        self.assertEqual(sorted(os.listdir(self.b)), sorted([alive, ".tapdeck-22-7.part.txt", "tapdeck-22-7.part"]))
+        self.assertEqual(files.clean_leftovers(self.p("missing")), 0)
+
+    @unittest.skipUnless(POSIX, "process numbers (Linux)")
+    def test_alive(self):
+        import subprocess
+        child = subprocess.Popen([sys.executable, "-c", ""])
+        child.wait()
+        self.assertTrue(files._alive(os.getpid()))
+        self.assertFalse(files._alive(child.pid))
 
 
 class MoveBetweenDrives(Base):
@@ -366,6 +480,19 @@ class Trash(Base):
         self.assertEqual(self.tree(self.t), ["files", "info"])
         self.assertEqual(self.r(self.a, "one.txt"), "one")
 
+    def test_drive_inside_stays(self):
+        """A share or stick connected somewhere in the folder must not go to the trash with it."""
+        table = self.w("mounts", "/dev/sda1 / ext4 rw 0 0\nhost:/x %s fuse.sshfs rw 0 0\n"
+                       % self.p("a/sub/my share").replace("\\", "\\134").replace(" ", "\\040"))
+        with mock.patch("tapdeck.files.MOUNTS", table):
+            self.assertEqual(files._mounts(), [("/", "ext4"), (self.p("a/sub/my share"), "fuse.sshfs")])
+            for do in (files.trash, files.delete):
+                self.assertEqual(do(self.a), (False, "A drive is connected inside this folder (my share)"))
+            self.assertEqual(self.tree(self.a), ["one.txt", "sub", "sub/two.txt"])
+            self.assertEqual(files.trash(self.p("a/one.txt")), (True, ""))
+        with mock.patch("tapdeck.files._mounts", lambda: [(self.a, "ext4")]):      # mounted a second time
+            self.assertEqual(files.delete(self.a), (False, files.WHOLE_DRIVE))
+
     def test_gio_busy_is_no_reason_to_go_on(self):
         with mock.patch("tapdeck.files.shutil.which", lambda n: n), \
                 mock.patch("tapdeck.files.run_user", return_value=(124, "gio timed out")):
@@ -445,6 +572,21 @@ class DriveTests(Base):
         self.assertGreaterEqual(calls[0][1], 300)
         (ok, msg), _ = self.eject({"gio": (1, "no"), "findmnt": (0, "/dev/sda1\n"), "udisksctl": (124, "")})
         self.assertIn("don't unplug it yet", msg)
+
+    def test_eject_while_something_is_open(self):
+        long = ("Error unmounting /dev/sda1: GDBus.Error:org.freedesktop.UDisks2.Error.DeviceBusy: "
+                "Error unmounting /dev/sda1: target is busy")
+        ok, msg = self.eject({"gio": (1, "no"), "findmnt": (0, "/dev/sda1"), "udisksctl": (1, long)})[0]
+        self.assertFalse(ok)
+        self.assertIn("still open", msg)
+        self.assertLessEqual(len(msg), 110, "the page cuts it there")
+        # unmounted, but the second partition of the stick is not
+        run = lambda argv, timeout=20: {"gio": (1, "no"), "findmnt": (0, "/dev/sda1")}.get(argv[0]) or \
+            ((0, "") if argv[1] == "unmount" else (1, "Error.DeviceBusy: /dev/sda2 is mounted"))
+        with mock.patch("tapdeck.files.shutil.which", lambda n: n), mock.patch("tapdeck.files.run_user", run):
+            ok, msg = files.eject("/media/kali/STICK")
+        self.assertFalse(ok)
+        self.assertIn("Another part", msg)
 
     def test_eject_says_what_gio_said(self):
         self.assertEqual(self.eject({"gio": (1, "gio: busy"), "findmnt": (1, "")})[0], (False, "gio: busy"))

@@ -16,6 +16,10 @@ TEXT_LIMIT = 256 * 1024          # show at most this much of a big log file
 NEVER_TEXT = {".xz", ".gz", ".zip", ".7z", ".bz2", ".zst", ".tar", ".img", ".iso", ".deb", ".bin", ".so", ".dtbo",
               ".pdf", ".pcap", ".pcapng", ".cap"}
 PIL_EXT = {".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+# the package lists on the device are tried first; on Kali a list some days old can name files that are gone
+INSTALL_MPV = """export DEBIAN_FRONTEND=noninteractive
+I="apt-get -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y mpv"
+$I || { apt-get -qq update; $I; }"""
 MAX_HITS = 2000                  # the search marks at most this many places: typing stays fast
 NOT_IN_TEXT = bytes(b for b in range(256) if b < 9 or 13 < b < 32 and b != 27 or 127 <= b < 160)
 
@@ -88,7 +92,7 @@ class ViewerPage:
         p = app.pal
         name = os.path.basename(path)
         app.header(name if len(name) < 34 else name[:32] + "…")
-        bar = tk.Frame(app.body, bg=p["bg"])
+        bar = tk.Frame(app.body, bg=p["bg"], height=50)      # its buttons come later: a picture is fitted before that
         bar.pack(fill="x", side="bottom", padx=10, pady=(0, 8))      # first, so the content can't push it off
         self.box = tk.Frame(app.body, bg=p["bg"])
         self.box.pack(fill="both", expand=True, padx=10, pady=(0, 6))
@@ -376,8 +380,7 @@ class ViewerPage:
         if not player:
             self._message("To play this inside Tapdeck, install the mpv player.")
             Button(self.box, p, "Install mpv", icon="update", kind="primary", font=app.f_bold, height=56, width=300,
-                   command=lambda: app.as_root("install mpv", "DEBIAN_FRONTEND=noninteractive apt-get install -y mpv",
-                                               self._mpv_installed)).pack(pady=8)
+                   command=self._install_mpv).pack(pady=8)
             return
         screen = tk.Frame(self.box, bg="#000000")
         screen.pack(fill="both", expand=True)
@@ -402,9 +405,27 @@ class ViewerPage:
                command=self.stop).pack(side="left")
         self._watch()
 
+    def _install_mpv(self):
+        app = self.app
+
+        def start():
+            if getattr(app, "_mpv_busy", False):  # (on the app: this page may be rebuilt while it runs)
+                app.toast("Still installing mpv…")
+                return
+            app._mpv_busy = True
+            app.toast("Installing mpv… this can take a few minutes")
+            app.root_runner.run(INSTALL_MPV, on_done=self._mpv_installed)
+        if getattr(app, "_mpv_busy", False):
+            start()
+        else:
+            app.as_root("install mpv", None, None, then=start)
+
     def _mpv_installed(self, rc, out):
         app = self.app
-        app.toast("mpv installed" if rc == 0 else out[-90:])
+        app._mpv_busy = False
+        errors = [line for line in out.splitlines() if line.startswith("E:")]
+        app.toast("mpv installed" if rc == 0 else (errors[-1][2:].strip() if errors else out.strip()[-90:])
+                  or "mpv could not be installed")
         # you may be somewhere else by now: then leave that page (and what is typed there) alone
         if rc == 0 and app.overlay is None and app.stack and app.stack[-1][0] == "viewer":
             app.refresh()

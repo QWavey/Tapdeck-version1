@@ -49,6 +49,7 @@ def scan(sysfs="/sys"):
         found[f"bt:{name}"] = {"kind": "bluetooth", "name": name, "detail": "",
                                "path": _real(os.path.join(bt, name, "device"))}
     blk = os.path.join(sysfs, "block")
+    empty = []
     for name in sorted(os.listdir(blk)) if os.path.isdir(blk) else []:
         if not name.startswith("sd"):
             continue
@@ -58,6 +59,9 @@ def scan(sysfs="/sys"):
             model = " ".join(x for x in (_read(os.path.join(base, "device", "vendor")),
                                          _read(os.path.join(base, "device", "model"))) if x)
             size = _read(os.path.join(base, "size"))
+            if size == "0":                    # a card reader without a card: a drive once a card is in it
+                empty.append(path)
+                continue
             gb = int(size) * 512 / 1e9 if size.isdigit() else 0
             found[f"disk:{name}"] = {"kind": "drive", "name": model or name, "path": path, "dev": name,
                                      "detail": f"{gb:.0f} GB" if gb >= 1 else ""}
@@ -77,7 +81,7 @@ def scan(sysfs="/sys"):
             found[f"kbd:{title}"] = {"kind": "keyboard", "name": title, "detail": "",
                                      "path": _real(os.path.join(base, "device"))}
     usb = os.path.join(sysfs, "bus", "usb", "devices")
-    claimed = [v["path"] for v in found.values()]
+    claimed = [v["path"] for v in found.values()] + empty
     names = sorted(os.listdir(usb)) if os.path.isdir(usb) else []
     disks = [_real(os.path.join(blk, n)) for n in os.listdir(blk)] if os.path.isdir(blk) else []
     for name in names:
@@ -152,17 +156,24 @@ class Watcher:
         except OSError:
             return
         prev = dict(last)
-        settled = 0
+        settled, age = 0, {}
         while not self._stop.wait(self.interval):
             try:
                 new = signature(self.sysfs)
                 settled = settled + 1 if new == mark else 0
                 mark = new
-                if settled > 3:            # nothing was plugged in or out: no need to read every device again
+                if settled > 5:            # nothing was plugged in or out: no need to read every device again
                     continue
                 now = scan(self.sysfs)
             except OSError:
                 continue
+            age = {k: age.get(k, 0) + 1 for k in now}      # in how many scans in a row
+            # a slow Wi-Fi or Bluetooth stick is a bare USB device for some seconds: wait for what it becomes
+            # (not when it was one before: then this is only its driver going)
+            for k, v in now.items():
+                if v["kind"] == "usb" and k not in last and age[k] < 4 and not any(
+                        (o.get("path") or "").startswith(v["path"] + "/") for o in last.values()):
+                    prev.pop(k, None)
             added, removed, last = diff(last, prev, now)
             prev = now
             if added or removed:

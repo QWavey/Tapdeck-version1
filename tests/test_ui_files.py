@@ -199,6 +199,45 @@ class FilesPageTests(unittest.TestCase):
         page._mpv_installed(0, "")
         self.assertIs(app.current_page, other)
 
+    def test_install_mpv_once_and_say_so(self):
+        app = self.app
+        app.go("viewer", path=self.p("README.md"), direction=0)
+        self.pump(0.2)
+        page, runs, asked = app.current_page, [], []
+        app.as_root = lambda reason, script, done, then=None: (asked.append(reason), then())
+        app.root_runner = mock.Mock(run=lambda script, on_done: runs.append((script, on_done)))
+        page._install_mpv()
+        self.assertIn("Installing mpv", self.toasts[-1])
+        page._install_mpv()
+        self.assertIn("Still installing", self.toasts[-1])
+        self.assertEqual((len(runs), len(asked)), (1, 1))
+        self.assertIn("Lock::Timeout", runs[0][0])
+        runs[0][1](100, "Reading...\nE: Unable to fetch some archives\nmore text")
+        self.assertEqual(self.toasts[-1], "Unable to fetch some archives")
+        page._install_mpv()                             # failed: can be tried again
+        self.assertEqual(len(runs), 2)
+
+    def test_picture_is_not_cut_off(self):
+        from tapdeck.preview import _write_png
+        for n in ("a.png", "b.png"):
+            _write_png(self.p(n), 640, 480)
+        self.app.go("viewer", path=self.p("a.png"), direction=0)
+        self.pump(0.4)
+        page = self.app.current_page
+        self.root.update()
+        self.assertLessEqual(page.fit_size[1], page.img_cv.winfo_height())
+        self.assertLessEqual(page.img.height(), page.img_cv.winfo_height())
+
+    def test_leftovers_go_when_the_folder_is_opened(self):
+        seen = []
+        self.fs.clean_leftovers = lambda folder: seen.append(folder) or 1
+        self.app.s.set("files_hidden", True)
+        self.show("scripts")
+        self.until(lambda: len(seen) >= 2)              # looked, then showed the folder again without it
+        self.assertEqual(set(seen), {self.p("scripts")})
+        self.fs.clean_leftovers = lambda folder: 0
+        self.pump(0.3)
+
     def test_photo_taken_upright(self):
         try:
             from PIL import Image, ImageTk  # noqa: F401

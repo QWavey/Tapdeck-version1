@@ -6,14 +6,17 @@ so KDE, GNOME and XFCE can restore anything Tapdeck trashed. `gio trash` is used
 Copies and moves to another drive are written under a hidden temporary name and get their real name
 only when they are complete; the original of a move is deleted last.
 """
+import atexit
 import datetime
 import errno
 import itertools
 import os
+import re
 import shutil
 import stat
 import subprocess
 import threading
+import time
 import urllib.parse
 
 from .privileged import run_user
@@ -21,8 +24,15 @@ from .privileged import run_user
 BAD_NAME = ("/", "\0")
 NO_LINKS = "links don't work on this drive"
 WHOLE_DRIVE = "This is a whole drive: open it and choose what is in it"
+TWIN_NAMES = "this drive can't keep two names that differ only in upper/lower case"
+CANT_STORE = "This drive can't store that name (no : ? * \" < > | allowed): rename it first"
+MOUNTS = "/proc/self/mounts"
+LOCAL_FS = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "vfat", "msdos", "exfat", "ntfs", "ntfs3", "fuseblk",
+            "hfsplus", "udf", "tmpfs", "overlay"}
 _names = threading.Lock()        # looking for a free name and taking it: one at a time
-_temp_no = itertools.count(1)
+_temp_no = itertools.count(int(time.time()))     # (never the number of an old leftover: a restart keeps the pid)
+_PART = re.compile(r"\.tapdeck-(\d{1,9})-\d+\.part")
+_jobs = {}                       # hidden name of every running copy -> Event: set when it has to stop
 
 
 def home():
@@ -131,7 +141,7 @@ def rename(path, new_name):
                 return False, "A file with that name already exists"
         return True, target
     except OSError as exc:
-        return False, exc.strerror or str(exc)
+        return False, _why(exc)
 
 
 def _same_entry(path, target):
@@ -156,23 +166,51 @@ def free_name(folder, name):
     return f"{stem} ({n}){ext}"
 
 
-def _into_place(path, folder, name):
+def _into_place(path, folder, name, stop=None):
     """Give `path` its (free) name in `folder`. Returns the new path. Raises OSError."""
     with _names:
+        if stop:
+            _go_on(stop)                         # its files are being removed: then it is not complete any more
         target = os.path.join(folder, free_name(folder, name))
         os.rename(path, target)
     return target
 
 
 def _why(exc):
-    return getattr(exc, "strerror", None) or str(exc)[:120]
+    text = getattr(exc, "strerror", None) or str(exc)[:120]
+    if getattr(exc, "errno", None) == errno.EINVAL and text == os.strerror(errno.EINVAL):
+        for f in (getattr(exc, "filename", None), getattr(exc, "filename2", None)):
+            if isinstance(f, str) and set(os.path.basename(f)) & set(':?*"<>|\\'):
+                return CANT_STORE                # FAT and exFAT only say "Invalid argument"
+    return text
+
+
+def _mounts():
+    """[(mount point, file system)], [] when unknown."""
+    try:
+        with open(MOUNTS, encoding="utf-8", errors="surrogateescape") as fh:
+            rows = [line.split() for line in fh]
+    except OSError:
+        return []
+    plain = lambda s: re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), s)      # a space is written \040
+    return [(plain(r[1]), r[2]) for r in rows if len(r) > 2]
+
+
+def _drive_inside(path):
+    """Why the folder `path` must not be trashed or deleted: a drive or share is connected in it. Or None."""
+    if os.path.isdir(path) and not os.path.islink(path):
+        top = os.path.realpath(path).rstrip(os.sep) + os.sep
+        for point, _ in _mounts():
+            if point.startswith(top):
+                return f"A drive is connected inside this folder ({os.path.basename(point)})"
+    return None
 
 
 def _cant_remove(path, inside=True):
     """Why `path` can't be taken away from where it is, or None. Asked before anything is copied.
     inside: look through a whole folder too (needed when it is deleted, not when it is only renamed)."""
-    if os.path.ismount(path) and not os.path.islink(path):
-        return WHOLE_DRIVE
+    if not os.path.islink(path) and (os.path.ismount(path) or os.path.realpath(path) in [m for m, _ in _mounts()]):
+        return WHOLE_DRIVE                       # (ismount() does not see a folder that is mounted a second time)
     parent = os.path.dirname(path)
     no = "You may not remove it from here (no permission, or write-protected)"
     if not os.access(parent, os.W_OK | os.X_OK):
@@ -185,6 +223,9 @@ def _cant_remove(path, inside=True):
     except OSError as exc:
         return _why(exc)
     if inside and os.path.isdir(path) and not os.path.islink(path):
+        why = _drive_inside(path)
+        if why:
+            return why
         unread = []
         for cur, dirs, names in os.walk(path, onerror=unread.append):
             if cur != path and os.path.ismount(cur):
@@ -196,9 +237,10 @@ def _cant_remove(path, inside=True):
     return None
 
 
-def _copy(src, dst, as_link, done, missed):
+def _copy(src, dst, as_link, done, missed, stop):
     """Copy a file, link or folder to `dst`, which doesn't exist yet. done: (source, copy, stat) of all that
-    arrived, a folder after its content. missed: errors of single items in a folder. Raises OSError."""
+    arrived, a folder after its content. missed: errors of single items in a folder. stop: Event, set when it
+    has to end. Raises OSError."""
     st = os.lstat(src) if as_link else os.stat(src)
     if stat.S_ISLNK(st.st_mode):
         try:
@@ -212,11 +254,15 @@ def _copy(src, dst, as_link, done, missed):
         os.mkdir(dst)
         for name in names:
             s, d = os.path.join(src, name), os.path.join(dst, name)
+            _go_on(stop)
+            if os.path.lexists(d):               # our own new folder: only README and readme on FAT or exFAT
+                missed.append(OSError(errno.EEXIST, TWIN_NAMES))
+                continue
             try:
-                _copy(s, d, True, done, missed)
+                _copy(s, d, True, done, missed, stop)
             except OSError as exc:
-                if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC), errno.EROFS):
-                    raise                        # full: the rest won't fit either
+                if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC), errno.EROFS, errno.ECANCELED):
+                    raise                        # full: the rest won't fit either (or: told to stop)
                 _discard(d)                      # no half file among the good ones
                 missed.append(exc)
         try:
@@ -228,6 +274,11 @@ def _copy(src, dst, as_link, done, missed):
     else:
         raise OSError(errno.EINVAL, "Not a normal file (a pipe or device)")     # reading it could wait forever
     done.append((src, dst, st))
+
+
+def _go_on(stop):
+    if stop.is_set():
+        raise OSError(errno.ECANCELED, "The copy was stopped")
 
 
 def _to_disk(done):
@@ -286,6 +337,69 @@ def _discard(path):
         pass                                     # the drive was pulled out: nothing we can do
 
 
+def busy():
+    """Is a copy running (or a move still removing its originals)? Ask before quitting or switching off."""
+    return bool(_jobs)
+
+
+def stop_copies(wait=1.0):
+    """Tapdeck closes: give up every running copy and remove its unfinished files. The originals are all still
+    there. A copy that has its real name already is complete and stays."""
+    jobs = dict(_jobs)
+    for stop in jobs.values():
+        stop.set()
+    end = time.monotonic() + wait
+    while any(t in _jobs for t in jobs) and time.monotonic() < end:
+        time.sleep(0.02)                         # it cleans up itself, unless it is in the middle of a big file
+    for temp in jobs:
+        if temp in _jobs:
+            if not _names.acquire(timeout=1):    # it may be getting its real name right now: never in between
+                return
+            _names.release()
+            _discard(temp)
+
+
+atexit.register(stop_copies)
+
+
+def _alive(pid):
+    if os.name != "posix":
+        return True                              # (os.kill would end the process on Windows)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass                                     # someone else's
+    return True
+
+
+def clean_leftovers(folder):
+    """Remove the hidden unfinished copies in `folder` of a Tapdeck that was killed or lost its power.
+    Returns how many are gone."""
+    try:
+        old = [m for m in map(_PART.fullmatch, os.listdir(folder)) if m]
+    except OSError:
+        return 0
+    if not old:
+        return 0
+    real, fs, best = os.path.realpath(folder), None, -1
+    for point, kind_ in _mounts():
+        if len(point) >= best and (real == point or real.startswith(point.rstrip(os.sep) + os.sep)):
+            fs, best = kind_, len(point)
+    if fs not in LOCAL_FS:
+        return 0                                 # a share: another device may be copying to it right now
+    n = 0
+    for m in old:
+        running = [os.path.basename(t) for t in list(_jobs)]     # (the folder can have a second path)
+        if m[0] in running or (int(m[1]) != os.getpid() and _alive(int(m[1]))):
+            continue
+        path = os.path.join(folder, m[0])
+        _discard(path)
+        n += not os.path.lexists(path)
+    return n
+
+
 def paste(mode, src, folder):
     """Copy or move `src` into `folder` (never overwrites). Returns (True, new path), (False, why not), or
     ("partly", message) when the copy is there but something about it has to be said."""
@@ -317,22 +431,37 @@ def paste(mode, src, folder):
         temp = os.path.join(folder, f".tapdeck-{os.getpid()}-{next(_temp_no)}.part")
         if not os.path.lexists(temp):
             break
+    try:
+        with _names:                             # can this drive store the name? Not only after a long copy
+            probe = os.path.join(folder, free_name(folder, name))
+            os.mkdir(probe)
+            os.rmdir(probe)
+    except OSError as exc:
+        return False, _why(exc)
+    stop = _jobs[temp] = threading.Event()
+    try:
+        return _paste_copy(move, src, folder, name, temp, stop)
+    finally:
+        del _jobs[temp]
+
+
+def _paste_copy(move, src, folder, name, temp, stop):
+    """The part of paste() that copies: first to the hidden `temp`."""
     done, missed = [], []
     try:
-        _copy(src, temp, move or not os.path.exists(src), done, missed)
+        _copy(src, temp, move or not os.path.exists(src), done, missed, stop)
         if move and not missed:
             _to_disk(done)
-        target = _into_place(temp, folder, name)
+        target = _into_place(temp, folder, name, stop)
     except Exception as exc:                     # whatever it was: no half copy stays
         _discard(temp)
         return False, _why(exc)
     if missed:
         n = len(missed)
         text = f"Copied, but {n} item{'s' if n > 1 else ''} could not be copied"
-        if all(_why(e) == NO_LINKS for e in missed):
-            text += f" ({NO_LINKS})"
-        elif n == 1:
-            text += f" ({_why(missed[0])})"
+        reasons = {_why(e) for e in missed}
+        if len(reasons) == 1:
+            text += f" ({reasons.pop()})"
         return "partly", text + (". The original was kept." if move else "")
     if move:
         if hasattr(os, "sync"):
@@ -350,7 +479,7 @@ def mkdir(parent, name):
         os.mkdir(os.path.join(parent, name.strip()))
         return True, ""
     except OSError as exc:
-        return False, exc.strerror or str(exc)
+        return False, _why(exc)
 
 
 def _trash_dir():
@@ -364,7 +493,7 @@ def trash(path):
     path = os.path.abspath(path)
     if not os.path.lexists(path):
         return False, "The file is gone"
-    why = _cant_remove(path, inside=False)
+    why = _cant_remove(path, inside=False) or _drive_inside(path)      # (emptying the trash would empty the drive)
     if why:
         return False, why
     if shutil.which("gio"):
@@ -522,7 +651,11 @@ def eject(mount_point):
             if rc == 124:
                 return False, busy
             if rc != 0:
+                if "busy" in out.lower():        # (the tool's own text is too long for the message)
+                    return False, "Something on the drive is still open (a file, a terminal or a copy). Close it and try again"
                 return False, out or "unmount failed (is a file still open?)"
-            run_user(["udisksctl", "power-off", "-b", dev], timeout=30)
+            rc, out = run_user(["udisksctl", "power-off", "-b", dev], timeout=30)
+            if rc != 0 and "busy" in out.lower():        # a stick with several partitions
+                return False, "Another part of this drive is still in use: eject that one too"
             return True, ""
     return False, out or "no gio or udisksctl to eject with"
