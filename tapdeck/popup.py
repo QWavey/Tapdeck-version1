@@ -49,6 +49,8 @@ class _Popup:
         app, p = self.app, self.app.pal
         self.token = object()
         win = self.win = app.open_layer()
+        self._replaced = False
+        win.bind("<Destroy>", self._gone)
         win.configure(bg=p["bg"], highlightthickness=2, highlightbackground=p["acc"], highlightcolor=p["acc"])
         head = tk.Frame(win, bg=p["bg"])
         head.pack(fill="x", padx=14, pady=(10, 6))
@@ -77,10 +79,24 @@ class _Popup:
         except tk.TclError:
             return False
 
+    def _gone(self, e):
+        """Closed by you, or did a dialog take the screen? A dialog is there right after this window is
+        gone; after Done, Back or a tap beside it there is only the page or the quick panel."""
+        app = self.app
+
+        def look():
+            ov = app.overlay
+            self._replaced = ov is not None and not hasattr(ov, "hide") and not hasattr(ov, "under")
+        try:
+            app.root.after_idle(look)
+        except tk.TclError:
+            pass                        # Tapdeck is closing
+
     def _come_back(self):
-        """A password dialog took the screen: show this window again when it is gone."""
-        if not self.alive() and self.app.overlay is None and not getattr(self.app, "_closing", False) and \
-                self.app.stack == self._stack:
+        """A password dialog took the screen: show this window again when it is gone (not when you closed
+        it yourself while something was still running)."""
+        if self._replaced and not self.alive() and self.app.overlay is None and \
+                not getattr(self.app, "_closing", False) and self.app.stack == self._stack:
             self._open()
             self.render()
 
@@ -183,18 +199,16 @@ class WifiPopup(_Popup, WifiPage):
         else:
             self._connect(n)
 
-    def _do_connect(self, ssid, pw, hidden=False):
+    def _do_connect(self, ssid, pw, hidden=False, profile=None):
         self.busy = ssid
         self._come_back()
         if self.alive():
             self.render()
-        super()._do_connect(ssid, pw, hidden)
+        super()._do_connect(ssid, pw, hidden, profile)
 
     def _connect(self, n, hidden=False):
         self.busy = None
         super()._connect(n, hidden)
-        if self.app.overlay is not None and self.app.overlay is not getattr(self, "win", None):
-            self.app.overlay_cancel = self._come_back            # Cancel in the password dialog
 
     def _after_action(self, ok, msg, scan="list"):
         self.busy = None
@@ -221,10 +235,10 @@ class BluetoothPopup(_Popup, BluetoothPage):
         self.render()
         self.load()
 
-    def _loaded(self, res):
+    def _loaded(self, res, scan=False):
         if isinstance(res, tuple) and len(res) == 2 and isinstance(res[0], dict):
             self.app._last_devs = res[1]
-            super()._loaded(res)
+            super()._loaded(res, scan)
             return
         self.scanning = False
         if self.alive():
