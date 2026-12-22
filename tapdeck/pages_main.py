@@ -749,6 +749,12 @@ class MainPages:
         self._theme_note = tk.Frame(body, bg=p["bg"])      # what is wrong with it, and the way out
         self._theme_note.pack(fill="x")
         self._check_login_theme()
+        from . import bootsplash
+        if self.preview or bootsplash.available():
+            self._boot_row = SwitchRow(body, p, "PocketTerm boot picture", "instead of the text that scrolls by at start "
+                                       "(Esc still shows it)", (not self.preview) and bootsplash.on(), self._boot_picture,
+                                       font=self.f_bold, small=self.f_small)
+            self._boot_row.pack(fill="x", pady=(0, 6))
         self._edge_row = SwitchRow(body, p, "Block the desktop's edge swipes",
                                    "pull-down opens Tapdeck's panel, not the desktop bar", False, self._edge_block,
                                    font=self.f_bold, small=self.f_small)
@@ -849,6 +855,27 @@ class MainPages:
         dm = (getattr(self, "_theme_state", None) or {}).get("dm") or "sddm"
         self._run_login_theme(_st.login_theme_script(on, dm=dm),
                               "Login screen: " + ("Tapdeck" if on else "as before") + " (after logout)")
+
+    def _boot_picture(self, on):
+        from . import bootsplash
+        if self.preview:
+            self.toast("Preview: boot picture " + ("on" if on else "off"))
+            return
+        sw = self._boot_row.switch
+        sw.set_busy(True)
+
+        def end(ok):
+            if sw.winfo_exists():
+                sw.set_busy(False)
+                if not ok:
+                    sw.set(not on)
+
+        def done(rc, out):
+            end(rc == 0)
+            last = (out.strip().splitlines() or ["it did not work"])[-1]
+            self.toast(("Boot picture on: you see it at the next start" if on else "Boot picture off") if rc == 0 else last[:160])
+        self.as_root("change the boot picture", bootsplash.enable_script() if on else bootsplash.disable_script(),
+                     done, on_cancel=lambda: end(False))
 
     def _switch_to_sddm(self):
         from . import startup as _st

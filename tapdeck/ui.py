@@ -614,15 +614,17 @@ class SwitchRow(tk.Frame):
         super().__init__(master, bg=pal["tile"], height=height)
         self.pal = pal
         self.pack_propagate(False)
+        self.switch = Switch(self, pal, value, on_change, bg=pal["tile"])
+        self.switch.pack(side="right", padx=14)          # first: a long text must not squeeze it
+        self.height = height
         text = tk.Frame(self, bg=pal["tile"])
         text.pack(side="left", fill="both", expand=True, padx=(14, 6))
         self.title = tk.Label(text, text=title, bg=pal["tile"], fg=pal["fg"], font=font, anchor="w")
         self.title.pack(fill="x", pady=(10 if sub else 20, 0))
-        self.sub = tk.Label(text, text=sub, bg=pal["tile"], fg=pal["mut"], font=small, anchor="w")
+        self.sub = tk.Label(text, text=sub, bg=pal["tile"], fg=pal["mut"], font=small, anchor="w", justify="left")
         if sub:
             self.sub.pack(fill="x")
-        self.switch = Switch(self, pal, value, on_change, bg=pal["tile"])
-        self.switch.pack(side="right", padx=14)
+        text.bind("<Configure>", self._fit)
         for w in (self, text, self.title, self.sub):
             w.bind("<ButtonRelease-1>", self._row_tap)
 
@@ -631,10 +633,21 @@ class SwitchRow(tk.Frame):
             return
         self.switch._toggle()
 
+    def _fit(self, e=None):
+        """A long subtitle goes on in a second line, and the row grows with it."""
+        w = self.title.master.winfo_width()
+        if w < 50:
+            return
+        self.sub.configure(wraplength=w - 4)
+        need = self.title.winfo_reqheight() + self.sub.winfo_reqheight() + 20 if self.sub.cget("text") else 0
+        if max(self.height, need) != self.winfo_reqheight():
+            self.configure(height=max(self.height, need))
+
     def set_sub(self, text):
         if not self.sub.winfo_exists():
             return
         self.sub.configure(text=text)
+        self._fit()
         if text and not self.sub.winfo_ismapped():
             self.sub.pack(fill="x")
 

@@ -10,6 +10,9 @@ if [ -e /usr/share/sddm/themes/tapdeck ] || [ -e /etc/sddm.conf.d/zz-tapdeck-the
   (cd "$SRC" && python3 -c 'from tapdeck.logintheme import login_theme_script as s; print(s(False))') | sudo bash \
     || echo "The login screen could not be put back; run this again with sudo rights."
 fi
+if [ -d /usr/share/plymouth/themes/tapdeck ]; then           # the boot picture
+  (cd "$SRC" && python3 -c 'from tapdeck.bootsplash import disable_script as s; print(s())') | sudo sh || true
+fi
 rm -rf "$DATA/tapdeck"
 if command -v gnome-extensions >/dev/null; then gnome-extensions disable tapdeck-kiosk@tapdeck 2>/dev/null || true; fi
 rm -rf "$HOME/.local/share/gnome-shell/extensions/tapdeck-kiosk@tapdeck"

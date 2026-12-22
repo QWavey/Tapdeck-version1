@@ -99,7 +99,7 @@ else
   fail "could not copy the app to $DEST"
 fi
 install -m 644 "$SRC/data/tapdeck.svg" "$ICONS/tapdeck.svg" && ok "icon"
-mkdir -p "$DEST/data" && rm -rf "$DEST/data/sddm-tapdeck" && cp -r "$SRC/data/sddm-tapdeck" "$SRC/data/lightdm-tapdeck" "$SRC/data/gnome-tapdeck-kiosk" "$DEST/data/" 2>/dev/null || true
+mkdir -p "$DEST/data" && rm -rf "$DEST/data/sddm-tapdeck" && cp -r "$SRC/data/sddm-tapdeck" "$SRC/data/lightdm-tapdeck" "$SRC/data/plymouth-tapdeck" "$SRC/data/gnome-tapdeck-kiosk" "$DEST/data/" 2>/dev/null || true
 cp "$SRC/CHANGELOG.md" "$DEST/" 2>/dev/null || true      # for "What's new" after an update
 
 cat > "$BIN/tapdeck" <<EOF
@@ -126,8 +126,11 @@ fi
 # "Shut down, Sleep or Reboot?" (only the button, never a keyboard; uninstall.sh removes it)
 RULE=/etc/udev/rules.d/71-tapdeck-power-button.rules
 if [ "$DEPS" = 1 ] && command -v udevadm >/dev/null && [ ! -e "$RULE" ] && command -v sudo >/dev/null; then
-  if (cd "$DEST" && python3 -c 'from tapdeck import powerbutton as b; print(b.rule_script(b.devices()))') | sudo sh; then
+  ASK=; [ -t 0 ] || ASK=-n             # an automatic update has no terminal to ask for the password in
+  if (cd "$DEST" && python3 -c 'from tapdeck import powerbutton as b; print(b.rule_script(b.devices()))') | sudo $ASK sh 2>/dev/null; then
     ok "power button: Tapdeck asks what to do"
+  elif [ -n "$ASK" ]; then
+    info "power button: Tapdeck offers to set it up"
   else
     fail "power button (System → Power → Advanced can set it up later)"
   fi
