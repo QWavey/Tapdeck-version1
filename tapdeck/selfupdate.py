@@ -5,6 +5,7 @@ GitHub API with an optional token (needed while the repository is private). The 
 tarball is unpacked into a temp folder (paths checked) and its install.sh is run as the
 user, which replaces ~/.local/share/tapdeck. All functions block.
 """
+import http.client
 import json
 import os
 import re
@@ -90,6 +91,15 @@ def _gh_ready():
         return False
 
 
+def _gh(path, timeout):
+    """`gh api PATH`; a connection that stalls is a network problem like any other."""
+    try:
+        return subprocess.run(["gh", "api", path], capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kind, text = explain_network_error(TimeoutError("timed out"))
+        raise UpdateError(text, kind) from None
+
+
 def _get(url, token, binary=False):
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
                                                "Accept": "application/vnd.github+json"})
@@ -112,6 +122,8 @@ def _get(url, token, binary=False):
             raise UpdateError(f"GitHub has a problem right now (error {exc.code}). Try again in a few minutes.",
                               "server") from None
         raise UpdateError(f"GitHub answered {exc.code}") from None
+    except http.client.HTTPException:             # e.g. IncompleteRead
+        raise UpdateError("The connection to GitHub was cut off halfway. Try again.", "timeout") from None
     except (urllib.error.URLError, OSError) as exc:
         kind, text = explain_network_error(exc)
         raise UpdateError(text, kind) from None
@@ -121,7 +133,7 @@ def _get(url, token, binary=False):
 def latest_release(token=None):
     """{"tag", "name", "notes", "published", "via"} of the newest release."""
     if _gh_ready():
-        r = subprocess.run(["gh", "api", f"repos/{REPO}/releases/latest"], capture_output=True, timeout=30)
+        r = _gh(f"repos/{REPO}/releases/latest", 30)
         if r.returncode == 0:
             data, via = json.loads(r.stdout.decode("utf-8")), "gh"
         else:
@@ -140,7 +152,7 @@ def latest_release(token=None):
 
 def _download_tarball(tag, token, dest):
     if _gh_ready():
-        r = subprocess.run(["gh", "api", f"repos/{REPO}/tarball/{tag}"], capture_output=True, timeout=180)
+        r = _gh(f"repos/{REPO}/tarball/{tag}", 180)
         if r.returncode != 0:
             err = r.stderr.decode("utf-8", "replace").strip()
             kind, text = explain_network_error(err)
@@ -222,13 +234,30 @@ def install_release(tag, token=None, log=print):
         if not src:
             raise UpdateError("the release has no install.sh / tapdeck folder")
         log("Installing…")
-        r = subprocess.run(["bash", os.path.join(src, "install.sh"), "--no-deps"], capture_output=True,
-                           text=True, timeout=180, cwd=src)
+        try:
+            r = subprocess.run(["bash", os.path.join(src, "install.sh"), "--no-deps"], capture_output=True,
+                               text=True, timeout=180, cwd=src)
+        except subprocess.TimeoutExpired:
+            raise UpdateError("The installer took too long and was stopped.") from None
         if r.returncode != 0:
             raise UpdateError((r.stdout + r.stderr).strip()[-300:] or "install.sh failed")
         return os.path.expanduser("~/.local/share/tapdeck")
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def load_all_parts():
+    """Import every part of Tapdeck. Call it before an install: that replaces the files this process would
+    import later (viewer, wizard, …), and old code must not mix with new files until the restart."""
+    import importlib
+    import pkgutil
+    from . import __path__ as pkg_path
+    for mod in pkgutil.iter_modules(pkg_path):
+        if not mod.name.startswith("_"):
+            try:
+                importlib.import_module(f"{__package__}.{mod.name}")
+            except Exception:
+                pass
 
 
 def restart_command():

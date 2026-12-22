@@ -178,6 +178,29 @@ class HealTests(unittest.TestCase):
         self.assertEqual(self.version("td-a"), "ii 2", self.log(job))
         self.assertTrue(job.warning, self.log(job))
 
+    def test_servers_that_do_not_answer(self):
+        """apt-get update ends with 0 here. An extra source: go on with a note. Kali's own: no internet."""
+        self.install(self.deb("td-a", "1"))
+        self.deb("td-a", "2")
+        for source, state in (("http://127.0.0.1:9/deb stable main", "done"), ("http://127.0.0.1:9/kali kali-rolling main", "failed")):
+            with open("/etc/apt/sources.list.d/extra.list", "w") as fh:
+                fh.write(f"deb [trusted=yes] {source}\n")
+            try:
+                job = self.update(updater.CHECK_SCRIPT)
+            finally:
+                os.unlink("/etc/apt/sources.list.d/extra.list")
+            self.assertEqual(job.state, state, self.log(job))
+            if state == "done":
+                self.assertTrue(job.warning, self.log(job))
+                self.assertIn("td-a", [u[0] for u in job.upgradable], self.log(job))
+            else:
+                self.assertEqual(job.problem, "offline", self.log(job))
+
+    def test_service_block_left_by_a_power_cut(self):
+        with open(updater.POLICY_FILE, "w") as fh:
+            fh.write("#!/bin/sh\n# made by Tapdeck\nexit 101\n")
+        self.assertEqual(self.update().state, "done")            # update() checks that the file is gone
+
     def test_repair_button(self):
         sh("dpkg --unpack " + self.deb("td-b", "1", postinst="true"))
         job = self.update(updater.REPAIR_SCRIPT)

@@ -4,6 +4,7 @@ GDM), plus Tapdeck's XDG autostart. Turning autologin off removes exactly what w
 SDDM and LightDM get a small drop-in file of their own; GDM's daemon.conf is edited in its
 [daemon] section (a backup is kept as daemon.conf.tapdeck-bak). Scripts run as root."""
 import getpass
+import glob
 import json
 import os
 import re
@@ -17,6 +18,7 @@ from .logintheme import (login_theme_check, login_theme_on, login_theme_script, 
 USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 SDDM_FILE = "/etc/sddm.conf.d/zz-tapdeck-autologin.conf"
 LIGHTDM_FILE = "/etc/lightdm/lightdm.conf.d/50-tapdeck-autologin.conf"
+SDDM_CONF, LIGHTDM_CONF = "/etc/sddm.conf", "/etc/lightdm/lightdm.conf"      # read after the drop-ins
 GDM_FILE = "/etc/gdm3/daemon.conf"
 SESSION_DIRS = ["/usr/share/xsessions", "/usr/share/wayland-sessions"]
 
@@ -184,6 +186,40 @@ def _list_extension(key, listed):
               "[" + ", ".join(f"'{i}'" for i in items) + "]"], timeout=5)
 
 
+def leave_desktop():
+    """For uninstall.sh: the desktop gets its edge swipes and the key Ctrl+Alt+R back."""
+    from .privileged import run_user
+    from .rescue import GNOME_PATH
+    from .settings import Settings
+    if edge_block_status()["on"]:
+        edge_block(False)
+    d = os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
+    if shutil.which("gsettings"):
+        schema = "org.gnome.settings-daemon.plugins.media-keys"
+        rc, out = run_user(["gsettings", "get", schema, "custom-keybindings"], timeout=5)
+        if rc == 0 and GNOME_PATH in out:
+            rest = [p for p in re.findall(r"'([^']+)'", out) if p != GNOME_PATH]
+            run_user(["gsettings", "set", schema, "custom-keybindings",
+                      "[" + ", ".join(f"'{p}'" for p in rest) + "]"], timeout=5)
+            run_user(["gsettings", "reset-recursively", f"{schema}.custom-keybinding:{GNOME_PATH}"], timeout=5)
+    if "XFCE" in d and shutil.which("xfconf-query"):
+        run_user(["xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", "/commands/custom/<Primary><Alt>r", "-r"],
+                 timeout=5)
+    entry = os.path.expanduser("~/.local/share/applications/tapdeck-restart.desktop")
+    if os.path.exists(entry):
+        os.remove(entry)
+        tool = shutil.which("kwriteconfig6") or shutil.which("kwriteconfig5")
+        if tool:
+            base = [tool, "--file", "kglobalshortcutsrc"]
+            for args in (["--group", "services", "--group", "tapdeck-restart.desktop", "--key", "_launch"],
+                         ["--group", "tapdeck-restart.desktop", "--key", "_launch"],
+                         ["--group", "tapdeck-restart.desktop", "--key", "_k_friendly_name"]):
+                run_user(base + args + ["--delete"], timeout=5)
+    s = Settings()
+    if s["rescue_key"]:
+        s.set("rescue_key", "")         # the settings stay: a new install must set the key up again
+
+
 _follow_lock = threading.Lock()
 
 
@@ -217,24 +253,55 @@ def follow_on_top(on, owner):
         return owner, ""
 
 
+def _drop_ins(own):
+    """The files read together with `own`: SDDM takes everything in its folder, LightDM only *.conf."""
+    return os.path.dirname(own) + ("/*" if own == SDDM_FILE else "/*.conf")
+
+
+def _autologin_user(own, last, key, section=None):
+    """(user, file) of the automatic login that counts: the last value wins, whoever wrote it (KDE's
+    settings and /etc/sddm.conf too, not only Tapdeck's own file). (None, None) when it is off."""
+    user = where = None
+    for path in sorted({own, *glob.glob(_drop_ins(own))}) + [last]:
+        now = ""
+        for line in (_read(path) or "").splitlines():
+            line = line.strip()
+            m = re.match(r"\[(.*)\]$", line)
+            if m:
+                now = m.group(1)
+            elif section in (None, now) and re.match(key + r"\s*=", line):
+                user = line.split("=", 1)[1].strip() or None
+                where = path if user else None
+    return user, where
+
+
 def autologin_status():
-    """{"dm", "enabled", "user"}"""
+    """{"dm", "enabled", "user"}, and "file" when something else than Tapdeck set it up"""
     dm = display_manager()
-    enabled, user = False, None
+    enabled, user, where = False, None, None
     if dm == "sddm":
-        txt = _read(SDDM_FILE) or ""
-        m = re.search(r"^User=(.+)$", txt, re.M)
-        enabled, user = bool(m), (m.group(1).strip() if m else None)
+        user, where = _autologin_user(SDDM_FILE, SDDM_CONF, "User", "Autologin")
+        enabled = bool(user)
     elif dm == "lightdm":
-        txt = _read(LIGHTDM_FILE) or ""
-        m = re.search(r"^autologin-user=(.+)$", txt, re.M)
-        enabled, user = bool(m), (m.group(1).strip() if m else None)
+        user, where = _autologin_user(LIGHTDM_FILE, LIGHTDM_CONF, "autologin-user")
+        enabled = bool(user)
     elif dm == "gdm":
         txt = _read(GDM_FILE) or ""
         enabled = bool(re.search(r"^AutomaticLoginEnable\s*=\s*true", txt, re.M | re.I))
         m = re.search(r"^AutomaticLogin\s*=\s*(.+)$", txt, re.M)
         user = m.group(1).strip() if m else None
-    return {"dm": dm, "enabled": enabled, "user": user}
+    st = {"dm": dm, "enabled": enabled, "user": user}
+    if where not in (None, SDDM_FILE, LIGHTDM_FILE):
+        st["file"] = where
+    return st
+
+
+def _autologin_off(own, last, sed):
+    """Root script: our file goes; the same setting in any other file is commented out. (Not with
+    "#tapdeck-off": the login screen's script turns those lines on again. No backup copies: SDDM reads
+    every file in its folder.)"""
+    return (f"rm -f {own} && for f in {_drop_ins(own)} {last}; do "
+            f"[ ! -f \"$f\" ] || sed -i --follow-symlinks -E {shlex.quote(sed)} \"$f\" || exit 1; done")
 
 
 def autologin_script(dm, on, user, session=None):
@@ -246,12 +313,13 @@ def autologin_script(dm, on, user, session=None):
     q = shlex.quote
     if dm == "sddm":
         if not on:
-            return f"rm -f {q(SDDM_FILE)}"
+            return _autologin_off(SDDM_FILE, SDDM_CONF,
+                                  r"/^\s*\[Autologin\]/,/^\s*\[/ s/^\s*User\s*=\s*\S/#off-by-tapdeck &/")
         body = f"[Autologin]\nUser={user}\n" + (f"Session={session}.desktop\n" if session else "") + "Relogin=false\n"
         return f"mkdir -p /etc/sddm.conf.d && printf %s {q(body)} > {q(SDDM_FILE)}"
     if dm == "lightdm":
         if not on:
-            return f"rm -f {q(LIGHTDM_FILE)}"
+            return _autologin_off(LIGHTDM_FILE, LIGHTDM_CONF, r"s/^\s*autologin-user\s*=\s*\S/#off-by-tapdeck &/")
         body = (f"[Seat:*]\nautologin-user={user}\nautologin-user-timeout=0\n"
                 + (f"autologin-session={session}\n" if session else ""))
         return (f"mkdir -p /etc/lightdm/lightdm.conf.d && printf %s {q(body)} > {q(LIGHTDM_FILE)} && "

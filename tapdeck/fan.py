@@ -129,4 +129,5 @@ def profile_script(profile, cfg=None, sysfs="/sys"):
     for (path, _old), (temp, _speed) in zip(live_trips(sysfs), steps):
         parts.append(f"echo {int(temp * 1000)} > {q(path)} 2>/dev/null || true")   # not all kernels allow it
     n = 4 if lines else 2                      # the config.txt steps must all work; trip points are best effort
-    return " && ".join(parts[:n]) + "".join("; " + p for p in parts[n:])
+    # (the trip lines always "work", so a config.txt that could not be written has to end the script before them)
+    return "{ " + " && ".join(parts[:n]) + "; } || exit 1" + "".join("; " + p for p in parts[n:])

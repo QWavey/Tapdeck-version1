@@ -824,6 +824,18 @@ class BluetoothPage:
 
 
 # ====================================================================== Update
+# its own folder (nobody else can put a file there), short time limits, and a reason when it fails
+KEY_SCRIPT = r"""d=$(mktemp -d) && cd "$d" || exit 1
+trap 'rm -rf "$d"' EXIT
+from=https://http.kali.org/kali/pool/main/k/kali-archive-keyring
+no() { echo "The key could not be downloaded. Check the internet connection and the clock, then try again."; exit 1; }
+deb=$(wget -q -T 20 -t 3 -O - "$from/" | grep -o 'kali-archive-keyring_[^"]*_all.deb' | sort -V | tail -n 1)
+[ -n "$deb" ] || no
+wget -q -T 20 -t 3 -O key.deb "$from/$deb" || no
+dpkg -i key.deb
+"""
+
+
 class UpdatePage:
     """Simple: one Update button (and Check). Advanced: upgrade mode, autoremove, clean, repair."""
 
@@ -868,11 +880,12 @@ class UpdatePage:
         if self.reboot and not (job and job.state == "running"):
             bar = tk.Frame(self.box, bg="#f2a200", padx=12, pady=8)
             bar.pack(fill="x", pady=(0, 6))
-            tk.Label(bar, text="A restart is needed to finish the last update.", bg="#f2a200", fg="#141414",
-                     font=app.f_bold, anchor="w").pack(side="left", fill="x", expand=True)
+            # the button first: it keeps its width, and large text wraps instead
             Button(bar, p, "Reboot", kind="danger", font=app.f_bold, height=44, width=110, bg="#f2a200",
                    command=lambda: app.confirm("Reboot now?", "Unsaved work in other apps is lost.", "Reboot",
-                                               lambda: app._power("reboot"), danger=True)).pack(side="right")
+                                               lambda: app._power("reboot"), danger=True)).pack(side="right", padx=(8, 0))
+            tk.Label(bar, text="A restart is needed to finish the last update.", bg="#f2a200", fg="#141414",
+                     font=app.f_bold, anchor="w", justify="left", wraplength=460).pack(side="left", fill="x", expand=True)
         if job is None or job.state != "running":
             if job is None and self.online is False:
                 if getattr(self, "portal", False):
@@ -945,7 +958,8 @@ class UpdatePage:
             app._section(self.box, f"Tapdeck app · version {__version__}")
             latest = app.s["tapdeck_latest"]
             from .selfupdate import is_newer
-            if latest and is_newer(latest, __version__) and latest != getattr(app, "_auto_installed", None):
+            if latest and is_newer(latest, __version__) and latest != getattr(app, "_auto_installed", None) \
+                    and not getattr(app, "_auto_installing", False):
                 Button(self.box, p, f"Install Tapdeck {latest}", icon="update", kind="primary", font=app.f_bold,
                        height=56, width=400, command=lambda: self._tapdeck_install(latest)).pack(fill="x", pady=(0, 6))
             Button(self.box, p, "Check for new Tapdeck updates", icon="refresh", font=app.f_bold, height=56,
@@ -1006,12 +1020,18 @@ class UpdatePage:
     def _fix_key(self):
         """Expired Kali signing key: fetch the current keyring package straight from the archive."""
         app = self.app
-        script = ("set -e; cd /tmp; url=$(wget -qO- https://http.kali.org/kali/pool/main/k/kali-archive-keyring/ "
-                  "| grep -o 'kali-archive-keyring_[^\"]*_all.deb' | sort -V | tail -1); "
-                  "wget -q \"https://http.kali.org/kali/pool/main/k/kali-archive-keyring/$url\" -O kak.deb; "
-                  "dpkg -i kak.deb; rm -f kak.deb")
-        app.as_root("install the current Kali signing key", script,
-                    lambda rc, out: app.toast("Key installed: update again" if rc == 0 else out.strip()[-100:]))
+
+        def done(rc, out):
+            app._key_fixing = False
+            app.toast("Key installed: update again" if rc == 0 else out.strip()[-160:] or "The key could not be installed")
+
+        def go():
+            if getattr(app, "_key_fixing", False):
+                return
+            app._key_fixing = True
+            app.toast("Installing the current signing key…")
+            app.root_runner.run(KEY_SCRIPT, on_done=done)
+        app.as_root("install the current Kali signing key", None, None, then=go)
 
     def _tapdeck_check(self):
         app = self.app
@@ -1064,21 +1084,46 @@ class UpdatePage:
     def _tapdeck_install(self, tag):
         app = self.app
         su = app.selfupdate
+        if getattr(app, "_auto_installing", False):          # here or by "Install Tapdeck updates automatically"
+            app.toast("Tapdeck is being installed already")
+            return
+        app._auto_installing = True
+        from .selfupdate import load_all_parts
+        load_all_parts()
+
+        def ended(ok):
+            app._auto_installing = False
+            if ok:
+                app._auto_installed = tag                    # don't offer it again while the restart waits
+            if app.update_job is None or app.update_job.state != "running":
+                self.render()
+
+        def ask_restart():
+            app.confirm("Tapdeck updated", f"{tag} is installed. Restart Tapdeck to use it?", "Restart",
+                        lambda: self._restart_new(su))
         if app.term_usable():
             # run the installer in the Tapdeck terminal: every [ OK ] / [FAIL] check is visible and
             # sudo can ask for the password there when new system packages are needed
             def ready(src):
                 if not isinstance(src, str):
+                    ended(False)
                     self.show_update_error("Tapdeck update failed", src, retry=lambda: self._tapdeck_install(tag))
                     return
 
                 def finished(sess):
                     if hasattr(su, "cleanup"):
                         su.cleanup(src)                # the download is installed now: remove it
+                    ended(sess.exit_code == 0)
                     if sess.exit_code == 0:
-                        app.confirm("Tapdeck updated", f"{tag} is installed. Restart Tapdeck to use it?", "Restart",
-                                    lambda: self._restart_new(su))
-                app.term_new(f"Update {tag}", f"bash {shlex.quote(src)}/install.sh", on_done=finished, force=True)
+                        ask_restart()
+                    else:
+                        app.sheet("Tapdeck update failed", "It was stopped before it was finished. Start it again."
+                                  if getattr(sess, "killed", False) else
+                                  f"{tag} was not installed; the version you have keeps working. The terminal shows "
+                                  "what went wrong (look for FAIL).", [], close_label="Close")
+                if app.term_new(f"Update {tag}", f"bash {shlex.quote(src)}/install.sh", on_done=finished,
+                                force=True) is None:
+                    ended(False)                       # it did not start here: on_done never comes
             app.toast(f"Downloading {tag}…")
             def fetch():
                 try:
@@ -1090,9 +1135,9 @@ class UpdatePage:
         log = lambda text: app.call_soon(app.toast, text)
 
         def done(res):
+            ended(isinstance(res, str))
             if isinstance(res, str):
-                app.confirm("Tapdeck updated", f"{tag} is installed. Restart Tapdeck to use it?", "Restart",
-                            lambda: self._restart_new(su))
+                ask_restart()
             else:
                 msg = res[1] if isinstance(res, tuple) and len(res) > 1 else str(res)
                 app.sheet("Tapdeck update failed", msg, [], close_label="Close")
