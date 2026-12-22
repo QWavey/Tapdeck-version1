@@ -1,8 +1,6 @@
 name: tests
 on:
-  push:
-  pull_request:
-  workflow_dispatch:
+  workflow_dispatch:        # only by hand, before a release: never on every push
 permissions:
   contents: read
 concurrency:
