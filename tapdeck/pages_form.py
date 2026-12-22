@@ -428,7 +428,9 @@ class FormPage:
         name = cliform.label(o)
         names = "  ".join(o["names"]) + (f"  {o['meta']}" if o["meta"] and len(o["meta"]) < 24 else "")
         sub = o["help"] or names
-        if o["help"] and name.lower() != o["names"][0]:
+        if o["help"] and name in o["names"]:            # only a letter ("-A"): what it does is the better title
+            name, sub = o["help"][:1].upper() + o["help"][1:], names
+        elif o["help"] and name.lower() != o["names"][0]:
             sub = f"{o['names'][0]} · {o['help']}"
         few = [c for c in o["choices"]] if inline and o["kind"] == "choice" and not o["maybe"] and not o["repeat"] else []
         self._field(parent, o, name, sub)
