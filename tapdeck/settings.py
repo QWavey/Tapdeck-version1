@@ -51,6 +51,8 @@ DEFAULTS = {
     "term_font": 15,        # hidden while full screen
     "on_top": False,           # full screen above every other window (steps aside for launched apps)
     "github_token": "",        # only needed while the repository is private and gh is not logged in
+    "forms": [],               # saved command forms: {"name", "tool", "sub", "values", "root", "cwd"}
+    "form_last": {},           # program -> the values its form had when it ran last (never passwords)
     "app_opts": {},            # app id -> {"root": bool, "hold": "auto"|"wait", "args": str}
 }
 

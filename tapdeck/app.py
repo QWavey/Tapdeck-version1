@@ -43,6 +43,7 @@ class Tapdeck(MainPages):
         self._page_token = None
         self.apps, self.cats = [], []
         self.sessions, self.term_cur = [], 0      # Tapdeck terminal sessions
+        self.form_state = {}     # command forms being filled in (pages_form.py)
         self._setup_backends()
         root.title(APP_NAME + (" (preview)" if self.preview else ""))
         root.minsize(480, 360)
@@ -101,6 +102,7 @@ class Tapdeck(MainPages):
             self.audio = preview.PreviewAudio()
             self.selfupdate = preview.PreviewSelfUpdate()
             self.startup = preview.PreviewStartup()
+            self.cli = preview.PreviewCli()
 
             self.net = preview.PreviewNet()
             self.bt = preview.PreviewBt()
@@ -114,7 +116,8 @@ class Tapdeck(MainPages):
             from . import audio, files
             self.files_backend = files
             self.audio = audio
-            from . import selfupdate, startup
+            from . import cliform, selfupdate, startup
+            self.cli = cliform
             self.selfupdate = selfupdate
             self.startup = startup
 

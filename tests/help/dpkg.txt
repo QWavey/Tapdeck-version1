@@ -1,0 +1,31 @@
+Usage: dpkg [<option>...] <command>
+
+Commands:
+  -i|--install       <.deb file name>... | -R|--recursive <directory>...
+  --unpack           <.deb file name>... | -R|--recursive <directory>...
+  -r|--remove        <package>... | -a|--pending
+  -V|--verify [<package>...]       Verify the integrity of package(s).
+  --get-selections [<pattern>...]  Get list of selections to stdout.
+  -s|--status [<package>...]       Display package status details.
+  -L|--listfiles <package>...      List files 'owned' by package(s).
+  -l|--list [<pattern>...]         List packages concisely.
+  -S|--search <pattern>...         Find package(s) owning file(s).
+  -C|--audit [<package>...]        Check for broken package(s).
+
+  -?, --help                       Show this help message.
+      --version                    Show the version.
+
+Options:
+  --admindir=<directory>     Use <directory> instead of /var/lib/dpkg.
+  --root=<directory>         Install on a different root directory.
+  -O|--selected-only         Skip packages not selected for install/upgrade.
+  -E|--skip-same-version     Skip packages with same installed version/arch.
+  -B|--auto-deconfigure      Install even if it would break some other package.
+  --no-pager                 Disables the use of any pager.
+  --no-act|--dry-run|--simulate
+                             Just say what we would do - don't do it.
+  --abort-after <n>          Abort after encountering <n> errors.
+  --force-help               Show help on forcing.
+
+Comparison operators for --compare-versions are:
+  lt le eq ne ge gt       (treat empty version as earlier than any version);
