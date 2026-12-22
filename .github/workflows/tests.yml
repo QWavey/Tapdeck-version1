@@ -60,3 +60,16 @@ jobs:
         with:
           name: login-screen
           path: login-shots
+  probe:
+    runs-on: ubuntu-24.04-arm
+    container: kalilinux/kali-rolling
+    timeout-minutes: 20
+    steps:
+      - run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates python3 procps xvfb xauth xdotool imagemagick fonts-dejavu-core sddm kali-themes xserver-xephyr dbus
+      - uses: actions/checkout@v4
+      - run: bash tests/login/probe.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: probe, path: probe-shots}

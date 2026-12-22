@@ -1,0 +1,11 @@
+[SddmGreeterTheme]
+Name=Tapdeck
+Description=Tapdeck-styled login screen for the PocketTerm35 (still asks for user and password)
+Author=Tapdeck
+Type=sddm-theme
+Version=1.0
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=tapdeck
+Theme-API=2.0
+QtVersion=6
