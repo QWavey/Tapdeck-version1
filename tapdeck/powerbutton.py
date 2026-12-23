@@ -65,7 +65,9 @@ def rule_script(found=()):
     lines += [f'ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{{capabilities/key}}=="{keys}", TAG+="uaccess"'
               for keys in ONLY_POWER]
     body = "\n".join(lines)
-    return (f"cat > {RULE} <<'TAPDECK_RULE'\n{body}\nTAPDECK_RULE\nchmod 644 {RULE}\n"
+    # written beside it and then moved: on a full or read-only card no empty rule stays, and it counts as failed
+    return (f"if cat > {RULE}.new <<'TAPDECK_RULE' && chmod 644 {RULE}.new && mv -f {RULE}.new {RULE}\n{body}\nTAPDECK_RULE\n"
+            f"then :; else rm -f {RULE}.new; echo 'the rule could not be written to /etc' >&2; exit 1; fi\n"
             "udevadm control --reload && udevadm trigger --subsystem-match=input --action=change && udevadm settle --timeout=5\n"
             "exit 0")
 

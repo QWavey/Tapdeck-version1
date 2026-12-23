@@ -51,9 +51,10 @@ mkdir -p "$DEST" "$BIN" "$APPS" "$ICONS"
 [ -e "$DEST/tapdeck" ] || [ ! -d "$DEST/tapdeck.old" ] || mv "$DEST/tapdeck.old" "$DEST/tapdeck"
 
 # Start after login: on for a first install. An update keeps what is set now (the switch in Tapdeck deletes
-# the file, a desktop's own tool writes "off" into it).
+# the file, a desktop's own tool writes "off" into it). The launcher comes after this entry below: without it, the
+# first install was cut off, or this is a git clone in the target folder.
 if [ -z "$AUTOSTART" ]; then
-  if [ ! -e "$DEST/tapdeck" ]; then AUTOSTART=1
+  if [ ! -e "$DEST/tapdeck" ] || [ ! -e "$BIN/tapdeck" ]; then AUTOSTART=1
   elif [ -f "$AUTO/tapdeck.desktop" ] && ! grep -qiE '^(Hidden=true|X-GNOME-Autostart-enabled=false)' "$AUTO/tapdeck.desktop"; then AUTOSTART=1
   else AUTOSTART=keep; fi
 fi
@@ -63,7 +64,8 @@ fi
 NEW="$DEST/new"
 rm -rf "$NEW" "$DEST/tapdeck.old"
 if mkdir -p "$NEW/data" && cp -r "$SRC/tapdeck" "$NEW/" && find "$NEW/tapdeck" -name '__pycache__' -prune -exec rm -rf {} + &&
-   cp -r "$SRC/data/sddm-tapdeck" "$SRC/data/lightdm-tapdeck" "$SRC/data/plymouth-tapdeck" "$SRC/data/gnome-tapdeck-kiosk" "$NEW/data/" &&
+   cp -r "$SRC/data/sddm-tapdeck" "$SRC/data/lightdm-tapdeck" "$SRC/data/plymouth-tapdeck" "$SRC/data/gnome-tapdeck-kiosk" \
+      "$SRC/data/tapdeck.desktop" "$SRC/data/tapdeck.svg" "$NEW/data/" &&
    sync &&
    { [ ! -e "$DEST/tapdeck" ] || mv "$DEST/tapdeck" "$DEST/tapdeck.old"; } && mv "$NEW/tapdeck" "$DEST/tapdeck"; then
   rm -rf "$DEST/data" && mv "$NEW/data" "$DEST/data" || fail "could not renew $DEST/data"
@@ -77,10 +79,29 @@ else
   [ -e "$DEST/tapdeck" ] && info "nothing was changed: the version you had is still installed"
   exit 1
 fi
-install -m 644 "$SRC/data/tapdeck.svg" "$ICONS/tapdeck.svg" && ok "icon"
+# (what follows is written beside the old file and then moved: a full storage must not leave an empty one)
+if install -m 644 "$SRC/data/tapdeck.svg" "$ICONS/tapdeck.svg.new" && mv -f "$ICONS/tapdeck.svg.new" "$ICONS/tapdeck.svg"
+then ok "icon"
+else rm -f "$ICONS/tapdeck.svg.new"; fail "could not write the icon $ICONS/tapdeck.svg"; fi
 cp "$SRC/CHANGELOG.md" "$DEST/" 2>/dev/null || true      # for "What's new" after an update
 
-# (written beside it and then moved: a full storage must not leave an empty launcher)
+# entry <file> [more lines]: Tapdeck's .desktop file (quoted: a home folder can have a space in its name)
+entry() {
+  { sed "s|@BIN@|\"$BIN/tapdeck\"|" "$SRC/data/tapdeck.desktop" && printf '%s' "${2:-}"; } > "$1.new" && mv -f "$1.new" "$1" \
+    || { rm -f "$1.new"; return 1; }
+}
+# (before the packages: a first install that is stopped there has it too)
+if [ "$AUTOSTART" = 1 ]; then
+  if mkdir -p "$AUTO" && entry "$AUTO/tapdeck.desktop" \
+    $'X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=3\nX-KDE-autostart-phase=2\nX-KDE-autostart-after=panel\n'
+  then ok "starts after login"
+  else fail "could not write $AUTO/tapdeck.desktop: Tapdeck does not start after login"; fi
+elif [ "$AUTOSTART" = keep ]; then
+  ok "start after login stays off, as you chose"
+elif [ -f "$AUTO/tapdeck.desktop" ]; then
+  rm -f "$AUTO/tapdeck.desktop" && ok "start after login turned off" || fail "could not remove $AUTO/tapdeck.desktop"
+fi
+
 if cat > "$BIN/tapdeck.new" <<EOF && chmod 755 "$BIN/tapdeck.new" && mv -f "$BIN/tapdeck.new" "$BIN/tapdeck"
 #!/bin/sh
 cd "$DEST" && exec python3 -m tapdeck "\$@"
@@ -96,30 +117,23 @@ EOF
 then ok "helper for scripts $BIN/tapdeck-ui"
 else rm -f "$BIN/tapdeck-ui.new"; fail "could not write $BIN/tapdeck-ui"; fi
 
-sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$APPS/tapdeck.desktop" && ok "app menu entry"
+entry "$APPS/tapdeck.desktop" && ok "app menu entry" || fail "could not write $APPS/tapdeck.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
 
-# Desktop icon (KDE trusts executable .desktop files, GNOME needs the 'trusted' flag)
+# Desktop icon (KDE trusts executable .desktop files, GNOME needs the 'trusted' flag,
+# XFCE the file's checksum)
 DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
 [ "$DESK" = "$HOME" ] && DESK="$HOME/Desktop"
 mkdir -p "$DESK"
 if cp "$APPS/tapdeck.desktop" "$DESK/tapdeck.desktop" && chmod 755 "$DESK/tapdeck.desktop"; then
-  command -v gio >/dev/null && gio set "$DESK/tapdeck.desktop" metadata::trusted true 2>/dev/null || true
+  if command -v gio >/dev/null; then
+    gio set "$DESK/tapdeck.desktop" metadata::trusted true 2>/dev/null || true
+    gio set -t string "$DESK/tapdeck.desktop" metadata::xfce-exe-checksum \
+      "$(sha256sum "$DESK/tapdeck.desktop" | cut -d' ' -f1)" 2>/dev/null || true
+  fi
   ok "Desktop icon $DESK/tapdeck.desktop"
 else
   fail "could not place the Desktop icon"
-fi
-
-# (before the packages: a first install that is stopped there has it too)
-if [ "$AUTOSTART" = 1 ]; then
-  mkdir -p "$AUTO"
-  sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$AUTO/tapdeck.desktop"
-  printf 'X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=3\nX-KDE-autostart-phase=2\nX-KDE-autostart-after=panel\n' >> "$AUTO/tapdeck.desktop"
-  ok "starts after login"
-elif [ "$AUTOSTART" = keep ]; then
-  ok "start after login stays off, as you chose"
-elif [ -f "$AUTO/tapdeck.desktop" ]; then
-  rm -f "$AUTO/tapdeck.desktop" && ok "start after login turned off"
 fi
 
 # ---------------------------------------------------------------- system packages (only missing ones)
@@ -174,20 +188,31 @@ if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
       # an install that was cut off in the middle (power, a closed terminal) blocks every other one
       sudo DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFOLD=1 dpkg --force-confdef --force-confold --configure -a \
         </dev/null 2>&1 | tee -a "$LOG" | sed -u 's/^/       /' || true
+      info "installing them (a few minutes; it waits up to a minute if another program is installing something)"
       # with the package lists that are there: most of the time that is enough, and it is quick
       if ! { apt_get install -y $WANT; } ; then
         info "loading the package lists (this can take a few minutes)"
         apt_get update || info "the package servers did not answer properly"
-        apt_get install -y $WANT || {
+        # (the lock's path is the same in every language)
+        if apt_get install -y $WANT; then :
+        elif tail -n 4 "$LOG" | grep -E '/(dpkg|lists|archives)/lock' >/dev/null; then
+          info "another program is still installing something. Run this again when it is done."
+        else
           # one by one, so that one that can't be had does not block the rest
-          for p in $WANT; do apt_get install -y "$p" || true; done
-        }
+          for p in $WANT; do
+            SINCE=$SECONDS
+            apt_get install -y "$p" || [ $((SECONDS - SINCE)) -lt 60 ] \
+              || { info "stopped waiting: the package servers do not answer, or another program is installing"; break; }
+          done
+        fi
       fi
       for p in $WANT; do
         if installed "$p"; then ok "$p"; else fail "$p could not be installed (see $LOG). Tapdeck works without it."; fi
       done
     else
-      info "skipped. Tapdeck works, some extras are missing. To add them: sudo apt install$WANT"
+      # (asked and got no password: a problem. Nobody there to ask: not)
+      if [ -t 0 ]; then SAY=fail; else SAY=info; fi
+      $SAY "skipped, no password. Tapdeck works, some extras are missing. To add them: sudo apt install$WANT"
     fi
   else
     ok "all system packages already installed"
@@ -205,9 +230,10 @@ fc-list 2>/dev/null | grep -i "DejaVu Sans" >/dev/null && ok "font DejaVu Sans" 
 # The device's power button: a rule that lets the person at the screen read it, so that Tapdeck can ask
 # "Shut down, Sleep or Reboot?" (only the button, never a keyboard; uninstall.sh removes it)
 RULE=/etc/udev/rules.d/71-tapdeck-power-button.rules
-if [ "$DEPS" = 1 ] && command -v udevadm >/dev/null && [ ! -e "$RULE" ] && command -v sudo >/dev/null; then
+if [ "$DEPS" = 1 ] && command -v udevadm >/dev/null && [ ! -s "$RULE" ] && command -v sudo >/dev/null; then
   if ! get_root; then
-    info "power button: Tapdeck offers to set it up"
+    if [ -t 0 ]; then SAY=fail; else SAY=info; fi
+    $SAY "power button: not set up, no password. Tapdeck offers it again"
   elif (cd "$DEST" && python3 -c 'from tapdeck import powerbutton as b; print(b.rule_script(b.devices()))') | sudo sh 2>/dev/null; then
     ok "power button: Tapdeck asks what to do"
   else
@@ -216,15 +242,31 @@ if [ "$DEPS" = 1 ] && command -v udevadm >/dev/null && [ ! -e "$RULE" ] && comma
 fi
 
 if [ "$BOOT" = 1 ]; then
-  (cd "$DEST" && python3 -c 'from tapdeck.settings import Settings; s = Settings(); s.set("on_top", True)') \
-    && ok "full screen on top after login (login still asks for your password)" || fail "could not turn on on-top mode"
-  # GNOME finds a new extension only at login: put it there now, so the next login already has it
-  case "${XDG_CURRENT_DESKTOP:-}" in *GNOME*)
-    (cd "$DEST" && python3 -c 'from tapdeck import startup
+  # an open Tapdeck would soon write its own settings over these (and closing it here would end what runs in it)
+  if (cd "$DEST" && python3 -c 'from tapdeck import rescue as r
+p = r._running_holder(); raise SystemExit(0 if p and r._is_tapdeck(p) else 1)') 2>/dev/null; then
+    fail 'full screen on top: not set, Tapdeck is open. In Tapdeck: System > Startup > "Start at login and stay on top"'
+  else
+    (cd "$DEST" && python3 -c 'from tapdeck.settings import Settings
+Settings().set("on_top", True); assert Settings()["on_top"], "the settings could not be saved"') \
+      && ok "full screen on top after login (login still asks for your password)" || fail "could not turn on on-top mode"
+    # GNOME finds a new extension only at login: put it there now, so the next login already has it
+    case "${XDG_CURRENT_DESKTOP:-}" in *GNOME*)
+      case "$(cd "$DEST" && python3 -c 'import time
+from tapdeck import startup
 from tapdeck.settings import Settings
-s = Settings(); s.set("kiosk", startup.follow_on_top(True, s["kiosk"])[0])') \
-      && ok "GNOME's bars stay away while Tapdeck is open (after the next login)" || fail "could not set up the GNOME extension";;
-  esac
+s = Settings(); s.set("kiosk", startup.follow_on_top(True, s["kiosk"])[0])
+for _ in range(5):                      # (GNOME may save its list a moment later)
+    on = startup.edge_block_status()["on"]
+    if on: break
+    time.sleep(0.4)
+print("on" if on else "off" if s["kiosk"] == "off" else "failed")')" in
+        on) ok "GNOME's bars stay away while Tapdeck is open (after the next login)" ;;
+        off) ok "GNOME's own bars stay, as you chose" ;;
+        *) fail "could not set up the GNOME extension" ;;
+      esac ;;
+    esac
+  fi
 fi
 
 # The login screen: switched on with --login-theme, or already on and then brought up to date
