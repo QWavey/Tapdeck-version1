@@ -14,7 +14,7 @@ from . import anim, appicons, bt, catalog, device, monitor, net, privileged, scr
 from .pages_main import MainPages
 from .keynav import type_into
 from .settings import TEXT_SCALE, Settings
-from .ui import Button, Gestures, Keyboard, NavButton, Pressable, draw_icon, round_rect
+from .ui import Button, Gestures, Keyboard, NavButton, Pressable, ProgressBar, draw_icon, round_rect
 
 APP_NAME = "Tapdeck"
 from . import __version__ as VERSION  # noqa: E402  (single source of the version)
@@ -40,6 +40,7 @@ class Tapdeck(MainPages):
         self.ptos = device.ptos()
         self.safe = device.safe_area()
         anim.ENABLED = self.s["animations"]
+        ProgressBar.is_away = self.is_away        # what moves rests while nobody can see it
         self.stack = []          # navigation history: list of (page_name, kwargs)
         self._back_hint = {}     # stack index -> where the tile you tapped there was
         self.status = {}
@@ -230,7 +231,9 @@ class Tapdeck(MainPages):
 
     def _regain_top(self, e=None, typed=False):
         if not self._focused:
-            self._focused = True
+            gone, self._focused = self.is_away(), True
+            if gone and not self.is_away():
+                self._back_again()
             self.touched()                       # you are back: the time until the screen saver starts anew
         wait = getattr(self, "_aside_until", 0) - time.monotonic()
         left, aside = getattr(self, "_left", False), getattr(self, "_aside", False)
@@ -573,7 +576,10 @@ class Tapdeck(MainPages):
         away = self.is_away()
 
         def work():
-            snap = self.snapshot()
+            if away and self.status and not self.preview:
+                snap = dict(self.status, battery=sysinfo.battery(), charging=sysinfo.charging())
+            else:
+                snap = self.snapshot()
             self.call_soon(self._set_status, snap)
         threading.Thread(target=work, daemon=True).start()
         # behind an app nobody sees the status bar: only the battery warning still matters
@@ -582,7 +588,9 @@ class Tapdeck(MainPages):
     def is_away(self):
         """Another app is in front (or the screen saver is on): do as little as possible, so games
         and other apps get the processor and the Pi stays cooler."""
-        return bool(getattr(self, "_aside", False) or getattr(self, "_saver_on", False))
+        return bool(getattr(self, "_aside", False) or getattr(self, "_saver_on", False) or
+                    # an app you went to with the desktop's own switching (on top, Tapdeck stays above it)
+                    getattr(self, "_want_full", False) and not self.s["on_top"] and not getattr(self, "_focused", True))
 
     def _back_again(self):
         """In front again after being away: show fresh values at once."""

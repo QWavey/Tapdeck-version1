@@ -309,6 +309,9 @@ class MissingMixin:
                 if not self._missing_show(req):
                     self.root.after(300, draw)
                 return
+            if self.is_away():
+                self.root.after(1000, draw)
+                return
             text.configure(text=job.text[:70])
             bar.set(job.part or None)
             lines = [x for x in job.log[-60:] if x.strip() and not x.startswith(("dlstatus:", "pmstatus:", "@@"))]

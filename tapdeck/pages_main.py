@@ -15,7 +15,7 @@ from .pages_term import TerminalPage
 from . import term as termmod
 from .settings import ACCENTS, THEMES
 from .keynav import type_into
-from .ui import Button, Expander, Keyboard, ProgressBar, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, \
+from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, \
     draw_icon, round_rect, Pressable
 
 
@@ -787,7 +787,6 @@ class MainPages(FormMixin, MissingMixin):
         self.current_page = MonitorPage(self)
 
     def page_update(self):
-        ProgressBar.is_away = self.is_away
         self.current_page = UpdatePage(self)
 
     def page_packages(self, items=None):

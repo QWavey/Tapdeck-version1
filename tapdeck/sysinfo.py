@@ -73,15 +73,17 @@ def wifi_ssid():
     """Runs every few seconds: the kernel is asked first; iwgetid/nmcli (new processes, which keep the Pi
     warm) only where that does not work, and at most twice a minute."""
     cards = [os.path.basename(os.path.dirname(p)) for p in sorted(glob.glob("/sys/class/net/*/wireless"))]
-    try:
-        for c in cards:
+    answers = 0
+    for c in cards:
+        try:
             name = _essid(c)
-            if name:
-                return name
-        if cards:
-            return None
-    except (OSError, ImportError):
-        pass
+        except (OSError, ImportError):           # (one in monitor or hotspot mode can refuse: ask the others)
+            continue
+        if name:
+            return name
+        answers += 1
+    if answers:
+        return None
     if not cards and not glob.glob("/sys/class/net/*/phy80211") and os.path.isdir("/sys/class/net"):
         return None                                  # no Wi-Fi card at all
     now = time.monotonic()

@@ -679,7 +679,7 @@ class Switch(Pressable):
             return
         self._phase = i
         self.redraw()
-        self._root().after(60, self._pulse, i + 1)
+        self._root().after(1000 if resting() else 60, self._pulse, i + 1)
 
     def draw(self, pressed):
         p = self.pal
@@ -753,6 +753,11 @@ class SwitchRow(tk.Frame):
             self.sub.pack(fill="x")
 
 
+def resting():
+    """Nobody can see Tapdeck right now: what moves waits."""
+    return bool(ProgressBar.is_away and ProgressBar.is_away())
+
+
 class Spinner(tk.Canvas):
     def __init__(self, master, pal, size=36, bg=None):
         super().__init__(master, width=size, height=size, highlightthickness=0, bd=0, bg=bg or pal["bg"])
@@ -767,7 +772,7 @@ class Spinner(tk.Canvas):
             return
         self.itemconfigure(self._arc, start=self.angle)
         self.angle = (self.angle - 16) % 360
-        self._root().after(40, self._spin)
+        self._root().after(1000 if resting() else 40, self._spin)
 
     def stop(self):
         self.running = False
@@ -794,7 +799,7 @@ class ProgressBar(tk.Canvas):
         self._job = None
         if not self.winfo_exists():
             return
-        if ProgressBar.is_away and ProgressBar.is_away():
+        if resting():
             self._job = self._root().after(1000, self._loop)
             return
         moving = self.value is None or abs(self.value - self.shown) > 0.002

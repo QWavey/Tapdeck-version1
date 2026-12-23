@@ -95,7 +95,7 @@ class Server:
     def _loop(self):
         while not self.closed:
             try:
-                ready, _, _ = select.select([self.sock], [], [], 1.0)      # (closing alone does not wake accept)
+                ready, _, _ = select.select([self.sock], [], [], 60)       # (closing alone does not wake accept)
                 conn = self.sock.accept()[0] if ready else None
             except (OSError, ValueError):
                 return
@@ -128,7 +128,7 @@ class Server:
                         box.append(res)
                         done.set()
                 self.on_ask(req, parents(pid) if pid else [], answer)
-                while not done.wait(0.2):
+                while not done.wait(1.0):               # (an answer wakes it at once)
                     if self.closed:
                         return
                     if select.select([conn], [], [], 0)[0] and not conn.recv(1):
@@ -188,7 +188,7 @@ class Asker:
         # never under fingers that are busy with something else: they would answer it unread
         if app.overlay is not None or app.cover.open() or time.monotonic() - app._last_touch < QUIET or \
                 Pressable.gestures and Pressable.gestures.start is not None:         # (a finger rests on the screen)
-            self.job = app.root.after(300, self.next)
+            self.job = app.root.after(2000 if app.cover.open() else 300, self.next)
             return
         req, run, answer = self.queue.pop(0)
 

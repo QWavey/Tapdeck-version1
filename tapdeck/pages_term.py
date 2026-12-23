@@ -661,7 +661,7 @@ class TerminalPage:
         s = self.session()
         self._idle = 0 if s is not None and s.dirty else getattr(self, "_idle", 0) + 1
         try:
-            if self._idle == 0:
+            if self._idle == 0 and not getattr(self.app, "_saver_on", False):      # (dark: drawn after waking)
                 self._draw(s)
             if self._alive != [x.alive for x in self.app.sessions]:
                 self._tabs()                     # one ended, maybe in another tab: ✓ or ✗

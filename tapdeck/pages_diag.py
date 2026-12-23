@@ -118,8 +118,10 @@ class DiagPage:
         lines.append(f"Terminal engine: {'OK' if term.pyte else 'missing'}")
         lines.append(self.sys_text)
         lines.append(self.sound_text)
-        self.info.configure(text="\n".join(lines))
-        app.root.after(500, self._tick)
+        text = "\n".join(lines)
+        if text != self.info.cget("text"):
+            self.info.configure(text=text)
+        app.root.after(2000 if app.is_away() else 500, self._tick)
 
     def _sound(self):
         from . import sound

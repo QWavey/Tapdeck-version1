@@ -105,7 +105,8 @@ class RunPage(TerminalPage):
     def _tick(self):
         if self.app._page_token is not self.token or not self.canvas.winfo_exists() or self.run.state != "running":
             return
-        self._say()
+        if not self.app.is_away():
+            self._say()
         self.app.root.after(1000, self._tick)
 
     # ---------------- stopping

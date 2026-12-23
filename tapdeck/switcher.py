@@ -162,7 +162,7 @@ class Switcher:
         if self.alive():
             if self.wins is not None:
                 self.render()                     # a tab ended, minutes passed
-            if not self._busy and time.monotonic() - self._read > 3:
+            if not self._busy and self.app._focused and time.monotonic() - self._read > 3:
                 self.fetch()                      # a slow app is gone at last, or a new window is there
             self.app.root.after(1000, self._tick)
 

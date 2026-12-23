@@ -90,6 +90,18 @@ class NoWindowTests(unittest.TestCase):
         app.audio.set_volume.assert_called_once()
         self.assertAlmostEqual(app.audio.set_volume.call_args[0][1], 0.3)
 
+    def test_a_card_in_monitor_mode_does_not_hide_the_other(self):
+        from tapdeck import sysinfo
+
+        def essid(card):
+            if card == "wlan0":
+                raise OSError("not supported")
+            return "HomeNet"
+        with mock.patch.object(sysinfo.glob, "glob", lambda p: ["/sys/class/net/wlan0/wireless", "/sys/class/net/wlan1/wireless"]), \
+                mock.patch.object(sysinfo, "_essid", essid), mock.patch.object(sysinfo, "_ssid_from_tools") as tools:
+            self.assertEqual(sysinfo.wifi_ssid(), "HomeNet")
+            tools.assert_not_called()
+
     def test_second_network_service(self):
         for enabled, active, state, word in (("masked", "inactive", "ok", "off"), ("disabled", "inactive", "ok", "off"),
                                              ("disabled", "active", "warn", "running"), ("enabled", "inactive", "warn", "enabled")):
@@ -170,6 +182,30 @@ class WindowBugTests(unittest.TestCase):
             self.assertEqual((app.cover.mode, app.cover.locked), ("lock", True))
             self.pump(0.3)
         app.cover.unlock()
+
+    def test_rests_while_nobody_looks(self):
+        from tapdeck import ui
+        app = self.app
+        self.assertFalse(ui.resting())
+        with mock.patch.object(app, "_want_full", True):
+            app._focused = False                             # behind an app you went to with Alt+Tab
+            self.assertTrue(ui.resting())
+            app.s.set("on_top", True)
+            self.assertFalse(ui.resting(), "on top it stays visible")
+            app.s.set("on_top", False)
+            with mock.patch.object(app, "_back_again") as fresh:
+                app._regain_top()
+            fresh.assert_called_once_with()
+        app._saver_on = True
+        app.go("terminal")
+        page = app.current_page
+        with mock.patch.object(page, "_draw") as draw:
+            page.session().dirty = True
+            page._loop()
+            draw.assert_not_called()
+            app._saver_on = False
+            page._loop()
+            draw.assert_called()
 
     def test_kde_does_not_raise_the_wrong_window(self):
         app, did = self.app, []
