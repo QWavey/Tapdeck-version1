@@ -18,6 +18,16 @@ def _quiet():
 HIDDEN = os.name == "nt" and not os.environ.get("TAPDECK_SHOW_TESTS") and _quiet()
 
 
+def _no_phone():
+    """A laptop's battery and no keyboard in sight (WSL, a server): that is no phone here, or half of the pages differ."""
+    from tapdeck import device
+    real = device.is_phone
+    device.is_phone = lambda *a: real(*a) if a else device.ptos()
+
+
+_no_phone()
+
+
 def press(widget, *keys):
     """Key presses for `widget`. Other tests run beside this one and take the keyboard: get it back first."""
     root = widget._root()

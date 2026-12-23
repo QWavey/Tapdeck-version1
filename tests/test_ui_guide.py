@@ -352,6 +352,7 @@ class RunTests(GuideBase):
         os.makedirs(folder)
         with open(os.path.join(folder, "p.sh"), "w", encoding="utf-8") as fh:
             fh.write("#!/bin/sh\n# Title: P\n# Ask: PW | Password? | password\n")
+        os.chmod(fh.name, 0o755)
         pg = self.open(os.path.join(folder, "p.sh"))
         pg.set("PW", "hunter22")
         got = []
@@ -526,6 +527,7 @@ class ListTests(GuideBase):
         os.makedirs(folder)
         with open(os.path.join(folder, "x.sh"), "w", encoding="utf-8") as fh:
             fh.write("#!/bin/sh\n# Title: X\n# Needs: no-such-program-here\n")
+        os.chmod(fh.name, 0o755)
         with open(os.path.join(folder, "y.sh"), "w", encoding="utf-8") as fh:
             fh.write("#!/bin/sh\n# Title: Y\n# Ask: ALL | All of it? | yes/no | yes\n")
         pg = self.open(os.path.join(folder, "y.sh"))
@@ -546,6 +548,7 @@ class ListTests(GuideBase):
         ask = "# Ask: DRY | Only pretend? | yes/no | yes\n"
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(head + ask)
+        os.chmod(path, 0o755)
         pg = self.open(path)
         pg.move(1)
         self.assertEqual((pg.value_box.text, pg.value_box.note), ("Yes", ""), "there was no last time")

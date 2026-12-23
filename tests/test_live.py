@@ -75,7 +75,7 @@ class LiveTests(unittest.TestCase):
         app = self.start()
         try:
             self.until(lambda: self.values()["org.gnome.desktop.session-idle-delay"] == "uint32 0", 10, "takes over")
-            self.assertEqual(self.values()["org.gnome.desktop.screensaver-lock-enabled"], "false")
+            self.until(lambda: self.values()["org.gnome.desktop.screensaver-lock-enabled"] == "false", 5, "one after the other")
             self.until(lambda: self.values()["org.gnome.desktop.interface-enable-animations"] == "false", 14, "keep cool")
             # the X server's own idle time, not ours
             self.assertIsNotNone(idle._x11_idle(), "libXss answers")

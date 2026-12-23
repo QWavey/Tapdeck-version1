@@ -391,23 +391,29 @@ class TapTests(unittest.TestCase):
     def test_on_top_steps_aside_and_comes_back(self):
         from tapdeck import terminal
         app = self.app
+
+        def top(want):                       # (the window manager answers when it has time)
+            for _ in range(60):
+                if bool(self.root.attributes("-topmost")) == want:
+                    return True
+                self.pump(0.05)
+            return False
         app.s.set("on_top", True)
         app.apply_on_top()
         self.pump(0.3)
-        self.assertTrue(bool(self.root.attributes("-topmost")), "on-top mode puts Tapdeck above everything")
+        self.assertTrue(top(True), "on-top mode puts Tapdeck above everything")
         terminal.notify_launch()             # what happens when any app/terminal is opened
         self.pump(0.3)
-        self.assertFalse(bool(self.root.attributes("-topmost")), "it steps aside for the app")
+        self.assertTrue(top(False), "it steps aside for the app")
         app._regain_top()                     # focus right after launching is ignored (app window still opening)
         self.assertFalse(bool(self.root.attributes("-topmost")))
         app._aside_until = 0                  # later: the user is back in Tapdeck (FocusIn)
         self.root.event_generate("<FocusIn>")
         self.pump(0.2)
-        self.assertTrue(bool(self.root.attributes("-topmost")), "it takes the top spot back")
+        self.assertTrue(top(True), "it takes the top spot back")
         app.s.set("on_top", False)
         app.apply_on_top()
-        self.pump(0.2)
-        self.assertFalse(bool(self.root.attributes("-topmost")))
+        self.assertTrue(top(False))
         self.assertEqual(self.errors, [])
 
     def test_terminal_hold_offers_paste_or_copy_and_replace(self):
