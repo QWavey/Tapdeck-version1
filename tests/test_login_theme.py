@@ -179,6 +179,100 @@ class OtherLoginScreenTests(Case):
             self.assertNotIn("utologin", script)
 
 
+class SwitchTests(Case):
+    """From GDM to SDDM. The device must have a login screen after the next start, however it ends."""
+    FAKES = r'''
+LINK_=$TAPDECK_ROOT/etc/systemd/system/display-manager.service
+systemctl() {
+    echo "$1 $2 $(readlink "$LINK_")" >> "$TAPDECK_ROOT/calls"
+    case "$1 $FAKE" in
+        "is-enabled masked") echo masked ;;
+        "enable works"|"enable fresh") ln -sfn /usr/lib/systemd/system/sddm.service "$LINK_" ;;
+        "disable takes") rm -f "$LINK_" ;;
+    esac
+}
+dpkg-query() { [ -e "$TAPDECK_ROOT/usr/bin/sddm" ] && printf "$([ "$FAKE" = half ] && echo half-configured || echo installed)"; }
+debconf-set-selections() { read -r line; echo "$line" > "$TAPDECK_ROOT/debconf"; }
+apt-get() {      # sddm's own install script already changes the login screen
+    case "$FAKE $*" in
+        offline*) return 100 ;;
+        *install*) echo /usr/bin/sddm > "$TAPDECK_ROOT/etc/X11/default-display-manager"
+                   ln -sfn /usr/lib/systemd/system/sddm.service "$LINK_"
+                   echo "#!/bin/sh" > "$TAPDECK_ROOT/usr/bin/sddm"; chmod 755 "$TAPDECK_ROOT/usr/bin/sddm" ;;
+    esac
+}
+'''
+    GDM = "/usr/lib/systemd/system/gdm.service"
+
+    def bash(self, script, fake=""):
+        # MSYS: links in Git Bash, which otherwise makes copies
+        env = dict(os.environ, TAPDECK_ROOT=self.root, FAKE=fake, BASH_ENV=self.root + "/fakes.sh", MSYS="winsymlinks:sys")
+        return subprocess.run([BASH, "-c", script], capture_output=True, text=True, encoding="utf-8", env=env)
+
+    def switch(self, fake, ok, sddm=True):
+        self.setUp()
+        self.put("/fakes.sh", self.FAKES)
+        self.put("/etc/X11/default-display-manager", "/usr/sbin/gdm3\n")
+        self.put("/usr/bin/sddm-greeter-qt6", "#!/bin/sh\n", 0o755)
+        self.put("/usr/lib/aarch64-linux-gnu/qt6/qml/QtQuick/qmldir")
+        self.put("/usr/lib/systemd/system/sddm.service")
+        if sddm:
+            self.put("/usr/bin/sddm", "#!/bin/sh\n", 0o755)
+        link = '"$TAPDECK_ROOT/etc/systemd/system/display-manager.service"'
+        self.bash(f'mkdir -p "$TAPDECK_ROOT/etc/systemd/system"; ln -s {self.GDM} {link}')
+        with open(self.root + "/switch.sh", "w", encoding="utf-8", newline="") as fh:
+            fh.write(logintheme.switch_to_sddm_script(DATA))      # a file: too long for a command line on Windows
+        r = self.bash(f"bash '{self.root}/switch.sh'", fake)
+        self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
+        now = (self.read("/etc/X11/default-display-manager").strip(), self.bash(f"readlink {link}").stdout.strip())
+        self.assertEqual(now, ("/usr/bin/sddm", "/usr/lib/systemd/system/sddm.service") if ok else ("/usr/sbin/gdm3", self.GDM))
+        calls = self.read("/calls").splitlines() if self.has("/calls") else []
+        off = [c for c in calls if c.startswith("disable")]
+        self.assertEqual(len(off), 3 if ok else 0, "the old one is only switched off once SDDM is in place")
+        if ok:
+            self.assertTrue(off[0].endswith("/sddm.service"), off)
+        elif self.has("/debconf"):
+            self.assertTrue(self.read("/debconf").endswith("select gdm3\n"))
+        return r.stdout
+
+    def test_works(self):
+        for fake, sddm in (("works", True), ("fresh", False), ("no alias", True), ("takes", True)):
+            with self.subTest(fake):
+                self.switch(fake, True, sddm)
+
+    def test_failure_keeps_the_old_login_screen(self):
+        for fake, sddm, text in (("offline", False, "online"), ("half", False, "installed"), ("masked", True, "masked")):
+            with self.subTest(fake):
+                self.assertIn(text, self.switch(fake, False, sddm))
+
+
+class AutologinTests(Case):
+    def test_an_empty_user_in_the_last_file_does_not_win(self):
+        for dm, name, own, text, want in (
+                ("sddm", startup.SDDM_CONF, startup.SDDM_FILE, "[Autologin]\nSession=\nUser=\n[Users]\nUser=\n",
+                 "[Autologin]\n#off-by-tapdeck Session=\n#off-by-tapdeck User=\n[Users]\nUser=\n"),
+                ("lightdm", startup.LIGHTDM_CONF, startup.LIGHTDM_FILE, "[Seat:*]\nautologin-user=\nautologin-user-timeout=5\n",
+                 "[Seat:*]\n#off-by-tapdeck autologin-user=\nautologin-user-timeout=5\n"),
+                ("sddm", startup.SDDM_CONF, startup.SDDM_FILE, None, None)):
+            with self.subTest(dm=dm, text=text):
+                self.setUp()
+                if text is not None:
+                    self.put(name, text)
+                script = startup.autologin_script(dm, True, "kali", "plasma").replace("/etc/", self.root + "/etc/")
+                r = subprocess.run([BASH, "-c", script], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("ser=kali\n", self.read(own))
+                if text is not None:
+                    self.assertEqual(self.read(name), want)
+
+
+class KioskNoteTests(unittest.TestCase):
+    def test_extensions_switched_off_in_gnome(self):
+        for state in ("INACTIVE", "DISABLED", "INITIALIZED"):
+            with mock.patch("tapdeck.privileged.run_user", lambda *a, **k: (0, f"  State: {state}\n  Version: 1")):
+                self.assertIn("switched off in GNOME", startup._kiosk_note())
+
+
 try:
     import tkinter as tk
     HAVE_TK = os.name == "nt" or bool(os.environ.get("DISPLAY"))

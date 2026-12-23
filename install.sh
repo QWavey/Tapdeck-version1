@@ -161,6 +161,8 @@ if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
     *)       pgrep -x gnome-shell >/dev/null && ! command -v gnome-screenshot >/dev/null && WANT="$WANT gnome-screenshot"
              command -v scrot >/dev/null || WANT="$WANT scrot" ;;
   esac
+  # the list of open windows; on Wayland the desktop is asked instead
+  [ "${XDG_SESSION_TYPE:-}" != x11 ] || command -v wmctrl >/dev/null || WANT="$WANT wmctrl"
   if [ -n "$WANT" ]; then
     echo
     info "Tapdeck itself is installed. It also uses these programs:$WANT"

@@ -195,6 +195,8 @@ class GnomeExtensionTests(unittest.TestCase):
             return 0, str(self.lists[cmd[3]])
         if cmd[:2] == ["gsettings", "set"] and cmd[3] in self.lists:
             self.lists[cmd[3]] = [x.strip(" '") for x in cmd[4].strip("[]").split(",") if x.strip()]
+        if cmd[:2] == ["gnome-extensions", "list"]:
+            return 0, "\n".join(x for x in self.lists["enabled-extensions"] if x not in self.lists["disabled-extensions"])
         if cmd[0] == "gnome-extensions":
             if not self.known:
                 return 2, "Extension does not exist"
@@ -221,6 +223,40 @@ class GnomeExtensionTests(unittest.TestCase):
         self.assertEqual(startup.follow_on_top(True, owner), ("on_top", ""), "said once")
         self.assertEqual(startup.follow_on_top(False, owner), ("", ""))
         self.assertFalse(self.on())
+
+    def test_full_screen_is_enough(self):
+        owner, msg = startup.follow_on_top(False, "", full=True)
+        self.assertEqual((owner, self.on()), ("on_top", True))
+        self.assertEqual(startup.follow_on_top(False, "off", full=True)[0], "off")
+        self.assertEqual(startup.follow_on_top(False, owner, full=True)[0], "on_top")
+        self.assertEqual(startup.follow_on_top(False, owner)[0], "", "a window again: gone with it")
+        self.assertFalse(self.on())
+
+    def test_dock_goes_until_the_extension_runs(self):
+        dock = "dash-to-dock@micxgx.gmail.com"
+        self.lists["enabled-extensions"].append(dock)
+        guard = mock.Mock()
+
+        def took(on_top=False, full=True, owner="on_top"):
+            guard.reset_mock()
+            startup.follow_guarded(guard, on_top, full, owner)
+            if guard.take.called:
+                self.assertFalse(guard.give_back.called)
+                return {st.uuid: v for st, v in guard.take.call_args[0][0].items()}
+            guard.give_back.assert_called_once_with(kind="gnome-extension ")
+        self.known = False                               # waits for the next login
+        self.assertEqual(took(), {dock: "off"})
+        self.known = True
+        self.info = "  State: INACTIVE\n  Version: 4"
+        self.assertEqual(took(on_top=True), {dock: "off"})
+        self.info = "  State: ACTIVE\n  Version: 3"       # that one hides the bars in on-top mode only
+        self.assertEqual(took(), {dock: "off"})
+        self.assertIsNone(took(on_top=True))
+        self.info = "  State: ACTIVE\n  Version: 4"
+        self.assertIsNone(took())
+        self.known = False
+        self.assertIsNone(took(owner="off"), "you want GNOME left alone")
+        self.assertIsNone(took(full=False), "Tapdeck is an ordinary window")
 
     def test_what_the_user_chose_stays(self):
         startup.edge_block(True)

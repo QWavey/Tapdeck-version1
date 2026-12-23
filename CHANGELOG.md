@@ -1,26 +1,37 @@
 # Changelog
 
+## 1.15.0
+- Added: everything that runs at a glance: swipe up from the bottom bar or press Shift+Enter, then tap to go there or X to close. On GNOME also from inside other apps (after the next login).
+- Added: when an app says that it needs other programs, Tapdeck offers to install them with one tap and starts the app again. An app's page shows which recommended extras are missing.
+- Changed: Alt+Tab no longer switches away from Tapdeck (GNOME; XFCE in on-top mode).
+- Fixed: GNOME's dock no longer lies over Tapdeck, at once and also without "Stay on top".
+
 ## 1.14.0
-This version comes from a big bug hunt through all of Tapdeck: about 130 bugs found and fixed.
+New things you asked for, and two big bug hunts with about 220 bugs fixed.
+- Added: Update → Packages: installed and new version of every package, with an Install button beside each. The Update page shows the commands it runs, in order; a restart comes only when it is needed (by itself, if you switch that on).
+- Added: Bluetooth devices show what they are: headset, earbuds, speaker, phone, keyboard, mouse, gamepad and more.
+- Added: Wi-Fi networks show their strength and a lock, files show what they are (music, film, archive, code and more).
+- Added: Enter and Space on buttons have their sounds, and Backspace rattles along while you hold it.
+- Changed: the System page is sorted anew: four groups of big squares.
+- Changed: pages change with a clean wipe. Buttons no longer vanish or show half painted while you switch.
+- Changed: the pull-down panel opens like a curtain and covers the rest of the page.
+- Fixed: GNOME no longer shines through after you close the panel.
 - Fixed: after the screen saver, the lock or the power window, opened apps stayed hidden behind Tapdeck.
-- Fixed: nano, vim, less and htop no longer erase what was on the terminal: it is back when you quit them. Frames, emoji and scrolling in tmux, mc and similar programs are drawn correctly.
-- Added: you can scroll back, mark and copy in the terminal while a program keeps printing.
+- Fixed: nano, vim, less and htop no longer erase what was on the terminal. Frames, emoji, progress bars and scrolling in tmux, mc, apt and similar programs are drawn correctly.
+- Added: scroll back, mark and copy in the terminal while a program keeps printing. Shells and apps start in your home folder.
 - Fixed: closing or killing a tab also reaches programs started with sudo, and closing a tab no longer switches you to another terminal.
-- Fixed: a question or the quick panel over the terminal or Search gets the keys, not what lies under it.
-- Fixed: "No internet" is never shown as "Up to date" any more, and a connection lost in the middle of an update no longer counts as done.
+- Fixed: "No internet" is never shown as "Up to date" any more, and an update survives a lost connection, a logout and a closed Tapdeck.
 - Fixed: a Tapdeck update that fails keeps the version you had, and no longer switches "Start Tapdeck at login" back on.
-- Fixed: a copy or move that fails (storage full, stick pulled out) no longer leaves half a file that looks finished, and the original stays.
-- Changed: Move to trash runs in the background. If a drive has no trash, Tapdeck asks before deleting for good. Eject waits until a slow stick is fully written.
-- Fixed: Wi-Fi: Forget, Share and Connect work for saved networks whose saved name differs, the QR code no longer says "Open network" for a protected one, and pages no longer show an old state after switching.
-- Changed: company and university Wi-Fi says that it must be set up in the desktop's network settings, instead of asking for a password that can't work.
+- Fixed: a copy or move that fails no longer leaves half a file that looks finished, and the original stays. Move to trash runs in the background.
+- Fixed: Bluetooth pairing with a code: Tapdeck shows the code or asks for it, and explains problems properly.
+- Fixed: Wi-Fi: Forget, Share and Connect work for every saved network, a wrong password is said clearly, and pages no longer show an old state.
+- Fixed: Command forms: many programs show the right fields now, more passwords are hidden, nothing looks empty after a search, and the physical keyboard works everywhere.
+- Fixed: the lock screen can't be closed with Alt+F4 or skipped by a restart.
+- Fixed: a question that opens under your finger is no longer answered by a double tap.
 - Fixed: Search opens settings and files with Enter, and the arrow keys walk through the results.
-- Fixed: Power off and Reboot warn while a system update is running.
-- Fixed: "Reset all settings" takes effect at once.
-- Fixed: brightness and volume stay where you let go, lists stop when your finger stops, long names end with "…".
-- Fixed: the viewer follows your finger, shows upright phone photos upright and opens old text files with umlauts.
-- Fixed: the system monitor shows what is busy right now and rests while nobody looks.
-- Fixed: "Desktop bars while an app is open" (GNOME) works.
-- Fixed: the desktop's own settings (screen saver, power button) come back also after logging out or a power cut.
+- Fixed: a question or the quick panel over the terminal or Search gets the keys, not what lies under it.
+- Fixed: Power off and Reboot warn while a system update or a copy is running.
+- Fixed: the installer finishes a cut-off package install by itself.
 
 ## 1.13.1
 - Fixed: the update hung at "asks for your sudo password". Tapdeck itself is installed first now, you see what is being installed, and hidden questions of the system no longer stop it.

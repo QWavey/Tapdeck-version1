@@ -14,6 +14,7 @@ Rectangle {
     property string error: ""
     property int session: sessionModel.lastIndex >= 0 ? sessionModel.lastIndex : 0
     property var target: password         // the field the on-screen keyboard writes to
+    onTypingChanged: swap.restart()
 
     Look {
         id: skin
@@ -84,6 +85,9 @@ Rectangle {
     }
     // If SDDM never answers, the button must not stay blocked.
     Timer { id: unstick; interval: 20000; onTriggered: root.busy = false }
+    // The keyboard and the buttons take each other's place: the second half of a double tap must not press what
+    // has just appeared under the finger. (A timer: the clock can be set while this page is open.)
+    Timer { id: swap; interval: 300 }
     // Qt's own on-screen keyboard (SDDM's default InputMethod) stays away; this theme has one that fits.
     Connections {
         target: Qt.inputMethod
@@ -211,14 +215,19 @@ Rectangle {
                 look: skin
                 width: 84 * skin.u
                 icon: "keyboard"
-                onTapped: { root.typing = true; root.focusOn(user.text === "" ? user : password) }
+                onTapped: {
+                    if (swap.running)
+                        return
+                    root.typing = true
+                    root.focusOn(user.text === "" ? user : password)
+                }
             }
             TapButton {
                 objectName: "power"
                 look: skin
                 width: 84 * skin.u
                 icon: "power"
-                onTapped: root.pickPower()
+                onTapped: if (!swap.running) root.pickPower()
             }
         }
     }
@@ -227,6 +236,7 @@ Rectangle {
         id: osk
         look: skin
         visible: root.typing
+        ready: !swap.running
         onVisibleChanged: reset()
         german: root.hostLayoutIsGerman()
         width: Math.min(root.width, 640 * skin.u * 1.4) - 12 * skin.u

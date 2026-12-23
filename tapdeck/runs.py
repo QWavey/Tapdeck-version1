@@ -64,6 +64,7 @@ class Run:
         self.stopping = False              # Stop was pressed: however it ends now, it was stopped
         self.note = ""                     # what the script says it is doing (tapdeck-ui log)
         self.hint = None                   # (kind, text) for a failure with a plain reason
+        self.offer = None                  # (text, request) when other programs are missing (pages_missing.py)
         self.result = None                 # its entry in the results
 
     def seconds(self):

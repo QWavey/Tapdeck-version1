@@ -10,6 +10,7 @@ from .pages_conn import BluetoothPage, UpdatePage, WifiPage
 from .pages_extra import DisplayPage, MonitorPage, restore_rotation
 from .pages_files import FilesPage
 from .pages_form import FormMixin
+from .pages_missing import MissingMixin
 from .pages_term import TerminalPage
 from . import term as termmod
 from .settings import ACCENTS, THEMES
@@ -34,7 +35,7 @@ class SysTile(Pressable):
                          fill=p["on_acc"] if dark else p["fg"])
 
 
-class MainPages(FormMixin):
+class MainPages(FormMixin, MissingMixin):
     # ------------------------------------------------------------ shared pieces
     def header(self, title, sub=""):
         h = tk.Frame(self.body, bg=self.pal["bg"])
@@ -178,8 +179,12 @@ class MainPages(FormMixin):
             self.open_external(title, command)
             return None
 
+        watch = None if force else self.missing_watch(title, command)      # does it lack other programs?
+
         def exited(sess):
             self.call_soon(self.update_awake)
+            if watch and command and not getattr(sess, "killed", False):
+                self.call_soon(watch.look, True)
             if on_done:
                 self.call_soon(on_done, sess)
             if sess.command is None and not getattr(sess, "killed", False):
@@ -188,10 +193,13 @@ class MainPages(FormMixin):
         cls = termmod.DemoSession if self.preview else termmod.Session
         cols, rows = self.term_size()
         try:
-            sess = cls(title, command, cols=cols, rows=rows, cwd=cwd, on_exit=exited, **({"env": env} if env else {}))
+            sess = cls(title, command, cols=cols, rows=rows, cwd=cwd, on_exit=exited,
+                       on_output=watch and watch.feed, **({"env": env} if env else {}))
         except OSError as exc:
             self.toast(f"Could not start: {exc}")
             return None
+        if watch:
+            watch.sess = sess
         self.sessions.append(sess)
         if len(self.sessions) > 6:                 # keep the tab row short: drop the oldest finished one
             done = [x for x in self.sessions[:-1] if not x.alive]      # (never the new one)
@@ -486,6 +494,7 @@ class MainPages(FormMixin):
                      wraplength=580, justify="left").pack(fill="x", padx=4, pady=(6, 4))
         Expander(box, p, "Advanced", adv, font=self.f_bold, small=self.f_small,
                  sub="arguments, root, keep open").pack(fill="x", pady=(8, 8))
+        self.missing_row(box, top, app)
 
     # ------------------------------------------------------------ search
     # settings and actions that search can find: (words, title, where, icon, action-name, args)
@@ -515,7 +524,10 @@ class MainPages(FormMixin):
         ("setup pocketterm overlay kde netplan touch", "PocketTerm35 setup", "setup.sh", "setup", "go", ("setup",)),
         ("screenshot screen shot capture picture", "Take a screenshot", "saved to Pictures", "image", "shot", ()),
         ("favourites favorites star", "Favourites", "starred and recent apps", "star", "go", ("favourites",)),
+        ("missing programs extras recommended install dependencies", "Offer missing programs", "Terminal settings", "toolbox",
+         "go", ("sys_term",)),
         ("autostart login startup boot", "Start Tapdeck at login", "System page switch", "sys", "go", ("system",)),
+        ("windows running tasks switch close open apps", "Running", "open windows and terminal tabs", "windows", "windows", ()),
         ("shortcuts keys keyboard combo ctrl alt", "Keyboard shortcuts", "all keys at a glance", "kbd", "keys", ()),
     ]
 
@@ -553,6 +565,8 @@ class MainPages(FormMixin):
             self.welcome()
         elif kind == "keys":
             self.show_shortcuts()
+        elif kind == "windows":
+            self.open_windows()
         elif kind == "news":
             from . import __version__
             major, minor = (int(x) for x in __version__.split(".")[:2])
@@ -734,6 +748,7 @@ class MainPages(FormMixin):
         ("Arrow keys", "move between tiles and buttons"),
         ("↑ on the top row / ↓", "open / close quick settings"),
         ("Enter or Space", "press the marked tile or button"),
+        ("Shift+Enter", "all open windows; or swipe up from the bottom bar"),
         ("Backspace", "back · Esc closes dialogs"),
         ("Tab / Shift+Tab", "next / previous item"),
         ("Type letters", "search apps and settings"),
@@ -766,6 +781,10 @@ class MainPages(FormMixin):
     def page_update(self):
         ProgressBar.is_away = self.is_away
         self.current_page = UpdatePage(self)
+
+    def page_packages(self, items=None):
+        from .pages_pkgs import PackagesPage
+        self.current_page = PackagesPage(self, items)
 
     # ------------------------------------------------------------ system
     def page_system(self):
@@ -853,6 +872,10 @@ class MainPages(FormMixin):
                   "GNOME, in on-top mode. Off: only a gold pill at the bottom edge, which leads back here",
                   self.s["bars_in_apps"], lambda on: self.s.set("bars_in_apps", on),
                   font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
+        SwitchRow(body, p, "Shift+Enter shows open windows",
+                  "on GNOME in every app. Off: apps get this key (a new line in chats)",
+                  self.s["shift_enter"], lambda on: self.s.set("shift_enter", on),
+                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
 
         def edge_known(st):
             if isinstance(st, dict) and self._edge_row.winfo_exists():
@@ -904,6 +927,7 @@ class MainPages(FormMixin):
             ok, msg = res[0], str(res[1])       # (a failed call comes back with three parts)
             if ok and _st.on_gnome():
                 self.s.set("kiosk", "user" if on else "off")     # your choice: on-top mode leaves it alone
+                self._desktop_bars()                             # (the dock follows it)
             elif not ok and sw.winfo_exists():
                 sw.set(not on)
             self.toast(msg[:100])
@@ -1078,7 +1102,7 @@ class MainPages(FormMixin):
                   lambda v: self._set("columns", v), font=self.f_bold).pack(fill="x")
         self._section(f, "Full screen")
         Segmented(f, p, [("auto", "Auto"), ("on", "On"), ("off", "Window")], self.s["fullscreen"],
-                  lambda v: (self.s.set("fullscreen", v), self._geometry()), font=self.f_bold).pack(fill="x")
+                  lambda v: (self.s.set("fullscreen", v), self.apply_on_top()), font=self.f_bold).pack(fill="x")
         def build_tiles(body):
             tk.Label(body, text="All A–Z and System always stay.", bg=p["bg"], fg=p["mut"], font=self.f_small,
                      anchor="w").pack(fill="x", padx=4, pady=(4, 4))
@@ -1151,6 +1175,9 @@ class MainPages(FormMixin):
         SwitchRow(f, p, "Save each tab's output when it closes", "into Documents/terminal-logs (e.g. scan results)",
                   self.s["term_logs"], lambda v: self.s.set("term_logs", v),
                   font=self.f_bold, small=self.f_small).pack(fill="x", pady=(6, 0))
+        SwitchRow(f, p, "Offer missing programs", "when an app says that it needs something that is not installed",
+                  self.s["offer_missing"], self.set_offer_missing,
+                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(6, 0))
         self._section(f, "Apps open in")
         Segmented(f, p, [("tapdeck", "Tapdeck terminal"), ("desktop", "Desktop terminal")], self.s["apps_in"],
                   lambda v: self._set("apps_in", v, rebuild=False), font=self.f_bold).pack(fill="x")
@@ -1195,7 +1222,9 @@ class MainPages(FormMixin):
             ("moon", "Sleep", "screen off until you touch it or press the power button", self.sleep_now),
             ("lock", "Lock screen", "asks for your login password", self._lock),
             ("door", "Log out", "end this desktop session", lambda: self.confirm(
-                "Log out?", "All apps in this session close.", "Log out", self._logout, danger=True)),
+                "Log out?", "All apps in this session close." + (
+                    " The system update goes on meanwhile: don't switch the device off." if self.update_running() else ""),
+                "Log out", self._logout, danger=True)),
             ("key", "Forget sudo password", "Tapdeck keeps it in memory until you quit", self._forget_pw),
             ("refresh", "Restart Tapdeck", "reload the launcher", self._restart),
             ("x", "Quit Tapdeck", "close the launcher", self.shutdown),
@@ -1301,8 +1330,7 @@ class MainPages(FormMixin):
         from .app import APP_NAME, VERSION
         self.header("About")
         p = self.pal
-        f = tk.Frame(self.body, bg=p["bg"])
-        f.pack(fill="both", expand=True, padx=16)
+        f = self.scroll().inner                 # (large text is longer than the page)
         text = (f"{APP_NAME} {VERSION}{'  (preview mode, sample data)' if self.preview else ''}\n\n"
                 "Touch launcher for the Waveshare PocketTerm35.\n"
                 "If Tapdeck ever hangs: press Ctrl+Alt+R to restart it.\n"
@@ -1319,7 +1347,7 @@ class MainPages(FormMixin):
         Button(row, p, "Setup wizard", icon="star", font=self.f_bold, height=56, width=200,
                command=self.welcome).pack(side="left", expand=True, fill="x", padx=(8, 0))
         tk.Label(f, text=text, bg=p["bg"], fg=p["fg"], font=self.f_body, justify="left", anchor="nw",
-                 wraplength=600).pack(fill="both", expand=True)
+                 wraplength=590).pack(fill="x", padx=6, pady=(0, 10))
 
     def page_setup(self):
         setupwrap.page(self)

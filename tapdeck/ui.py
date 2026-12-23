@@ -7,6 +7,7 @@ import tkinter as tk
 from . import anim
 
 DRAG_SLOP = 12  # px a finger may move and still count as a tap
+RISE = 60       # px up from the bottom bar: a swipe
 
 # ---------------------------------------------------------------- icons
 # Primitives in a 40 x 40 box: ("l", x1,y1,x2,y2,...) polyline, ("c", cx,cy,r) circle,
@@ -17,6 +18,13 @@ ICONS = {
     "sniff": [("c", 17, 17, 11), ("l", 25, 25, 36, 36), ("l", 10, 17, 13, 17, 15, 12, 19, 22, 21, 17, 24, 17)],
     "bt": [("l", 12, 12, 28, 28, 20, 35, 20, 5, 28, 12, 12, 28)],
     "update": [("a", 20, 20, 14, 100, 260), ("l", 20, 13, 20, 27), ("l", 14, 21, 20, 27, 26, 21)],
+    "note": [("l", 15, 30, 15, 8, 31, 5, 31, 26), ("d", 11.5, 30, 4), ("d", 27.5, 26, 4)],
+    "film": [("r", 5, 9, 30, 22), ("l", 12, 9, 12, 31), ("l", 28, 9, 28, 31), ("l", 5, 16, 12, 16), ("l", 5, 24, 12, 24),
+             ("l", 28, 16, 35, 16), ("l", 28, 24, 35, 24)],
+    "box": [("r", 6, 13, 28, 21), ("l", 6, 13, 10, 6, 30, 6, 34, 13), ("l", 20, 6, 20, 22)],
+    "pdf": [("l", 9, 4, 25, 4, 32, 11, 32, 36, 9, 36, 9, 4), ("l", 14, 16, 27, 16), ("l", 14, 22, 27, 22), ("d", 16, 29, 2.4)],
+    "code": [("l", 14, 11, 5, 20, 14, 29), ("l", 26, 11, 35, 20, 26, 29), ("l", 23, 8, 17, 32)],
+    "disc": [("c", 20, 20, 15), ("c", 20, 20, 4)],
     "headset": [("a", 20, 21, 14, 0, 180), ("r", 4, 21, 6, 11), ("r", 30, 21, 6, 11)],
     "earbuds": [("c", 12, 13, 6), ("l", 15, 18, 15, 33), ("c", 28, 13, 6), ("l", 25, 18, 25, 33)],
     "phone": [("r", 11, 4, 18, 32), ("l", 17, 31, 23, 31)],
@@ -80,7 +88,14 @@ ICONS = {
     "chev": [("l", 15, 8, 27, 20, 15, 32)],
     "refresh": [("a", 20, 20, 13, 40, 290), ("l", 31, 5, 31, 12, 24, 12)],
     "x": [("l", 10, 10, 30, 30), ("l", 30, 10, 10, 30)],
+    "windows": [("r", 5, 13, 22, 20), ("l", 13, 13, 13, 7, 35, 7, 35, 27, 27, 27), ("l", 5, 19, 27, 19)],
 }
+
+# Wi-Fi by strength, with a small lock when it needs a password: wifi1 … wifi3, wifi1_lock … wifi3_lock
+for _n in (1, 2, 3):
+    _arcs = [("a", 18, 33, r, 48, 84) for r in (8, 17, 26)[:_n]] + [("d", 18, 33, 2.4)]
+    ICONS[f"wifi{_n}"] = _arcs
+    ICONS[f"wifi{_n}_lock"] = _arcs + [("r", 28, 27, 10, 8), ("a", 33, 27, 3.4, 0, 180)]
 
 
 def draw_icon(cv, key, x, y, size, color, width=None):
@@ -131,6 +146,8 @@ class Gestures:
         self.t_last = 0
         self.sheet = None            # the open quick panel: a finger moving up pushes it away
         self.sheeting = False
+        self.rise = None             # (is this widget in the bottom bar?, what a swipe up from there does)
+        self.rising = False
         root.bind_all("<ButtonPress-1>", self._press, add="+")
         root.bind_all("<B1-Motion>", self._motion, add="+")
         root.bind_all("<ButtonRelease-1>", self._release, add="+")
@@ -167,6 +184,7 @@ class Gestures:
         self.last = e.y_root
         self.dragging = self.sheeting = False
         self.captured = getattr(e.widget, "captures_drag", False)
+        self.rising = bool(self.rise and self.rise[0](e.widget))
         self.vel = 0.0
         self.t_last = e.time
         self.area = None if getattr(e.widget, "captures_drag", False) else self._find_area(e.widget)
@@ -177,6 +195,12 @@ class Gestures:
         if self.start is None:
             return
         dy_total = e.y_root - self.start[1]
+        if self.rising and dy_total < -RISE / 2:
+            self.dragging = True         # no tap on the button any more, also when it goes no further
+            Pressable.cancel_all()
+            if dy_total <= -RISE:
+                self.rising = False      # once per swipe
+                self.rise[1]()
         if not self.dragging and abs(dy_total) > DRAG_SLOP and self.area and self.area.scrollable():
             self.dragging = True
             Pressable.cancel_all()

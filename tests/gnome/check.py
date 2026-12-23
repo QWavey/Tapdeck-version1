@@ -15,15 +15,21 @@ from gi.repository import Gio, GLib  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
-from tapdeck import startup  # noqa: E402
+from tapdeck import guard, startup, windows  # noqa: E402
 from tapdeck.settings import Settings  # noqa: E402
 
 OUT = os.environ["OUT"]
-# the real Tapdeck; SIGUSR1 = "an app was just opened from it"
+# the real Tapdeck; SIGUSR1 = "an app was just opened from it"; it notes when its list of windows opens or closes
 DECK = """
-import signal
-from tapdeck import __main__, terminal
+import os, signal
+from tapdeck import __main__, switcher, terminal
 signal.signal(signal.SIGUSR1, lambda *_: [hook() for hook in terminal.LAUNCH_HOOKS])
+toggle = switcher.toggle
+def noted(app, keys=False):
+    toggle(app, keys)
+    with open(os.environ["OUT"] + "/list", "w") as fh:
+        fh.write("open" if hasattr(app.overlay, "switcher") else "closed")
+switcher.toggle = noted
 __main__.main()
 """
 DECK_WINDOW = "global.get_window_actors().map(a => a.meta_window).find(w => w.get_wm_class() === 'Tapdeck')"
@@ -137,6 +143,48 @@ def press_super():
     })()""")
 
 
+def chord(keys, meanwhile="0"):
+    """Several keys at once, e.g. "Alt_L", "Tab". Returns what `meanwhile` says while they are down."""
+    return js("""(async () => {
+        const {Clutter, GLib} = imports.gi;
+        const seat = global.stage.context.get_backend().get_default_seat();
+        globalThis._keys ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        const pause = ms => new Promise(r => GLib.timeout_add(0, ms, () => { r(); return false; }));
+        const keys = %s.map(k => Clutter['KEY_' + k]);
+        for (const key of keys) {
+            _keys.notify_keyval(GLib.get_monotonic_time(), key, Clutter.KeyState.PRESSED);
+            await pause(60);
+        }
+        await pause(300);
+        const seen = %s;
+        for (const key of keys.reverse()) {
+            _keys.notify_keyval(GLib.get_monotonic_time(), key, Clutter.KeyState.RELEASED);
+            await pause(60);
+        }
+        return seen;
+    })()""" % (json.dumps(keys), meanwhile))
+
+
+POPUP = "Main.uiGroup.get_children().some(c => /(Switcher|Cycler)Popup/.test(c.constructor.name) && c.visible)"
+IN_FRONT = "global.display.focus_window?.get_wm_class() ?? ''"
+
+
+def the_list():
+    """open or closed: Tapdeck's list of open windows."""
+    try:
+        with open(os.path.join(OUT, "list")) as fh:
+            return fh.read()
+    except OSError:
+        return "closed"
+
+
+def close_the_list():
+    """Shift+Enter in Tapdeck itself, which opens and closes it."""
+    time.sleep(1)
+    chord(["Shift_L", "Return"])
+    return wait("list closed", lambda: the_list() == "closed", 5)
+
+
 def full_screen_lost():
     """Swipe down from the top edge: does GNOME end Tapdeck's full screen? (It takes it back at once.)"""
     js("globalThis._lost = 0; globalThis._lostId = global.display.connect('in-fullscreen-changed', () => _lost++); 0")
@@ -167,6 +215,15 @@ def main():
     s.set("kiosk", owner)
     check("installed, waits for the next login", owner == "on_top" and "next login" in message, repr(message))
     check("status in words says so", "log out" in startup.edge_block_status()["note"])
+    found, note = windows.listing()
+    check("no list of windows yet, and it says why", found is None and "log out" in note, repr((found, note)))
+    if have_dock:
+        first = docks()
+        g = guard.Guard(os.path.join(OUT, "guard.json"))
+        check("until then the dock itself is switched off", len(startup.hide_docks(g, False)) == 1)
+        check("... and is gone at once", wait("no dock", lambda: docks() == 0, 8))
+        g.release(wait=8)
+        check("... and back when Tapdeck ends", wait("dock", lambda: docks() == first > 0, 8), f"{docks()} of {first}")
     shell.terminate()
     shell.wait(20)
 
@@ -253,6 +310,40 @@ def main():
     check("an app again", open_app())
     touch(320, 474, 380)
     check("a swipe up from the pill leads back", wait("front", lambda: status()["mode"] == "front", 5))
+    check("... with the list of windows open", wait("list", lambda: the_list() == "open", 5))
+    picture("3-list")
+    check("Shift+Enter in Tapdeck closes it again", close_the_list())
+    check("... and Tapdeck stays in front", status()["mode"] == "front")
+
+    print("== the list of windows, Alt+Tab, Shift+Enter")
+    found, note = windows.listing()
+    check("the app's window is in the list, Tapdeck is not",
+          found is not None and [w["wm_class"] for w in found] == ["XTerm"], repr((found, note)))
+    check("no Alt+Tab over Tapdeck", chord(["Alt_L", "Tab"], POPUP) is False and js(IN_FRONT) == "Tapdeck", js(IN_FRONT))
+    check("no Super+Tab either", chord(["Super_L", "Tab"], POPUP) is False and js(IN_FRONT) == "Tapdeck", js(IN_FRONT))
+    deck.send_signal(signal.SIGUSR1)                    # Tapdeck steps aside, then asks for the window
+    time.sleep(1)
+    check("choosing a window brings it up", bool(found) and windows.activate(found[0]) and
+          wait("app", lambda: status()["mode"] == "app" and js(IN_FRONT) == "XTerm", 5), str(status()))
+    time.sleep(3)
+    check("... and it stays there", status()["mode"] == "app")
+    check("no Alt+Tab away from the app", chord(["Alt_L", "Tab"], POPUP) is False and js(IN_FRONT) == "XTerm", js(IN_FRONT))
+    check("Shift+Enter is ours now", status()["key"], str(status()))
+    chord(["Shift_L", "Return"])
+    check("Shift+Enter in an app: Tapdeck with the list", wait(
+        "list", lambda: status()["mode"] == "front" and the_list() == "open", 5), f"{status()} {the_list()}")
+    check("in Tapdeck itself the key is not taken", not status()["key"])
+    check("list closed again", close_the_list())
+    s = Settings()
+    s.set("shift_enter", False)
+    check("an app again", open_app())
+    check("switched off: the app gets Shift+Enter", wait("no key", lambda: not status()["key"], 5))
+    s.set("shift_enter", True)
+    check("switched on again", wait("key", lambda: status()["key"], 5))
+    found, _ = windows.listing()
+    check("closing a window from the list", bool(found) and windows.close(found[0]) and
+          wait("closed", lambda: windows.listing()[0] == [], 8), repr(found))
+    check("a window that is gone can't be shown", bool(found) and not windows.activate(found[0]))
     check("an app again", open_app())
     time.sleep(3)
     check("the app stays in front", status()["mode"] == "app")
@@ -280,6 +371,11 @@ def main():
     js("Main.overview.show()")
     check("the overview works again", wait("overview", lambda: js("Main.overview.visible"), 5))
     js("Main.overview.hide()")
+    check("without Tapdeck nobody gets a list", windows.listing()[0] == [])
+    term = subprocess.Popen(["xterm", "-geometry", "60x20+40+60"], env=env)
+    wait("xterm", lambda: js(IN_FRONT) == "XTerm", 8)
+    check("Alt+Tab works again", chord(["Alt_L", "Tab"], POPUP) is True)
+    term.kill()
     check("touch gestures are on again", js("global.stage.get_actions().filter(a => a.enabled).length") > 0)
     check("no popups for what came in before", not js("Main.messageTray._notificationQueue.length"))
     picture("4-killed")
@@ -295,9 +391,20 @@ def main():
     check("no dock of the hiding kind either", docks() == 0)
     s = Settings()
     s.set("on_top", False)
-    check("on-top off: the extension lets go", wait("layout", lambda: work_area() == normal_area, 5), str(work_area()))
+    wait("the new setting", lambda: not status()["on_top"], 5)
+    time.sleep(2)
+    check("on-top off: still nothing over Tapdeck in full screen", not bar() and docks() == 0 and work_area() == [0, 480],
+          f"{bar()} {docks()} {work_area()}")
+    js("Main.overview.show()")
+    time.sleep(1)
+    check("... no overview, no Alt+Tab", not js("Main.overview.visible") and chord(["Alt_L", "Tab"], POPUP) is False)
+    check("... an app in front", open_app())
+    check("... has the desktop's bar, and no pill", wait("bar", lambda: bar() and not status()["pill"], 5), str(status()))
+    check("... and its space", work_area() == normal_area, str(work_area()))
+    apps.pop().kill()
+    check("... closed: the bar is gone again", wait("layout", lambda: not bar() and work_area() == [0, 480], 5))
     s.set("on_top", True)
-    check("on again", wait("layout", lambda: work_area() == [0, 480], 5))
+    check("on again", wait("layout", lambda: status()["on_top"] and work_area() == [0, 480], 5))
     print("   problems:", status()["problems"])
     check("nothing in the extension failed", not status()["problems"])
     owner, _ = startup.follow_on_top(False, "on_top")

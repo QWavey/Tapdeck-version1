@@ -132,16 +132,20 @@ class RunPage(TerminalPage):
         self.foot = tk.Frame(self.bottom, bg=CHROME)
         self.foot.pack(fill="x")
         first = []
-        if run.hint:
+        if run.offer or run.hint:
+            text, help_ = run.hint[1] if run.hint else "", None
+            if run.offer:
+                text, help_ = run.offer[0], ("Install", lambda: app.go("missing", req=run.offer[1]))
+            elif run.hint[0] == "root":
+                help_ = "Run as root", lambda: app.run_again(run, root=True)
             line = tk.Frame(self.foot, bg=CHROME)
             line.pack(fill="x", padx=10, pady=(8, 0))
-            if run.hint[0] == "root":
-                b = Button(line, p, "Run as root", kind="primary", font=app.f_bold, height=52, width=170, bg=CHROME,
-                           command=lambda: app.run_again(run, root=True))
+            if help_:
+                b = Button(line, p, help_[0], kind="primary", font=app.f_bold, height=52, width=170, bg=CHROME, command=help_[1])
                 b.pack(side="right")
                 first.append(b)
-            tk.Label(line, text=run.hint[1], bg=CHROME, fg="#ebe8e2", font=app.f_bold, anchor="w", justify="left",
-                     wraplength=430 if run.hint[0] == "root" else 610).pack(side="left", fill="x")
+            tk.Label(line, text=text, bg=CHROME, fg="#ebe8e2", font=app.f_bold, anchor="w", justify="left",
+                     wraplength=430 if help_ else 610).pack(side="left", fill="x")
         line = tk.Frame(self.foot, bg=CHROME)
         line.pack(fill="x", padx=8, pady=8)
         for i, (text, fn) in enumerate((("Run again", lambda: app.run_again(run)), ("Change", lambda: app.run_change(run)),
@@ -313,6 +317,15 @@ class RunMixin:
                         lambda: self.go("run", n=run.id), seconds=9)
         if type(page).__name__ == "FormsPage" and not page.var.get():
             page.render()                        # its list of running programs
+
+    def run_offer(self, sess, req, text):
+        """Missing programs were found in what a run printed. True when its run screen is open and shows the offer."""
+        page = getattr(self, "current_page", None)
+        if not isinstance(page, RunPage) or page.run.sess is not sess or not page.over:
+            return False
+        page.run.offer = (text, req)
+        page.ended()
+        return True
 
     def stop_runs(self):
         """Tapdeck closes, and its terminals with it: keep what the running ones have printed."""

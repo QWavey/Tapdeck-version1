@@ -540,7 +540,7 @@ class _View:
 class Session(_View):
     """One running program in a pty. `dirty` is set whenever the screen changed."""
 
-    def __init__(self, title, command=None, cols=80, rows=24, cwd=None, on_exit=None, env=None):
+    def __init__(self, title, command=None, cols=80, rows=24, cwd=None, on_exit=None, on_output=None, env=None):
         import fcntl
         import pty
         import socket
@@ -549,6 +549,7 @@ class Session(_View):
         self.title, self.command = title, command
         self.cols, self.rows = cols, rows
         self.on_exit = on_exit
+        self.on_output = on_output               # gets the raw bytes, in the reader thread (missing.py)
         cwd = cwd or home_folder()
         self.lock = threading.Lock()
         self.screen = _screen(cols, rows)
@@ -685,6 +686,8 @@ class Session(_View):
         if failed:
             self.errors += 1
             _log_error("pyte could not show some output", data, failed)     # disk I/O outside the lock
+        if self.on_output:
+            self.on_output(data)
 
     def write(self, data):
         """Queue keys for the shell. Never blocks the UI: a separate thread does the writing."""
@@ -793,13 +796,13 @@ class DemoSession(_View):
     """Preview mode (and tests): a fake shell that echoes input, so the terminal UI can be tried
     on any PC. Nothing is executed."""
 
-    def __init__(self, title, command=None, cols=80, rows=24, cwd=None, on_exit=None, env=None):
+    def __init__(self, title, command=None, cols=80, rows=24, cwd=None, on_exit=None, on_output=None, env=None):
         self.title, self.command, self.cols, self.rows = title, command, cols, rows
         self.lock = threading.Lock()
         self.screen = _screen(cols, rows)
         self.stream = _stream(self.screen)
         self.dirty, self.alive, self.exit_code, self.on_exit = True, True, None, on_exit
-        self.line = ""
+        self.line, self.on_output = "", on_output
         self.started = time.time()
         intro = (b"\x1b[1;32mkali@pocketterm\x1b[0m:\x1b[1;34m~\x1b[0m$ " + (command or "").encode() + b"\r\n"
                  if command else b"")
@@ -819,6 +822,11 @@ class DemoSession(_View):
                       + P + b"\x1b[4;31mlss\x1b[0m\r\nzsh: command not found: lss\r\n"
                       b"\x1b[97m[\x1b[92m  OK  \x1b[97m]\x1b[0m network-manager\r\n"
                       b"\x1b[97m[\x1b[91m FAIL \x1b[97m]\x1b[0m python3-pyte\r\n")
+            if command and on_output:
+                from .preview import PreviewPackages
+                intro += PreviewPackages.printed(command)
+        if on_output:
+            on_output(intro)
         self.stream.feed(intro + b"\x1b[1;32mkali@pocketterm\x1b[0m:\x1b[1;34m~\x1b[0m$ ")
 
     def write(self, data):

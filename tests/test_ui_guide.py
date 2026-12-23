@@ -223,6 +223,31 @@ class RunTests(GuideBase):
         self.press("Run as root")
         self.assertTrue(app.runs[-1].sess.command.startswith("sudo ping"))
 
+    def test_missing_programs_are_offered_on_the_run_screen(self):
+        app = self.app
+        self.card()
+        run = self.start()
+        self.end(run, 127, "ping: helper: command not found\r\n")
+        self.assertTrue(app.run_offer(run.sess, "request", "ping misses 1 program: helper"))
+        gone = []
+        app.go = lambda page, **kw: gone.append((page, kw))
+        self.press("Install")
+        self.assertEqual(gone, [("missing", {"req": "request"})])
+        del app.go
+        app.home()
+        self.assertFalse(app.run_offer(run.sess, "request", "x"), "elsewhere it is a banner")
+
+    def test_the_overview_of_open_windows_leads_to_the_run_screen(self):
+        from tapdeck.switcher import Switcher
+        app = self.app
+        self.card()
+        run = self.start()
+        app.home()
+        self.pump(0.3)
+        Switcher.open(type("S", (), {"app": app, "_what": lambda s, i: run.sess, "close": lambda s: None})(), "tab")
+        self.pump(0.3)
+        self.assertEqual((app.stack[-1][0], app.current_page.run), ("run", run))
+
     def test_stop_asks_once(self):
         from tapdeck import pages_run
         app = self.app

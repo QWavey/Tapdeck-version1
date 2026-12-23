@@ -54,6 +54,8 @@ tapdeck --windowed
 - [ ] Power → **Lock screen** locks; **Log out** logs out (after asking).
 - [ ] System → Startup → **Open Tapdeck after login**, then reboot: the login screen still asks for user and password; right after logging in, Tapdeck opens full screen.
 - [ ] With on-top mode: open an app from Tapdeck → its terminal is in front; close it → Tapdeck is back on top. Other windows (e.g. the desktop's own menu) stay behind Tapdeck until you open them from Tapdeck.
+- [ ] Swipe up from the bottom bar, or Shift+Enter: all open windows and terminal tabs. Tap one: it comes to the front and stays there. X closes it.
+- [ ] GNOME, after the next login: Shift+Enter or a swipe up on the gold pill inside an app opens the same list. Alt+Tab does nothing. No dock over Tapdeck, also with on-top mode off; close Tapdeck: dock and Alt+Tab are back.
 - [ ] System → Startup → off again: after the next login Tapdeck doesn't start.
 
 ## 7. New in 1.6 / 1.7
