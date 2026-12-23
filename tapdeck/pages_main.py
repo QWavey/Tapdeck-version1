@@ -1195,20 +1195,33 @@ class MainPages(FormMixin, MissingMixin):
         restore_rotation(self)
 
     def update_running(self):
-        """A system update or repair is at work: switching off now can leave a system that does not start."""
+        """Something is being installed: a system update or repair, extras of an app, or single packages. Switching
+        off now can leave a system that does not start."""
         from . import updater
-        job = self.update_job
-        kind = job.kind if job and job.state == "running" else None if self.preview else updater.running()
-        return kind in ("update", "repair")
+        job, extras, single = self.update_job, getattr(self, "_missing_job", None), self.pkg_installs
+        if job and job.state == "running" and job.kind in ("update", "repair") or \
+                extras and extras.state == "running" or single and single.running:
+            return True
+        # started by a Tapdeck that was closed or restarted since
+        return not self.preview and (updater.running() in ("update", "repair") or updater.installing())
+
+    def copy_note(self):
+        """What a question before closing Tapdeck says first while files are being copied."""
+        return "Files are still being copied; that stops now. " if getattr(self, "paste_busy", False) else ""
+
+    def _unless_copying(self, title, label, act):
+        """Close or restart Tapdeck: at once, or ask first while files are being copied."""
+        if self.copy_note():
+            self.confirm(title + "?", self.copy_note() + "The originals stay.", label, act, danger=True)
+        else:
+            act()
 
     def _confirm_power(self, title, what):
         text = "Unsaved work in other apps is lost."
         if self.update_running():
-            text = "The system update is still running. Switching off now can break the system: better wait " \
+            text = "An install or update is still running. Switching off now can break the system: better wait " \
                    "until it is done. " + text
-        if getattr(self, "paste_busy", False):
-            text = "Files are still being copied; that stops now. " + text
-        self.confirm(title + "?", text, title, lambda: self._power(what), danger=True)
+        self.confirm(title + "?", self.copy_note() + text, title, lambda: self._power(what), danger=True)
 
     def page_sys_power(self):
         self.header("Power")
@@ -1220,12 +1233,13 @@ class MainPages(FormMixin, MissingMixin):
             ("moon", "Sleep", "screen off until you touch it or press the power button", self.sleep_now),
             ("lock", "Lock screen", "asks for your login password", self._lock),
             ("door", "Log out", "end this desktop session", lambda: self.confirm(
-                "Log out?", "All apps in this session close." + (
-                    " The system update goes on meanwhile: don't switch the device off." if self.update_running() else ""),
+                "Log out?", self.copy_note() + "All apps in this session close." + (
+                    " The install or update goes on meanwhile: don't switch the device off." if self.update_running() else ""),
                 "Log out", self._logout, danger=True)),
             ("key", "Forget sudo password", "Tapdeck keeps it in memory until you quit", self._forget_pw),
-            ("refresh", "Restart Tapdeck", "reload the launcher", self._restart),
-            ("x", "Quit Tapdeck", "close the launcher", self.shutdown),
+            ("refresh", "Restart Tapdeck", "reload the launcher",
+             lambda: self._unless_copying("Restart Tapdeck", "Restart", self._restart)),
+            ("x", "Quit Tapdeck", "close the launcher", lambda: self._unless_copying("Quit Tapdeck", "Quit", self.shutdown)),
         ]
         for icon, title, sub, cmd in rows:
             Row(f, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,

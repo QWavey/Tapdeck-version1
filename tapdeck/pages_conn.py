@@ -982,8 +982,7 @@ class UpdatePage:
             bar.pack(fill="x", pady=(0, 6))
             # the button first: it keeps its width, and large text wraps instead
             Button(bar, p, "Reboot", kind="danger", font=app.f_bold, height=44, width=110, bg="#f2a200",
-                   command=lambda: app.confirm("Reboot now?", "Unsaved work in other apps is lost.", "Reboot",
-                                               lambda: app._power("reboot"), danger=True)).pack(side="right", padx=(8, 0))
+                   command=lambda: app._confirm_power("Reboot", "reboot")).pack(side="right", padx=(8, 0))
             tk.Label(bar, text="A restart is needed to finish the last update.", bg="#f2a200", fg="#141414",
                      font=app.f_bold, anchor="w", justify="left", wraplength=460).pack(side="left", fill="x", expand=True)
         if job is None or job.state != "running":
@@ -1060,11 +1059,9 @@ class UpdatePage:
             self.log.configure(state="disabled")
         if job is None or job.state != "running":
             app._section(self.box, "What “Update now” runs")
-            box = tk.Frame(self.box, bg=p["bar"], padx=12, pady=8)
-            box.pack(fill="x", pady=(0, 6))
-            for i, cmd in enumerate(chain(app.s), 1):
-                tk.Label(box, text=f"{i}  {cmd}", bg=p["bar"], fg=p["fg"], font=("DejaVu Sans Mono", app.f_small[1]),
-                         anchor="w").pack(fill="x")
+            self.cmds = tk.Frame(self.box, bg=p["bar"], padx=12, pady=8)
+            self.cmds.pack(fill="x", pady=(0, 6))
+            self._commands()
             from . import __version__
             app._section(self.box, f"Tapdeck app · version {__version__}")
             latest = app.s["tapdeck_latest"]
@@ -1083,16 +1080,30 @@ class UpdatePage:
         if job is not None and self._on_change not in job.listeners:
             job.listeners.append(self._on_change)
 
+    def _commands(self):
+        """The numbered list; drawn again when a switch under Advanced changes it."""
+        app, p = self.app, self.app.pal
+        for w in self.cmds.winfo_children():
+            w.destroy()
+        for i, cmd in enumerate(chain(app.s), 1):
+            tk.Label(self.cmds, text=f"{i}  {cmd}", bg=p["bar"], fg=p["fg"], font=("DejaVu Sans Mono", app.f_small[1]),
+                     anchor="w").pack(fill="x")
+
+    def _switch(self, key, on):
+        self.app.s.set(key, on)
+        if self.cmds.winfo_exists():
+            self._commands()
+
     def _advanced(self, body):
         app, p = self.app, self.app.pal
         for key, title, sub in (("upd_full", "Full upgrade", "like apt full-upgrade; off = safe 'apt upgrade' "
                                                                "that never removes packages"),
                                 ("upd_autoremove", "Remove unused packages", "apt autoremove after upgrading"),
                                 ("upd_clean", "Clean the download cache", "apt clean; frees space on the SD card")):
-            SwitchRow(body, p, title, sub, app.s[key], lambda v, k=key: app.s.set(k, v), font=app.f_bold,
+            SwitchRow(body, p, title, sub, app.s[key], lambda v, k=key: self._switch(k, v), font=app.f_bold,
                       small=app.f_small).pack(fill="x", pady=(0, 4))
         SwitchRow(body, p, "Restart by itself when needed", "after an update that needs it, with 30 seconds to say no",
-                  app.s["upd_reboot"], lambda v: app.s.set("upd_reboot", v), font=app.f_bold,
+                  app.s["upd_reboot"], lambda v: self._switch("upd_reboot", v), font=app.f_bold,
                   small=app.f_small).pack(fill="x", pady=(0, 4))
         Row(body, p, "Repair interrupted installs", "finishes installs that were cut off",
             icon="tool", font=app.f_bold, small=app.f_small, command=lambda: self.start("repair"),
@@ -1199,7 +1210,7 @@ class UpdatePage:
                 self.render()
 
         def ask_restart():
-            app.confirm("Tapdeck updated", f"{tag} is installed. Restart Tapdeck to use it?", "Restart",
+            app.confirm("Tapdeck updated", f"{app.copy_note()}{tag} is installed. Restart Tapdeck to use it?", "Restart",
                         lambda: self._restart_new(su))
         if app.term_usable():
             # run the installer in the Tapdeck terminal: every [ OK ] / [FAIL] check is visible and
@@ -1218,8 +1229,8 @@ class UpdatePage:
                         su.parse_version(su.installed_version() or "0") == su.parse_version(tag)
                     ended(sess.exit_code == 0 or there)
                     if there:
-                        app.confirm("Tapdeck updated", f"{tag} is installed, but some extra programs may be missing. "
-                                    "Restart Tapdeck to use it?", "Restart", lambda: self._restart_new(su))
+                        app.confirm("Tapdeck updated", f"{app.copy_note()}{tag} is installed, but some extra programs may "
+                                    "be missing. Restart Tapdeck to use it?", "Restart", lambda: self._restart_new(su))
                     elif sess.exit_code == 0:
                         ask_restart()
                     else:
