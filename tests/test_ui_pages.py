@@ -137,6 +137,131 @@ class PageTests(unittest.TestCase):
             app._reset()
         self.assertEqual(calls, [False], "called once, with the new values")
 
+    def test_reset_gives_the_desktop_its_things_back(self):
+        app, on = self.app, []
+        for before, after in (("user", "on_top"), ("on_top", "on_top"), ("off", ""), ("", "")):
+            app.s.set("kiosk", before)
+            app.s.set("osk_disabled", ["gnome"])
+            with mock.patch.object(app, "apply_settings"), mock.patch.object(app, "set_system_osk", on.append):
+                app._reset()
+            self.assertEqual(app.s["kiosk"], after)         # ("on_top": goes with on-top mode, which is off now)
+        self.assertEqual(on, [True] * 4)
+        app.s.set("osk_disabled", [])
+        app.s.set("kiosk", "")
+
+    def switch(self, title):
+        from tapdeck.ui import SwitchRow
+        return next(w for w in self.all() if isinstance(w, SwitchRow) and w.title.cget("text") == title)
+
+    def test_look_page_tells_the_truth(self):
+        from tapdeck import osk
+        app, said, now = self.app, [], lambda fn, done=None: done and done(fn())
+        app.go("home", direction=0)
+        with mock.patch.object(app, "preview", False), mock.patch.object(app, "bg", now), \
+                mock.patch.object(app, "toast", said.append), mock.patch.object(app, "apply_on_top"):
+            with mock.patch.object(osk, "detect", lambda: []):
+                app.go("sys_look", direction=0)
+            row = self.switch("System on-screen keyboard")
+            self.assertFalse(row.switch.value, "there is none")
+            row.switch._toggle()
+            self.assertFalse(row.switch.value)
+            self.assertIn("not turned off by Tapdeck", said.pop())
+            app.s.set("osk_disabled", ["gnome"])
+            with mock.patch.object(osk, "detect", lambda: ["gnome"]):
+                app.go("sys_look", direction=0)
+            self.assertTrue(self.switch("System on-screen keyboard").switch.value, "somebody switched it on again")
+            app.s.set("osk_disabled", [])
+            from tapdeck.ui import Segmented
+            full = next(w for w in self.all() if isinstance(w, Segmented) and "Window" in [b.text for _, b in w.btns])
+            full._pick("off")
+            self.assertEqual(said, [])
+            app.s.set("on_top", True)
+            full._pick("auto")
+            full._pick("off")
+            self.assertIn("always full screen", said.pop())
+            app.s.set("on_top", False)
+            app.s.set("fullscreen", "auto")
+        with mock.patch.object(app, "_want_full", True):
+            app._apply_cursor()
+            self.assertEqual(str(self.root["cursor"]), "none")
+            self.switch("Hide the mouse pointer in full screen").switch._toggle()
+            self.assertEqual((str(self.root["cursor"]), app.s["hide_cursor"]), ("", False))
+        app.s.set("hide_cursor", True)
+        app._apply_cursor()
+
+    def test_display_page_follows_what_worked(self):
+        app, said, now = self.app, [], lambda fn, done=None: done and done(fn())
+        level = {"mode": "backlight", "value": 0.4, "detail": ""}
+        scr = NS(status=lambda how="auto": dict(level), rotation=lambda: {"how": None, "output": None, "value": "normal"},
+                 blanking=lambda: {"supported": True, "seconds": 0}, set_blanking=lambda s: (s != 300, "xset failed"),
+                 set_level=lambda mode, v: (False, "", "root script"))
+        secs = app.s["saver_secs"]
+        app.s.set("saver_secs", 0)
+        cancel = lambda why, script, done, on_cancel=None: on_cancel()  # noqa: E731
+        with mock.patch.object(app, "bg", now), mock.patch.object(app, "toast", said.append), \
+                mock.patch.object(app, "screen", scr), mock.patch.object(app, "as_root", cancel):
+            app.go("display", direction=0)
+            page = app.current_page
+            keep = lambda: self.switch("Keep screen on").switch.value  # noqa: E731
+            self.assertTrue(keep())
+            page.adv.toggle(animate=False)
+            page._blank(600)
+            self.assertEqual((keep(), page.adv.is_open), (False, True))
+            page._blank(300)
+            self.assertEqual((page.blank["seconds"], said[-1]), (600, "xset failed"))
+            page._bright(0.9, True)
+            self.assertEqual(page.bri["value"], 0.4, "the password was cancelled: as bright as before")
+            app.as_root = lambda why, script, done, on_cancel=None: done(1, "no such device")
+            page._bright(0.9, True)
+            self.assertEqual((page.bri["value"], said[-1]), (0.4, "no such device"))
+            with mock.patch.object(app, "can_check_password", lambda: False):
+                app.go("display", direction=0)
+            self.assertTrue(self.switch("Ask for the password afterwards").switch.disabled)
+        app.s.set("saver_secs", secs)
+
+    def test_hotspot_belongs_to_one_adapter(self):
+        from tapdeck.net import HOTSPOT
+        app = self.app
+        wifi = [{"name": n, "mode": "managed", "monitor_ok": False, "state": "connected", "connection": c, "ssid": c,
+                 "channel": "6", "ip": None, "signal": 80} for n, c in (("wlan0", "HomeNet"), ("wlan1", HOTSPOT))]
+        app.go("wifi", direction=0)
+        page = app.current_page
+        page.st = {"nm": True, "radio": True, "wifi": wifi, "ethernet": [],
+                   "hotspot": {"exists": True, "active": True, "ssid": "Mine"}}
+        for iface, sub in (("wlan0", "on, from the other adapter"), ("wlan1", 'sharing "Mine" from wlan1')):
+            page.iface = iface
+            page.render()
+            self.assertEqual((page.hs_row.sub.cget("text"), page.hs_row.switch.value), (sub, True))
+            labels = [w.cget("text") for w in self.all() if isinstance(w, tk.Label)]
+            self.assertEqual('Hotspot "Mine" is on' in labels, iface == "wlan1")
+
+    def test_keep_cool_only_where_it_does_something(self):
+        from tapdeck import cool
+        app = self.app
+        with mock.patch.object(cool, "settings", lambda: {}), mock.patch.object(app, "preview", False), \
+                mock.patch.object(app, "bg"):
+            app.go("monitor", direction=0)
+            with self.assertRaises(StopIteration):
+                self.switch("Keep cool")
+        app.go("home", direction=0)
+
+    def test_updates_install_by_themselves_without_the_check_notices(self):
+        from tapdeck import selfupdate
+        app, did = self.app, []
+        now = lambda fn, done=None: done(fn())  # noqa: E731
+        with mock.patch.object(app, "preview", False), mock.patch.object(app, "bg", now), mock.patch.object(app, "online", lambda: True), \
+                mock.patch.object(app.root, "after"), mock.patch.object(app, "notify", lambda *a, **k: did.append("notice")), \
+                mock.patch.object(app, "_auto_install", did.append), \
+                mock.patch("tapdeck.privileged.run_user", lambda *a, **k: (0, "")), \
+                mock.patch.object(selfupdate, "latest_release", lambda t: {"tag": "v99.0"}):
+            for check, install, want in ((True, False, ["notice"]), (True, True, ["v99.0"]), (False, True, ["v99.0"]), (False, False, [])):
+                del did[:]
+                app.s.set("auto_update", check)
+                app.s.set("auto_install", install)
+                app._auto_update_tick()
+                self.assertEqual(did, want, (check, install))
+        app.s.set("auto_update", True)
+
     def test_autostart_failure_is_told_and_switches_go_back(self):
         app, said = self.app, []
         from tapdeck import autostart

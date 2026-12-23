@@ -333,7 +333,8 @@ def adapter_info():
     flag = lambda k: bool(re.search(rf"{k}:\s*yes", out))
     m = re.search(r"Controller ([0-9A-F:]{17})", out, re.I)
     alias = re.search(r"Alias:\s*(.+)", out)
-    return {"address": m.group(1) if m else None, "alias": alias.group(1).strip() if alias else None,
+    secs = re.search(r"DiscoverableTimeout:\s*(0x[0-9a-f]+|\d+)", out, re.I)
+    return {"visible_secs": int(secs.group(1), 0) if secs else 0, "address": m.group(1) if m else None, "alias": alias.group(1).strip() if alias else None,
             "discoverable": flag("Discoverable"), "pairable": flag("Pairable")}
 
 

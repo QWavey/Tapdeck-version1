@@ -266,6 +266,7 @@ class MainPages(FormMixin, MissingMixin):
         want = self.s["awake_apps"] and any(s.alive and s.command for s in self.sessions)
         if want == getattr(self, "_awake_on", False):
             return
+        self._awake_on = want                    # Tapdeck's own screen saver looks at this
         import shutil
         import subprocess
         tool = shutil.which("xdg-screensaver")
@@ -275,7 +276,6 @@ class MainPages(FormMixin, MissingMixin):
             wid = str(int(self.root.wm_frame(), 16))
             subprocess.Popen([tool, "suspend" if want else "resume", wid], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            self._awake_on = want
         except (ValueError, OSError, tk.TclError):
             pass
 
@@ -882,10 +882,11 @@ class MainPages(FormMixin, MissingMixin):
                                    font=self.f_bold, small=self.f_small)
         if not self.ptos:                        # (PocketTerm OS has no bars and no swipes of its own)
             self._edge_row.pack(fill="x", pady=(0, 6))
-            SwitchRow(body, p, "Desktop bars while an app is open",
+            bars_row = SwitchRow(body, p, "Desktop bars while an app is open",
                       'GNOME, with "Stay on top of everything" on. Off: only a small gold bar at the bottom edge; tap it to get back to Tapdeck',
                       self.s["bars_in_apps"], lambda on: self.s.set("bars_in_apps", on),
-                      font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
+                      font=self.f_bold, small=self.f_small)
+            bars_row.pack(fill="x", pady=(0, 6))
         keys_row = SwitchRow(body, p, "Shift+Enter shows open windows",
                              "on GNOME in every app. Off: apps get this key (a new line in chats)",
                              self.s["shift_enter"], lambda on: self.s.set("shift_enter", on),
@@ -900,6 +901,8 @@ class MainPages(FormMixin, MissingMixin):
                     self._edge_row.set_sub("only for GNOME and KDE")
                 elif st["desktop"] == "gnome" and not st["on"]:
                     keys_row.set_sub("in Tapdeck; in other apps too with the edge swipes above blocked")
+                    if not self.ptos:
+                        bars_row.set_sub("works only with the edge swipes above blocked")
                 elif st["desktop"] == "gnome" and any(x in (st.get("note") or "") for x in ("next login", "log out")):
                     keys_row.set_sub("in Tapdeck; in other apps after your next login")
                 if st["desktop"] and st.get("note"):
@@ -1122,7 +1125,12 @@ class MainPages(FormMixin, MissingMixin):
                   lambda v: self._set("columns", v), font=self.f_bold).pack(fill="x")
         self._section(f, "Full screen")
         Segmented(f, p, [("auto", "Auto"), ("on", "On"), ("off", "Window")], self.s["fullscreen"],
-                  lambda v: (self.s.set("fullscreen", v), self.apply_on_top()), font=self.f_bold).pack(fill="x")
+                  lambda v: (self.s.set("fullscreen", v), self.apply_on_top(), v == "off" and self.s["on_top"] and
+                             self.toast("“Stay on top of everything” is on: always full screen")),
+                  font=self.f_bold).pack(fill="x")
+        SwitchRow(f, p, "Hide the mouse pointer in full screen", "", self.s["hide_cursor"],
+                  lambda v: (self.s.set("hide_cursor", v), self._apply_cursor()), font=self.f_bold,
+                  small=self.f_small).pack(fill="x", pady=(6, 0))
         def build_tiles(body):
             tk.Label(body, text="All A–Z and System always stay. To move a tile, hold it on the home screen.", bg=p["bg"],
                      fg=p["mut"], font=self.f_small, wraplength=self.wrap(580), justify="left", anchor="w").pack(fill="x", padx=4, pady=(4, 4))
@@ -1138,6 +1146,13 @@ class MainPages(FormMixin, MissingMixin):
                                 not self.s["osk_disabled"], lambda v: self.set_system_osk(v, switch=osk_row.switch),
                                 font=self.f_bold, small=self.f_small)
             osk_row.pack(fill="x", pady=(10, 0))
+
+            def osk_known(found):                # what is really on, whoever switched it
+                if isinstance(found, list) and osk_row.winfo_exists() and not getattr(self, "_osk_busy", False):
+                    osk_row.switch.set(bool(found), animate=False)
+            if not self.preview:
+                from . import osk
+                self.bg(osk.detect, osk_known)
         if self.float_keys.available():
             SwitchRow(f, p, "Keyboard over other programs", "a small button at the right edge opens Tapdeck's keyboard there. " + (
                           "The house on it leads back here; off: the button itself is the house" if self.ptos else
@@ -1153,7 +1168,7 @@ class MainPages(FormMixin, MissingMixin):
         Segmented(f, p, [("off", "Off"), ("low", "Soft"), ("medium", "Medium"), ("high", "Loud")], self.s["tap_sound"],
                   lambda v: (self.s.set("tap_sound", v), v != "off" and __import__("tapdeck.sound", fromlist=["play"]).play(v)),
                   font=self.f_bold).pack(fill="x")
-        SwitchRow(f, p, "Typing sounds", "soft key sounds; backspace, enter, space and caps lock have their own",
+        SwitchRow(f, p, "Typing sounds", "as loud as the tap sound, silent when that is off",
                   self.s["key_sounds"], lambda v: self.s.set("key_sounds", v), font=self.f_bold,
                   small=self.f_small).pack(fill="x", pady=(4, 0))
         self._section(f, "Behaviour")
@@ -1164,8 +1179,10 @@ class MainPages(FormMixin, MissingMixin):
                       font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 4))
         def build_reset(body):
             Button(body, p, "Reset all settings", kind="danger", font=self.f_bold, height=56, width=400,
-                   command=lambda: self.confirm("Reset all settings?", "Theme, tiles, favourites and all switches go "
-                                               "back to their defaults.", "Reset", self._reset, danger=True)).pack(fill="x", pady=(4, 0))
+                   command=lambda: self.confirm("Reset all settings?", "Look, tiles, favourites and Tapdeck's switches go back "
+                                               "to their defaults, and the desktop gets its keyboard back. These stay: rotation, "
+                                               "fan, performance mode, start at login, login screen, boot picture, automatic "
+                                               "login, your forms, scripts and saved commands.", "Reset", self._reset, danger=True)).pack(fill="x", pady=(4, 0))
             Button(body, p, "Run the setup wizard again", font=self.f_bold, height=56, width=400,
                    command=self.welcome).pack(fill="x", pady=(6, 0))
         tk.Frame(f, bg=p["bg"], height=6).pack()
@@ -1175,6 +1192,13 @@ class MainPages(FormMixin, MissingMixin):
 
     def _reset(self):
         self.s.reset()
+        # what Tapdeck took from the desktop goes back too: the edge swipes (GNOME: apply_settings does it) ...
+        self.s.set("kiosk", "on_top" if self.s["kiosk"] in ("on_top", "user") else "")
+        if not self.preview:
+            from . import startup as st
+            self.bg(lambda: not st.on_gnome() and st.edge_block_status()["on"] and st.edge_block(False))
+        if self.s["osk_disabled"]:             # ... and its keyboard
+            self.set_system_osk(True)
         anim.ENABLED = self.s["animations"]
         self.apply_settings()                  # window, power button, screen saver … follow at once
         self.update_awake()

@@ -38,6 +38,8 @@ class PreviewNet:
             mon = self.mode[name] == "monitor"
             on = self.radio and not mon
             cur = PreviewNet.current if (on and name == "wlan0") else None
+            if PreviewNet.hotspot["active"] and name == PreviewNet.hotspot_on_iface:
+                cur = HOTSPOT
             wifi.append({"name": name, "mode": self.mode[name], "monitor_ok": monitor_ok,
                          "state": "connected" if cur else ("unmanaged" if mon else ("disconnected" if self.radio else "unavailable")),
                          "connection": cur, "ssid": cur, "channel": "6" if cur else None,
@@ -89,6 +91,7 @@ class PreviewNet:
     # ---- advanced
     settings = {}
     hotspot = {"exists": False, "active": False, "ssid": None}
+    hotspot_on_iface = None
 
     def iface_details(self, iface):
         return {"mac": "B8:27:EB:12:34:56" if iface == "wlan0" else "00:C0:CA:AB:CD:EF",
@@ -130,6 +133,7 @@ class PreviewNet:
         if not PreviewNet.hotspot["exists"]:
             return False, "no hotspot profile yet", False
         PreviewNet.hotspot["active"] = True
+        PreviewNet.hotspot_on_iface = iface
         PreviewNet.current = None
         return True, "", False
 

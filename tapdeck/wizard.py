@@ -1,6 +1,7 @@
 """First-start setup wizard: a few quick choices (look, sounds, keyboard, startup), each step with
 "Skip wizard". Shown once for new users; an update never shows it again (settings keep `welcomed`)."""
 import tkinter as tk
+import types
 
 from . import anim, sound
 from .settings import ACCENTS, THEMES
@@ -66,13 +67,20 @@ def run(app, i=0):
                   app.s["tap_sound"], pick, font=app.f_bold, height=52).pack(fill="x")
     elif key == "keyboard":
         app.s.set("osk_asked", True)      # the wizard asked: no separate question later
-        Segmented(body, p, [("keep", "Keep it"), ("off", "Turn it off")],
-                  "off" if app.s["osk_disabled"] else "keep",
-                  lambda v: app.set_system_osk(v == "keep"), font=app.f_bold, height=52).pack(fill="x")
+        seg = Segmented(body, p, [("keep", "Keep it"), ("off", "Turn it off")],
+                        "off" if app.s["osk_disabled"] else "keep",
+                        lambda v: app.set_system_osk(v == "keep", switch=back),
+                        font=app.f_bold, height=52)
+        # (it did not work: show how it is)
+        back = types.SimpleNamespace(winfo_exists=seg.winfo_exists,
+                                     set=lambda _on: seg.set_value("off" if app.s["osk_disabled"] else "keep"))
+        seg.pack(fill="x")
     elif key == "startup":
         if not app.ptos:                              # (there it is the desktop: it always starts)
-            SwitchRow(body, p, "Start Tapdeck at login", "starts by itself once you are logged in",
-                      app._autostart_on(), app._autostart, font=app.f_bold, small=app.f_small, height=58).pack(fill="x")
+            login = SwitchRow(body, p, "Start Tapdeck at login", "starts by itself once you are logged in", app._autostart_on(),
+                            lambda on: app._autostart(on) or login.switch.set(app._autostart_on()),
+                            font=app.f_bold, small=app.f_small, height=58)
+            login.pack(fill="x")
         SwitchRow(body, p, "Stay on top of everything", "full screen; steps aside for apps you open",
                   app.s["on_top"], lambda on: (app.s.set("on_top", on), app.apply_on_top()),
                   font=app.f_bold, small=app.f_small, height=58).pack(fill="x", pady=(4, 0))

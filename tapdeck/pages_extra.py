@@ -64,9 +64,11 @@ class MonitorPage:
         self.fan_rpm = None
         self._fan_job = None
         app.bg(self._fan_status, self._fan_show)
-        SwitchRow(f, p, "Keep cool", "Pauses the desktop's file indexing and animations while Tapdeck runs",
-                  app.s["keep_cool"], lambda v: (app.s.set("keep_cool", v), app.apply_cool()), font=app.f_bold,
-                  small=app.f_small).pack(fill="x", pady=(8, 0))
+        from . import cool
+        if app.preview or cool.settings():       # (other desktops have nothing that pauses)
+            SwitchRow(f, p, "Keep cool", cool.what(), app.s["keep_cool"],
+                      lambda v: (app.s.set("keep_cool", v), app.apply_cool()), font=app.f_bold,
+                      small=app.f_small).pack(fill="x", pady=(8, 0))
         self.adv = None
         Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
                  sub="cores, clock, network, processes").pack(fill="x", pady=(8, 10))
@@ -322,6 +324,7 @@ class DisplayPage:
         if not self.alive() or not isinstance(res, tuple) or len(res) != 3:
             return
         self.bri, self.rot, self.blank = res
+        self.can_lock = self.app.can_check_password()
         self.render()
 
     def render(self):
@@ -362,15 +365,22 @@ class DisplayPage:
             else:
                 app.apply_saver(lambda _r: app.bg(app.screen.blanking, shown))
         Segmented(f, p, SAVER_OPTS, app.s["saver_secs"], saver, font=app.f_small, height=48).pack(fill="x")
-        SwitchRow(f, p, "Ask for the password afterwards", "your login password, after more than 5 seconds",
-                  app.s["saver_lock"], lambda v: app.s.set("saver_lock", v), font=app.f_bold,
-                  small=app.f_small).pack(fill="x", pady=(4, 0))
+        ask = SwitchRow(f, p, "Ask for the password afterwards", "your login password, after more than 5 seconds"
+                        if self.can_lock else "not possible: this account has no password to ask for",
+                        app.s["saver_lock"] and self.can_lock, lambda v: app.s.set("saver_lock", v), font=app.f_bold,
+                        small=app.f_small)
+        ask.pack(fill="x", pady=(4, 0))
+        ask.switch.disabled = not self.can_lock
         own = app.s["saver_secs"] > 0                    # then the desktop's own timers are off
         if self.blank["supported"] and not own:
             tk.Frame(f, bg=p["bg"], height=8).pack()
-            SwitchRow(f, p, "Keep screen on", "never blank or turn the display off", self.blank["seconds"] == 0,
+            SwitchRow(f, p, "Keep screen on", "until you log out", self.blank["seconds"] == 0,
                       lambda v: self._blank(0 if v else (app.s["blank_secs"] or 600)),
                       font=app.f_bold, small=app.f_small).pack(fill="x")
+        elif not own:
+            tk.Label(f, text="With Never, the desktop's own screen saver and screen-off time apply.", bg=p["bg"],
+                     fg=p["mut"], font=app.f_small, anchor="w", justify="left", wraplength=app.wrap(580)
+                     ).pack(fill="x", padx=4, pady=(6, 0))
 
         def adv(body):
             from .screen import METHOD_LABELS
@@ -390,15 +400,21 @@ class DisplayPage:
                                     f"turns back by itself after {self.REVERT_S} s.", bg=p["bg"], fg=p["mut"],
                          font=app.f_small, anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4, pady=(4, 0))
             if self.blank["supported"] and not own:
-                app._section(body, "Turn the screen off after")
+                app._section(body, "Turn the screen off after (until you log out)")
                 cur = self.blank["seconds"] if self.blank["seconds"] in dict(BLANK_OPTS) else None
                 Segmented(body, p, BLANK_OPTS, cur, lambda v: (app.s.set("blank_secs", v), self._blank(v)),
                           font=app.f_small, height=50).pack(fill="x")
             tk.Frame(body, bg=p["bg"], height=10).pack()
         tk.Frame(f, bg=p["bg"], height=8).pack()
-        Expander(f, p, "Advanced", adv, font=app.f_bold, small=app.f_small,
-                 sub="brightness control, rotation, screen-off timer",
-                 open_=getattr(self, "_adv_open", False)).pack(fill="x")
+        self.adv = Expander(f, p, "Advanced", adv, font=app.f_bold, small=app.f_small,
+                            sub="brightness control, rotation, screen-off timer", open_=getattr(self, "_adv_open", False))
+        self.adv.pack(fill="x")
+
+    def _again(self):
+        """Draw the page again, with the drawer as it is."""
+        if self.alive():
+            self._adv_open = self.adv.is_open
+            self.render()
 
     def _method(self, m):
         app = self.app
@@ -425,18 +441,36 @@ class DisplayPage:
         self._last = now
         app = self.app
 
+        def real(msg=""):                        # it did not work: say so, and show how bright it really is
+            if msg.strip():
+                app.toast(msg.strip()[-100:])
+
+            def known(st):
+                if isinstance(st, dict) and self.alive():
+                    self.bri = st
+                    self._again()
+            app.bg(lambda: app.screen.status(app.s["bright_method"]), known)
+
         def done(res):
             ok, msg, script = res
             if not ok and script and final:
-                app.as_root("change the screen brightness", script, lambda rc, out: None)
+                app.as_root("change the screen brightness", script, lambda rc, out: rc and
+                            real(out or "Could not change the brightness"), on_cancel=real)
+            elif not ok and final:
+                real(str(msg or "") or "Could not change the brightness")
         app.bg(lambda: app.screen.set_level(self.bri["mode"], v), done)
 
     def _blank(self, secs):
         app = self.app
-        app.bg(lambda: app.screen.set_blanking(secs),
-               lambda res: app.toast(("Screen stays on" if secs == 0 else f"Screen turns off after {secs // 60} min")
-                                     if res[0] else res[1][:100]))
-        self.blank["seconds"] = secs
+
+        def done(res):
+            if res[0]:
+                self.blank["seconds"] = secs
+                app.toast("Screen stays on" if secs == 0 else f"Screen turns off after {secs // 60} min")
+            else:
+                app.toast(str(res[1])[:100])
+            self._again()                        # the switch and the times above show the same thing
+        app.bg(lambda: app.screen.set_blanking(secs), done)
 
     def _rotate(self, value):
         app = self.app

@@ -1268,17 +1268,17 @@ class Tapdeck(MainPages):
         if getattr(self, "_osk_busy", False):
             self._osk_next = (on, switch)            # switched again before it was done: the last choice counts
             return
-        if on and not self.s["osk_disabled"]:
-            # Tapdeck turned nothing off: turning "on" must not start a keyboard that was never on
-            self.toast("The system keyboard was not turned off by Tapdeck")
-            return
-
         def revert():
             try:
                 if switch is not None and switch.winfo_exists():
                     switch.set(not on)
             except tk.TclError:
                 pass
+        if on and not self.s["osk_disabled"]:
+            # Tapdeck turned nothing off: turning "on" must not start a keyboard that was never on
+            self.toast("The system keyboard was not turned off by Tapdeck")
+            revert()
+            return
 
         def off():
             found = which if which is not None else osk.detect()
@@ -1809,7 +1809,7 @@ class Tapdeck(MainPages):
     def _auto_update_tick(self):
         """Every 3 hours: new Tapdeck release? system packages upgradable? -> a notice."""
         self.root.after(3 * 3600 * 1000, self._auto_update_tick)
-        if not self.s["auto_update"] or self.preview:
+        if self.preview or not (self.s["auto_update"] or self.s["auto_install"]):
             return
 
         def work():
@@ -1823,6 +1823,8 @@ class Tapdeck(MainPages):
                     res["tapdeck"] = rel["tag"]
             except Exception:
                 pass
+            if not self.s["auto_update"]:
+                return res
             from .privileged import run_user
             rc, out = run_user(["apt", "list", "--upgradable"], timeout=60)
             if rc == 0:
@@ -1841,6 +1843,8 @@ class Tapdeck(MainPages):
                 pass                                   # installed already, waiting for a restart
             elif res.get("tapdeck") and self.s["auto_install"] and not getattr(self, "_auto_installing", False):
                 self._auto_install(res["tapdeck"])
+            elif not self.s["auto_update"]:
+                pass                                   # no notices wanted
             elif res.get("tapdeck"):
                 self.notify(f"Tapdeck {res['tapdeck']} is available", "Update", lambda: self.go("update"))
             elif res.get("apt"):
