@@ -8,6 +8,7 @@ import math
 import time
 import tkinter as tk
 
+from .bt import picture
 from . import anim, perf, sound
 from .ui import Pressable, Segmented, Slider, draw_icon, round_rect
 
@@ -413,7 +414,9 @@ class QuickPanel(tk.Frame):
                 self.bt.set(False, "…", True)
             else:
                 on = bool(d.get("powered"))
-                name = next((x["name"] for x in d.get("connected", [])), None)
+                first = next(iter(d.get("connected", [])), None)
+                name = first["name"] if first else None
+                self.bt.icon = picture(first) if first else "bt"       # what is connected: headset, keyboard …
                 self.bt.set(on, (name or ("on" if on else "off")) if d.get("controller") else
                             ("service is off" if d.get("service") is False else
                              "no adapter" if d.get("available") else "not available"), bool(d.get("controller")))

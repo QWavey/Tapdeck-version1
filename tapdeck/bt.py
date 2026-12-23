@@ -66,16 +66,59 @@ def _list(kind):
     return []
 
 
+# BlueZ's own word for the kind of device -> Tapdeck's picture
+_KINDS = {"audio-headset": "headset", "audio-headphones": "headset", "audio-card": "speaker", "multimedia-player": "speaker",
+          "phone": "phone", "computer": "laptop", "input-keyboard": "kbd", "input-mouse": "mouse", "input-gaming": "gamepad",
+          "input-tablet": "mouse", "camera-photo": "camera", "camera-video": "camera", "printer": "printer",
+          "video-display": "tv", "network-wireless": "wifi"}
+# many devices don't say what they are before they are paired: then the name often does
+_NAMES = [(r"buds?(?![a-z])|airpods|earphone|freebuds", "earbuds"), (r"head(set|phone)|\bwh-|\bqc ?\d|jabra|arctis", "headset"),
+          (r"speaker|soundbar|boom|\bjbl\b|soundcore", "speaker"), (r"keyboard|keys\b|\bk\d{3}\b", "kbd"), (r"mouse|trackball|\bmx ", "mouse"),
+          (r"controller|gamepad|joy-?con|dualsense|dualshock|xbox", "gamepad"), (r"watch|\bband\b", "watch"),
+          (r"iphone|galaxy|pixel|oneplus|redmi|phone", "phone"), (r"macbook|laptop|\bpc\b|desktop|thinkpad", "laptop"),
+          (r"\btv\b|bravia|chromecast", "tv"), (r"printer|officejet|deskjet", "printer")]
+
+
+def picture(d):
+    """The icon (ui.ICONS) for a device: headset, phone, keyboard ... "bt" when nothing tells."""
+    if d.get("type") in _KINDS:
+        kind = _KINDS[d["type"]]
+        if kind != "headset":
+            return kind
+    else:
+        kind = None
+    name = (d.get("name") or "").lower()
+    return next((icon for pattern, icon in _NAMES if re.search(pattern, name) and kind in (None, "headset") and (
+        kind is None or icon in ("earbuds", "headset"))), kind or "bt")
+
+
+def _types():
+    """{address: BlueZ's word for the kind of device}, all with one question to BlueZ."""
+    import json
+    rc, out = run_user(["busctl", "--json=short", "call", "org.bluez", "/", "org.freedesktop.DBus.ObjectManager",
+                        "GetManagedObjects"], timeout=5)
+    res = {}
+    try:
+        for ifaces in json.loads(out)["data"][0].values() if rc == 0 else ():
+            dev = ifaces.get("org.bluez.Device1") or {}
+            if "Address" in dev and "Icon" in dev:
+                res[dev["Address"]["data"]] = dev["Icon"]["data"]
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        pass                                        # an old systemd or another format: the names have to do
+    return res
+
+
 def devices():
     """Paired devices first, then devices seen in the last scan. Each has paired/connected flags."""
     paired = {d["mac"]: d for d in _list("Paired")}
     connected = {d["mac"] for d in _list("Connected")}
     rc, out = _ctl("devices")
     seen = _parse_devices(out) if rc == 0 else []
+    types = _types() if paired or seen else {}
     res = []
     for d in list(paired.values()) + [d for d in seen if d["mac"] not in paired]:
         res.append({"mac": d["mac"], "name": d["name"], "paired": d["mac"] in paired,
-                    "connected": d["mac"] in connected})
+                    "connected": d["mac"] in connected, "type": types.get(d["mac"], "")})
     res.sort(key=lambda d: (not d["connected"], not d["paired"], d["name"].lower()))
     return res
 

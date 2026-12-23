@@ -788,5 +788,28 @@ class WindowTests(unittest.TestCase):
         q.destroy()
 
 
+
+class DevicePictureTests(unittest.TestCase):
+    def test_kind_then_name(self):
+        from tapdeck import bt, ui
+        for d, want in (({"type": "audio-headset", "name": "WH-1000XM5"}, "headset"), ({"type": "audio-headset", "name": "Galaxy Buds2"}, "earbuds"),
+                        ({"type": "input-keyboard", "name": "Galaxy thing"}, "kbd"), ({"name": "Pixel 9"}, "phone"),
+                        ({"name": "Xbox Wireless Controller"}, "gamepad"), ({"name": "AA-BB-CC"}, "bt"), ({"type": "phone", "name": "x"}, "phone"),
+                        ({"type": "strange", "name": "JBL Flip 6"}, "speaker"), ({}, "bt")):
+            self.assertEqual(bt.picture(d), want, d)
+        for icon in set(bt._KINDS.values()) | {i for _, i in bt._NAMES}:
+            self.assertIn(icon, ui.ICONS)
+
+    def test_types_from_bluez(self):
+        from tapdeck import bt
+        out = '{"type":"a{oa{sa{sv}}}","data":[{"/org/bluez/hci0":{"org.bluez.Adapter1":{}},"/org/bluez/hci0/dev_1":{"org.bluez.Device1":' \
+              '{"Address":{"type":"s","data":"AA:BB:CC:00:00:01"},"Icon":{"type":"s","data":"audio-headset"}}}}]}'
+        with mock.patch.object(bt, "run_user", lambda *a, **k: (0, out)):
+            self.assertEqual(bt._types(), {"AA:BB:CC:00:00:01": "audio-headset"})
+        for bad in ("", "nonsense", "[]"):
+            with mock.patch.object(bt, "run_user", lambda *a, **k: (0, bad)):
+                self.assertEqual(bt._types(), {})
+
+
 if __name__ == "__main__":
     unittest.main()

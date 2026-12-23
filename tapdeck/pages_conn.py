@@ -10,6 +10,7 @@ import string
 import time
 import tkinter as tk
 
+from .bt import picture
 from . import net as netmod
 from . import updater
 from .ui import (Button, Expander, ProgressBar, Row, Segmented, Spinner, SwitchRow, draw_icon)
@@ -731,7 +732,7 @@ class BluetoothPage:
                      font=app.f_body, wraplength=560, justify="left").pack(fill="x", pady=10, padx=4)
         for d in self.devs:
             sub = "Connected" if d["connected"] else ("Paired" if d["paired"] else "Not paired")
-            Row(f, p, d["name"], sub + " · " + d["mac"], icon="bt", font=app.f_bold,
+            Row(f, p, d["name"], sub + " · " + d["mac"], icon=picture(d), font=app.f_bold,
                 small=app.f_small, hot=d["connected"], command=lambda d=d: self._dev_tap(d), height=62, width=500).pack(fill="x")
         tk.Frame(f, bg=p["bg"], height=8).pack()
         Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,

@@ -5,6 +5,7 @@ leave with one tap. "More settings" opens the full page. The work itself (joinin
 sudo) is the code of the full pages in pages_conn.py; only what is drawn differs."""
 import tkinter as tk
 
+from .bt import picture
 from . import anim
 from .pages_conn import BluetoothPage, WifiPage, _short_bt
 from .ui import Button, Pressable, ScrollArea, Segmented, Spinner, Switch, draw_icon, round_rect
@@ -276,7 +277,7 @@ class BluetoothPopup(_Popup, BluetoothPage):
         for d in self.devs or []:
             busy = self.busy == d["mac"]
             state = "Connecting…" if busy else ("Connected" if d["connected"] else ("Saved" if d["paired"] else "New device"))
-            PopRow(f, p, "bt", d["name"], state, lambda d=d: self._dev_tap(d), app.f_bold, app.f_small,
+            PopRow(f, p, picture(d), d["name"], state, lambda d=d: self._dev_tap(d), app.f_bold, app.f_small,
                    hot=d["connected"] or busy,
                    right="Disconnect" if d["connected"] else ("" if d["paired"] or busy else "Pair")).pack(fill="x")
         if self.devs is not None and not self.devs and not self.scanning:
