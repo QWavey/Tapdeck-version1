@@ -155,8 +155,8 @@ class Settings:
         self.save()
 
     # not preferences but notes about what Tapdeck changed or showed, and things you made yourself (forms,
-    # saved commands): "Reset all settings" keeps them
-    KEEP = ("osk_disabled", "osk_asked", "kiosk", "rescue_key", "seen_version", "update_seen", "last_update",
+    # saved commands): "Reset all settings" keeps them. The rotation too: the screen does not turn back now
+    KEEP = ("rotation", "osk_disabled", "osk_asked", "kiosk", "rescue_key", "seen_version", "update_seen", "last_update",
             "forms", "form_last", "form_mode", "form_favs", "snippets", "github_token")
 
     def reset(self):

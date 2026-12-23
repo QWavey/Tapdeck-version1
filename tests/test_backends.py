@@ -673,11 +673,62 @@ class SettingsResetTests(unittest.TestCase):
         from tapdeck.settings import Settings
         with tempfile.TemporaryDirectory() as d:
             s = Settings(os.path.join(d, "settings.json"))
-            s.data.update(osk_disabled=["gnome"], kiosk="on_top", seen_version="1.12.0", theme="light", on_top=True)
+            s.data.update(osk_disabled=["gnome"], kiosk="on_top", seen_version="1.12.0", theme="light", on_top=True,
+                          rotation="left")
             s.reset()
             again = Settings(s.path)
         self.assertEqual((again["osk_disabled"], again["kiosk"], again["seen_version"]), (["gnome"], "on_top", "1.12.0"))
+        self.assertEqual(again["rotation"], "left", "the screen does not turn back either")
         self.assertEqual((again["theme"], again["on_top"], again["welcomed"]), ("dark", False, True))
+
+
+class KwinTests(unittest.TestCase):
+    """What was set in KDE's kwinrc before comes back exactly."""
+
+    def setUp(self):
+        self.rc = {}
+        env = mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "KDE"})
+        which = mock.patch("shutil.which", lambda n: "/usr/bin/" + n if n in ("kreadconfig6", "kwriteconfig6") else None)
+        for p in (env, which, mock.patch("tapdeck.privileged.run_user", self.run_user),
+                  mock.patch("tapdeck.osk.run_user", self.run_user)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_user(self, cmd, timeout=None):
+        self.assertEqual(cmd[1:4], ["--file", "kwinrc", "--group"])
+        key = (cmd[4], cmd[6])
+        if "kreadconfig6" in cmd[0]:
+            return 0, self.rc.get(key, "")
+        if cmd[7] == "--delete":
+            self.rc.pop(key, None)
+        else:
+            self.rc[key] = cmd[7]
+        return 0, ""
+
+    def test_keyboard(self):
+        from tapdeck import osk
+        key = ("Wayland", "InputMethod")
+        self.rc[key] = "/opt/mine/my.keyboard.desktop"
+        found = osk.detect()
+        self.assertTrue(osk.disable(found)[0])
+        self.assertEqual((self.rc[key], osk.detect()), ("", []))
+        self.assertTrue(osk.enable(found)[0])
+        self.assertEqual(self.rc[key], "/opt/mine/my.keyboard.desktop")
+        self.rc[key] = "/usr/share/applications/org.fcitx.Fcitx5.desktop"
+        self.assertEqual(osk.detect(), [], "that one is not a keyboard on the screen")
+        with mock.patch("os.path.exists", lambda p: p == osk.KDE_IM_FILES[1]):
+            osk.enable(["kde"])                            # noted by an older Tapdeck
+        self.assertEqual(self.rc[key], osk.KDE_IM_FILES[1])
+
+    def test_edge_swipes(self):
+        from tapdeck import startup
+        for before in ({}, {("TouchEdges", "Top"): "ShowDesktop"}):
+            self.rc = dict(before)
+            startup.edge_block(True)
+            self.assertTrue(startup.edge_block_status()["on"])
+            startup.edge_block(True)                       # twice: what was yours stays known
+            startup.edge_block(False)
+            self.assertEqual(self.rc, before)
 
 
 class SystemKeyboardTests(unittest.TestCase):

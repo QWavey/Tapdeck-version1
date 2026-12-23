@@ -258,6 +258,11 @@ class GnomeExtensionTests(unittest.TestCase):
         self.assertIsNone(took(owner="off"), "you want GNOME left alone")
         self.assertIsNone(took(full=False), "Tapdeck is an ordinary window")
 
+    def test_gnome_that_does_not_answer_is_no_choice(self):
+        owner, _ = startup.follow_on_top(True, "")
+        with mock.patch("tapdeck.privileged.run_user", lambda *a, **k: (124, "gsettings timed out")):
+            self.assertEqual(startup.follow_on_top(True, owner), ("on_top", ""))
+
     def test_what_the_user_chose_stays(self):
         startup.edge_block(True)
         self.assertEqual(startup.follow_on_top(True, "")[0], "user", "was on before on-top mode")
