@@ -523,7 +523,7 @@ class NavButton(Pressable):
         if pressed:
             round_rect(self, 6, 6, w - 6, h - 6, 14, fill=p["tile2"], outline="")
         col = p["ink"] if (self.active or pressed) else p["mut"]
-        isz = min(34, h * 0.44)
+        isz = min(44, h * 0.44)
         draw_icon(self, self.draw_as, (w - isz) / 2, h * 0.14, isz, col)
         self.create_text(w / 2, h * 0.80, text=self.label, fill=col, font=self.font)
 

@@ -455,7 +455,7 @@ class ViewerPage:
         for w in self.box.winfo_children():
             if isinstance(w, tk.Label) and getattr(w, "_msg", False):
                 w.destroy()
-        lab = tk.Label(self.box, text=text, bg=p["bg"], fg=p["mut"], font=self.app.f_body, wraplength=560,
+        lab = tk.Label(self.box, text=text, bg=p["bg"], fg=p["mut"], font=self.app.f_body, wraplength=self.app.wrap(560),
                        justify="center")
         lab._msg = True
         lab.pack(expand=True, pady=20)

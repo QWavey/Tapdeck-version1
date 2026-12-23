@@ -144,7 +144,7 @@ class Chip(Pressable):
         self.app, self.pal, self.state = app, app.pal, state
         self.name = cut(name if state != "off" else "+ " + name, app.f_small, 220)
         self.title = self.name
-        self.value = cut(value, app.f_bold, 300) if value else ""
+        self.value = cut(value, app.f_bold, app.wrap(300)) if value else ""
         m = lambda f, t: int(app.root.tk.call("font", "measure", f, "-displayof", app.root._w, t))  # noqa: E731  (see _measure)
         self.split = m(app.f_small, self.name)
         self.wide = 2 * self.PAD + self.split + (8 + m(app.f_bold, self.value) if self.value else 0)
@@ -333,7 +333,8 @@ class GuidePage(FormPage):
         line, small = -big[1] * 1.22, -app.f_body[1] * 1.35
         room = int((h - 28 - line * len(lines)) / small)
         below = wrap(help_, app.f_body, w - 8, room) if help_ and room > 0 else []
-        y = max(26, 24 + (h - 24 - line * len(lines) - small * len(below)) / 2)
+        free = h - 24 - line * len(lines) - small * len(below)
+        y = max(26, 24 + free / 2) if free < 240 else 24 + free - 16      # on a tall screen right above the answer
         for text in lines:
             c.create_text(2, y, text=text, anchor="nw", font=big, fill=p["fg"])
             y += line
@@ -428,12 +429,12 @@ class GuidePage(FormPage):
         for w in f.winfo_children():
             w.destroy()
         if spec["about"]:
-            tk.Label(f, text="\n".join(wrap(first_sentence(spec["about"]) + ".", app.f_body, 590, 2)), bg=p["bg"], fg=p["mut"],
+            tk.Label(f, text="\n".join(wrap(first_sentence(spec["about"]) + ".", app.f_body, app.wrap(590), 2)), bg=p["bg"], fg=p["mut"],
                      font=app.f_body, anchor="w", justify="left").pack(fill="x", padx=4, pady=(2, 6))
         gone = scripts.missing_programs(spec)
         if gone:
             tk.Label(f, text=f"Not on this device yet: {', '.join(gone)}", bg=p["bg"], fg=WARN, font=app.f_bold, anchor="w",
-                     wraplength=590, justify="left").pack(fill="x", padx=4, pady=(0, 6))
+                     wraplength=app.wrap(590), justify="left").pack(fill="x", padx=4, pady=(0, 6))
         self.flow(f, [self.chip(*c) for c in self.chips()])
         try:
             text, col = self.command(), p["fg"]
@@ -488,7 +489,7 @@ class GuidePage(FormPage):
 
     def flow(self, parent, chips, width=606):
         """Chips side by side, in as many rows as they need."""
-        row, used = None, 0
+        width, row, used = self.app.wrap(width), None, 0
         for name, value, state, fn, hold in chips:
             probe = Chip(self.box, self.app, name, value, state, fn, hold)      # (its width is known once it is made)
             wide = probe.wide
@@ -507,7 +508,7 @@ class GuidePage(FormPage):
         if what["kind"] == "usage":
             self.pick_usage()
         else:
-            self.tap(what, cut(wording(what)[1], self.app.f_title, 440))
+            self.tap(what, cut(wording(what)[1], self.app.f_title, self.app.wrap(440)))
 
     def run(self, sure=False):
         need = cliform.missing(self.spec, self.values(), ids=True) if self.spec else []
@@ -537,5 +538,5 @@ class GuidePage(FormPage):
         if what is not None and what["kind"] == "switch" and e.char.lower() in "yn" and not self.fixed().get(what["id"]):
             self.set(what["id"], e.char.lower() == "y")
         elif what is not None and (what["kind"] in ("text", "words") or what["kind"] == "number" and e.char in "0123456789.-"):
-            self.ask_value(what["id"], what, cut(wording(what)[1], self.app.f_title, 440), typed=e.char)
+            self.ask_value(what["id"], what, cut(wording(what)[1], self.app.f_title, self.app.wrap(440)), typed=e.char)
         return True                              # letters never start the app search from here: the answers would be gone

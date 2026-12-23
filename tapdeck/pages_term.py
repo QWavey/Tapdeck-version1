@@ -63,7 +63,7 @@ class TerminalPage:
         self.bottom.pack(side="bottom", fill="x")
         self.canvas.pack(fill="both", expand=True)
         self._keyrow()
-        self.kb = Keyboard(self.bottom, p, self._osk, font=app.f_bold, small=app.f_small, key_h=36, enter_label="Enter")
+        self.kb = Keyboard(self.bottom, p, self._osk, font=app.f_bold, small=app.f_small, key_h=app.key_h(36), enter_label="Enter")
         self.canvas.bind("<Configure>", lambda e: self._fit())
         self.canvas.bind("<Key>", self._key)
         self.canvas.bind("<ButtonPress-1>", self._press)

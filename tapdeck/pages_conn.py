@@ -30,10 +30,10 @@ def _card(app, parent, icon, title, lines, color=None):
     col = tk.Frame(c, bg=p["tile"])
     col.pack(side="left", fill="x", expand=True)
     tk.Label(col, text=title, bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w", justify="left",
-             wraplength=470).pack(fill="x")
+             wraplength=app.wrap(470)).pack(fill="x")
     for line in lines:
         tk.Label(col, text=line, bg=p["tile"], fg=p["mut"], font=app.f_body, anchor="w", justify="left",
-                 wraplength=470).pack(fill="x")
+                 wraplength=app.wrap(470)).pack(fill="x")
     return c
 
 
@@ -187,13 +187,13 @@ class WifiPage:
         hs = st.get("hotspot")
         if st["nm"] and hs is not None and not mon:
             hsub = (f"sharing \"{hs['ssid']}\" from {self.iface}" if hs["active"]
-                    else ("others can join this PocketTerm" if not hs["exists"] else f"off · \"{hs['ssid']}\""))
+                    else (f"others can join this {app.device}" if not hs["exists"] else f"off · \"{hs['ssid']}\""))
             self.hs_row = SwitchRow(f, p, "Hotspot", hsub, hs["active"], self._hotspot, font=app.f_bold, small=app.f_small)
             self.hs_row.pack(fill="x", pady=(0, 4))
 
         if not st["nm"]:
             tk.Label(f, text="NetworkManager (nmcli) is not installed, so networks can't be listed here.",
-                     bg=p["bg"], fg=p["mut"], font=app.f_small, wraplength=580, justify="left").pack(fill="x", pady=8)
+                     bg=p["bg"], fg=p["mut"], font=app.f_small, wraplength=app.wrap(580), justify="left").pack(fill="x", pady=8)
             return
         if mon:
             tk.Label(f, text="Turn monitor mode off to see and join networks.", bg=p["bg"], fg=p["mut"],
@@ -392,16 +392,17 @@ class WifiPage:
 
     def _ask_hotspot(self, then, on_cancel=None):
         app = self.app
+        call = app.device if app.device not in ("device", "phone") else "Tapdeck"
         suggestion = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(10))
 
         def got_name(name, dlg):
             dlg.close()
-            name = name.strip() or "PocketTerm"
+            name = name.strip() or call
             app.ask_text("Hotspot password", "At least 8 characters (a random one is filled in)", secret=False,
                          initial=suggestion, ok_label="Start", on_cancel=on_cancel,
                          validate=netmod.hotspot_password_error,
                          on_submit=lambda pw, d2: (d2.close(), then(name, pw)))
-        app.ask_text("Hotspot name", "What others see in their Wi-Fi list", initial=(self.st.get("hotspot") or {}).get("ssid") or "PocketTerm",
+        app.ask_text("Hotspot name", "What others see in their Wi-Fi list", initial=(self.st.get("hotspot") or {}).get("ssid") or call,
                      ok_label="Next", on_submit=got_name, on_cancel=on_cancel, validate=netmod.hotspot_name_error)
 
     def _start_hotspot(self, ssid, pw):
@@ -438,7 +439,7 @@ class WifiPage:
             r.pack(fill="x", pady=1)
             tk.Label(r, text=k, bg=p["tile"], fg=p["mut"], font=app.f_small, width=14, anchor="w").pack(side="left")
             tk.Label(r, text=v or "–", bg=p["tile"], fg=p["fg"], font=app.f_small, anchor="w", justify="left",
-                     wraplength=400).pack(side="left", fill="x", expand=True)
+                     wraplength=app.wrap(400)).pack(side="left", fill="x", expand=True)
 
     def _advanced_show(self, holder, res):
         if not holder.winfo_exists():
@@ -747,7 +748,7 @@ class BluetoothPage:
             _loading(app, f, "Looking for devices nearby (8 s)…")
         if not self.devs and not self.scanning:
             tk.Label(f, text="No devices yet. Put a device in pairing mode and tap Scan.", bg=p["bg"], fg=p["mut"],
-                     font=app.f_body, wraplength=560, justify="left").pack(fill="x", pady=10, padx=4)
+                     font=app.f_body, wraplength=app.wrap(560), justify="left").pack(fill="x", pady=10, padx=4)
         for d in self.devs:
             sub = "Connected" if d["connected"] else ("Paired" if d["paired"] else "Not paired")
             Row(f, p, d["name"], sub + " · " + d["mac"], icon=picture(d), font=app.f_bold,
@@ -771,7 +772,7 @@ class BluetoothPage:
                 tk.Label(holder, text="Adapter details unavailable.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=6)
                 return
             bt = app.bt
-            SwitchRow(holder, p, "Visible to others", "other devices can find this PocketTerm",
+            SwitchRow(holder, p, "Visible to others", f"other devices can find this {app.device}",
                       info["discoverable"], lambda v: self._act(bt.set_discoverable, (v,), "Visible" if v else "Hidden"),
                       font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 4))
             SwitchRow(holder, p, "Accept pairing requests", "new devices may ask to connect", info["pairable"],
@@ -984,7 +985,7 @@ class UpdatePage:
             Button(bar, p, "Reboot", kind="danger", font=app.f_bold, height=44, width=110, bg="#f2a200",
                    command=lambda: app._confirm_power("Reboot", "reboot")).pack(side="right", padx=(8, 0))
             tk.Label(bar, text="A restart is needed to finish the last update.", bg="#f2a200", fg="#141414",
-                     font=app.f_bold, anchor="w", justify="left", wraplength=460).pack(side="left", fill="x", expand=True)
+                     font=app.f_bold, anchor="w", justify="left", wraplength=app.wrap(460)).pack(side="left", fill="x", expand=True)
         if job is None or job.state != "running":
             if job is None and self.online is False:
                 if getattr(self, "portal", False):
@@ -1039,14 +1040,14 @@ class UpdatePage:
                        width=200, command=self.toggle_log).pack(side="left", expand=True, fill="x")
         else:
             _card(app, self.box, "refresh", f"Step {max(1, job.step)} of {job.total}: {job.step_label}",
-                  ["Keep the PocketTerm powered. You can leave this page; it keeps going."])
+                  [f"Keep the {app.device} powered. You can leave this page; it keeps going."])
             self.bar = ProgressBar(self.box, p, height=16)
             self.bar.pack(fill="x", pady=(6, 4))
             self.bar.set(job.progress)
             self.pct = tk.Label(self.box, text="", bg=p["bg"], fg=p["fg"], font=app.f_bold, anchor="w")
             self.pct.pack(fill="x")
             self.detail = tk.Label(self.box, text="", bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w",
-                                   justify="left", wraplength=600)
+                                   justify="left", wraplength=app.wrap(600))
             self.detail.pack(fill="x")
             Button(self.box, p, "Hide details" if self.show_log else "Show details", font=app.f_bold, height=52,
                    width=200, command=self.toggle_log).pack(fill="x", pady=(8, 0))

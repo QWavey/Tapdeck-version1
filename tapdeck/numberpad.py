@@ -30,7 +30,7 @@ class NumberPad:
         Button(top, p, "Cancel", command=app.close_overlay, font=app.f_bold, height=46, width=110, bg=p["bar"]).pack(side="left")
         tk.Label(top, text=title, bg=p["bar"], fg=p["fg"], font=app.f_bold).pack(side="left", padx=12)
         tk.Label(ov, text=prompt, bg=p["bar"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
-                 wraplength=610).pack(fill="x", padx=14, pady=(6, 2))
+                 wraplength=app.wrap(610)).pack(fill="x", padx=14, pady=(6, 2))
         row = tk.Frame(ov, bg=p["bar"])
         row.pack(fill="x", padx=12)
         self.var = tk.StringVar(value=initial)

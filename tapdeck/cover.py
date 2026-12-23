@@ -193,6 +193,7 @@ class Cover:
             except tk.TclError:
                 self._after("grab", 200, grab)           # not visible yet
         self.root.after_idle(grab)
+        self.root.after_idle(self.app.float_keys.update)     # (its keyboard over other programs is not for this)
 
     def allows(self, widget):
         """May this widget get a key? (Asked first for every key press.)"""
@@ -242,7 +243,11 @@ class Cover:
             self.place_n += move
             fx, fy = spots[self.place_n % len(spots)]
             cv.delete("all")
+            if h > w:                            # upright screen: the time is 4.14 times as wide as its size
+                fx = 0.5 + (fx - 0.5) * 0.4
             x, y = w * fx, h * fy
+            if h > w:
+                h = w * 0.20 / 0.27              # (the date and the battery keep to the clock)
             size = -int(h * 0.27)
             cv.create_text(x, y, text=time.strftime("%H:%M"), fill=p["acc"], font=(app.f_title[0], size, "bold"))
             cv.create_text(x, y + h * 0.18, text=time.strftime("%A, %d %B").replace(" 0", " "), fill="#8f9399", font=app.f_body)
@@ -290,29 +295,43 @@ class Cover:
             self.win.destroy()
         app, p = self.app, self.app.pal
         self.win = f = self._frame(p["bar"])
+        if app.free_top():
+            tk.Frame(f, bg=p["bar"], height=app.free_top()).pack()
         mid = tk.Frame(f, bg=p["bar"])
         mid.pack(fill="both", expand=True, padx=16)
-        self.clock = tk.Label(mid, text=time.strftime("%H:%M"), bg=p["bar"], fg=p["ink"], font=(app.f_title[0], -52, "bold"))
+        # upright screen: the clock in the free part above, the field right over the keyboard, where the thumbs are
+        tall = app.tall()
+        head = low = mid
+        if tall:
+            head, low = tk.Frame(mid, bg=p["bar"]), tk.Frame(f, bg=p["bar"])
+            head.place(relx=0.5, rely=0.45, anchor="center")
+        size = int(self.root.winfo_width() * 0.20) if tall else 52
+        self.clock = tk.Label(head, text=time.strftime("%H:%M"), bg=p["bar"], fg=p["ink"], font=(app.f_title[0], -size, "bold"))
         self.clock.pack(pady=(6, 0))
-        tk.Label(mid, text=time.strftime("%A, %d %B").replace(" 0", " "), bg=p["bar"], fg=p["mut"], font=app.f_small).pack()
+        tk.Label(head, text=time.strftime("%A, %d %B").replace(" 0", " "), bg=p["bar"], fg=p["mut"],
+                 font=app.f_title if tall else app.f_small).pack()
         Button(f, p, "Screen off", command=lambda: self.show_saver(off=True), font=app.f_small, height=42, width=104,
-               bg=p["bar"]).place(relx=1.0, x=-12, y=10, anchor="ne")
-        who = tk.Frame(mid, bg=p["bar"])
+               bg=p["bar"]).place(relx=1.0, x=-max(12, app.edge()), y=max(10, app.edge()) + app.free_top(), anchor="ne")
+        who = tk.Frame(low, bg=p["bar"])
         who.pack(pady=(8, 2))
         ic = tk.Canvas(who, width=30, height=30, bg=p["bar"], highlightthickness=0)
         draw_icon(ic, "lock", 1, 0, 28, p["ink"])
         ic.pack(side="left", padx=(0, 8))
         tk.Label(who, text=app.user_name(), bg=p["bar"], fg=p["fg"], font=app.f_bold).pack(side="left")
-        row = tk.Frame(mid, bg=p["bar"])
-        row.pack(fill="x", pady=(4, 0))
+        row = tk.Frame(low, bg=p["bar"])
+        row.pack(fill="x", pady=(12 if tall else 4, 0))
         self.var = tk.StringVar()
         self.entry = tk.Entry(row, textvariable=self.var, show="•", font=app.f_title, bg=p["tile"], fg=p["fg"], justify="center",
                               insertbackground=p["acc"], relief="flat", highlightthickness=2, highlightcolor=p["acc"],
                               highlightbackground=p["line"])
         self.entry.pack(fill="x", ipady=6)
-        self.msg = tk.Label(mid, text="Your login password", bg=p["bar"], fg=p["mut"], font=app.f_small)
-        self.msg.pack(pady=(2, 0))
-        Keyboard(f, p, self._key, font=app.f_bold, small=app.f_small, key_h=42, enter_label="Unlock").pack(side="bottom", fill="x")
+        self.msg = tk.Label(low, text="Your login password", bg=p["bar"], fg=p["mut"], font=app.f_small)
+        self.msg.pack(pady=(10 if tall else 2, 0))
+        kb = Keyboard(f, p, self._key, font=app.f_bold, small=app.f_small, key_h=app.key_h(42), enter_label="Unlock")
+        kb.pack(side="bottom", fill="x", pady=(0, app.edge()))
+        if tall:
+            kb.pack(before=mid)
+            low.pack(side="bottom", fill="x", padx=16, pady=(0, 24), after=kb)
         self.entry.bind("<KeyPress>", lambda e: self._after("idle", 60000, self.show_saver))
         self.entry.bind("<Return>", lambda e: (self._try(), "break")[1])
         self.entry.bind("<Escape>", lambda e: (self.show_saver(), "break")[1])
@@ -447,6 +466,24 @@ class Cover:
         else:
             self.show_prompt()
 
+    def power_short(self):
+        """A phone's power button: screen off and locked, pressed again it comes back."""
+        if self.mode in ("saver", "off"):
+            self.wake()
+            return
+        self.close_prompt(back=False)
+        if self.app.can_check_password():
+            self.locked = True
+            self._remember(True)
+        self.show_saver(off=True)
+
+    def power_held(self):
+        """A phone's power button, held: always the window, whatever the short press does."""
+        if self.mode in ("saver", "off"):
+            self.wake()
+        if self.prompt is None:
+            self.show_prompt()
+
     def show_prompt(self):
         app, p = self.app, self.app.pal
         self._come_front()
@@ -458,14 +495,15 @@ class Cover:
         ic = tk.Canvas(head, width=38, height=38, bg=p["tile"], highlightthickness=0)
         draw_icon(ic, "power", 2, 2, 34, p["ink"])
         ic.pack(side="left", padx=(0, 10))
-        tk.Label(head, text="Power button was pressed", bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w").pack(side="left")
+        tk.Label(head, text="Power" if app.phone else "Power button was pressed", bg=p["tile"], fg=p["fg"],
+                 font=app.f_title, anchor="w").pack(side="left")
         row = tk.Frame(box, bg=p["tile"])
         row.pack(fill="x")
         remember = None
         for i, (what, icon, text) in enumerate((("poweroff", "power", "Shut down"), ("sleep", "moon", "Sleep"),
                                                 ("reboot", "refresh", "Reboot"))):
             def pick(what=what):
-                if remember.value:
+                if remember is not None and remember.value:
                     app.s.set("power_button", what)
                 self.close_prompt(back=what == "sleep")
                 if what != "sleep" and self.win is None:
@@ -480,12 +518,15 @@ class Cover:
             tk.Label(box, text="Programs are being installed or updated. Shutting down now can damage the system: wait until "
                                "it is done."
                      if app.update_running() else "Files are still being copied. Shutting down stops that.",
-                     bg=p["tile"], fg="#f2a200", font=app.f_small, wraplength=540, justify="left", anchor="w").pack(
+                     bg=p["tile"], fg="#f2a200", font=app.f_small, wraplength=app.wrap(540), justify="left", anchor="w").pack(
                          fill="x", pady=(10, 0))
-        remember = CheckRow(box, p, "Remember my decision", app.f_body)
-        remember.pack(fill="x", pady=(12, 0))
-        tk.Label(box, text="The button then does this at once. Change it in System → Power.", bg=p["tile"], fg=p["mut"],
-                 font=app.f_small, anchor="w", justify="left", wraplength=540).pack(fill="x", pady=(0, 6))
+        if not app.phone:                        # (there it asks every time: a short press does the usual thing)
+            remember = CheckRow(box, p, "Remember my decision", app.f_body)
+            remember.pack(fill="x", pady=(12, 0))
+            tk.Label(box, text="The button then does this at once. Change it in System → Power.", bg=p["tile"], fg=p["mut"],
+                     font=app.f_small, anchor="w", justify="left", wraplength=app.wrap(540)).pack(fill="x", pady=(0, 6))
+        else:
+            tk.Frame(box, bg=p["tile"], height=14).pack()
         Button(box, p, "Cancel", command=self.close_prompt, font=app.f_bold, height=56, width=400, bg=p["tile"]).pack(fill="x")
         self.remember = remember
         app._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.92)

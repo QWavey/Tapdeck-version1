@@ -214,13 +214,13 @@ class Asker:
         app, kind, text = self.app, req["kind"], req["text"]
         value = lambda v: done({"ok": True, "value": v})  # noqa: E731
         # a question that fits is the title; a long one goes below, whole, and who asks is the title
-        fits = "\n" not in text and cut(text, app.f_title, 460) == text
-        title, below = (text, who) if fits else (cut(who, app.f_title, 460), text)
+        fits = "\n" not in text and cut(text, app.f_title, app.wrap(460)) == text
+        title, below = (text, who) if fits else (cut(who, app.f_title, app.wrap(460)), text)
         if kind == "ask-number":
-            NumberPad(app, cut(who, app.f_bold, 380), "\n".join(wrap(text, app.f_small, 610, 3)), lambda t, d: (value(t.strip()), d.close()), initial=req["default"],
+            NumberPad(app, cut(who, app.f_bold, app.wrap(380)), "\n".join(wrap(text, app.f_small, app.wrap(610), 3)), lambda t, d: (value(t.strip()), d.close()), initial=req["default"],
                       validate=lambda t: None if is_number(t.strip()) else "Type a number", needed=True)
         elif kind == "ask-text":
-            app.ask_text(cut(who, app.f_bold, 380), "\n".join(wrap(text, app.f_small, 600, 3)),
+            app.ask_text(cut(who, app.f_bold, app.wrap(380)), "\n".join(wrap(text, app.f_small, app.wrap(600), 3)),
                          lambda t, d: (value(t), d.close()), initial=req["default"])
         elif kind == "pick":
             pick(app, title, [(c, "", lambda c=c: value(c)) for c in req["choices"]], below)
@@ -241,10 +241,10 @@ class Asker:
             Button(row, p, "Yes", command=lambda: (yes(), app.close_overlay()), kind="primary", font=app.f_key, height=70,
                    width=200, bg=p["bar"]).pack(side="left", expand=True, fill="x", padx=(10, 0))
         tk.Label(ov, text=title, bg=p["bar"], fg=p["fg"], font=app.f_title, anchor="w", justify="left",
-                 wraplength=600).pack(fill="x", padx=16, pady=(16, 6))
+                 wraplength=app.wrap(600)).pack(fill="x", padx=16, pady=(16, 6))
         area = ScrollArea(ov, bg=p["bar"])
         area.pack(fill="both", expand=True, padx=12)
         tk.Label(area.inner, text=text, bg=p["bar"], fg=p["mut" if quiet else "fg"], font=app.f_body, anchor="w", justify="left",
-                 wraplength=600).pack(fill="x", padx=4)
+                 wraplength=app.wrap(600)).pack(fill="x", padx=4)
         if yes:
             app.keynav._set(close, sound=False)   # a stray Enter means No, as in the terminal: [y/N]

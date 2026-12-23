@@ -131,7 +131,7 @@ class Switcher:
         self.grid = tk.Frame(self.area.inner, bg=p["bg"])
         self.grid.pack(fill="x")
         self.hint = tk.Label(self.area.inner, bg=p["bg"], fg=p["mut"], font=app.f_small, justify="left", anchor="w",
-                             wraplength=590)
+                             wraplength=app.wrap(590))
         win.place(relx=0, rely=1.0, anchor="sw", relwidth=1, relheight=0.86)
         anim.Animation(win, 190, lambda t: win.winfo_exists() and win.place_configure(rely=1 + 0.3 * (1 - t)))
         if self.wins is not None:
@@ -246,7 +246,7 @@ class Switcher:
             cv.pack(pady=(0, 10))
             tk.Label(f, text="Nothing else is open", bg=p["bg"], fg=p["fg"], font=app.f_title).pack()
             tk.Label(f, text=self.note or "Apps you open show up here.", bg=p["bg"], fg=p["mut"], font=app.f_body,
-                     wraplength=520).pack(pady=(6, 0))
+                     wraplength=app.wrap(520)).pack(pady=(6, 0))
             f.place(relx=0.5, rely=0.55, anchor="center")
         if some and self.note:
             self.hint.configure(text=self.note)

@@ -3,6 +3,8 @@
 
 The button is an input device (/dev/input/event*). Reading it needs permission; a udev rule gives the person
 at the screen access to devices that ONLY have power keys, never to a keyboard.
+
+On a phone it works like on every phone: pressed shortly the screen goes off and is locked, held it asks.
 """
 import glob
 import os
@@ -16,6 +18,10 @@ KEY_Q = 16
 EVENT = struct.Struct("llHHi")
 RULE = "/etc/udev/rules.d/71-tapdeck-power-button.rules"      # before 73-seat-late, which applies "uaccess"
 KNOWN = ("pwr_button", "Power Button", "gpio_ir_recv-power")  # Raspberry Pi 5, PCs
+# Whatever the maker called it (pm8941_pwrkey, qpnp_pon …): what its driver says it can do. The power key, the
+# volume keys beside it, and not a single other key. (udev compares this text; the second one is of a 32-bit kernel.)
+ONLY_POWER = ("1[0-9a-f]000000000000 0", "1[0-9a-f]0000 0 0 0")
+LONG = 0.6                  # seconds: held on a phone
 CHOICES = [("ask", "Ask"), ("poweroff", "Shut down"), ("sleep", "Sleep"), ("reboot", "Reboot")]
 
 
@@ -56,6 +62,8 @@ def rule_script(found=()):
     for n in names:
         if n and not set(n) & set('"\\\n*?[|'):
             lines.append(f'ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{{name}}=="{n}", TAG+="uaccess"')
+    lines += [f'ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{{capabilities/key}}=="{keys}", TAG+="uaccess"'
+              for keys in ONLY_POWER]
     body = "\n".join(lines)
     return (f"cat > {RULE} <<'TAPDECK_RULE'\n{body}\nTAPDECK_RULE\nchmod 644 {RULE}\n"
             "udevadm control --reload && udevadm trigger --subsystem-match=input --action=change && udevadm settle --timeout=5\n"
@@ -63,10 +71,12 @@ def rule_script(found=()):
 
 
 class Listener:
-    """Calls on_press() (from its own thread) once per press."""
+    """Calls on_press() (from its own thread) once per press. With on_long, a press counts when the button is let
+    go, and on_long() is called instead while it is held."""
 
-    def __init__(self, on_press, find=devices):
-        self.on_press, self.find = on_press, find
+    def __init__(self, on_press, find=devices, on_long=None):
+        self.on_press, self.find, self.on_long = on_press, find, on_long
+        self._down = None               # when it was pressed (only with on_long)
         self._stop_r, self._stop_w = os.pipe()
         self.open = {}                  # path -> fd
         self._last = 0.0
@@ -93,7 +103,14 @@ class Listener:
             self._open_new()
             fds = {fd: p for p, fd in self.open.items()}
             # nothing readable yet (no permission, keyboard unplugged): look again now and then
-            ready, _, _ = select.select([self._stop_r] + list(fds), [], [], None if fds else 20)
+            wait = None if fds else 20
+            if self._down is not None:
+                wait = max(0, self._down + LONG - time.monotonic())
+            ready, _, _ = select.select([self._stop_r] + list(fds), [], [], wait)
+            if not ready and self._down is not None and time.monotonic() - self._down >= LONG:
+                self._down = None
+                self.on_long()
+                continue
             if self._stop_r in ready:
                 for fd in fds:
                     os.close(fd)
@@ -108,12 +125,21 @@ class Listener:
                 if not data:                                # the device is gone
                     os.close(fd)
                     self.open.pop(fds[fd], None)
+                    self._down = None
                     time.sleep(1)
                     continue
                 for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
                     _, _, kind, code, value = EVENT.unpack_from(data, i)
-                    if kind == 1 and code == KEY_POWER and value == 1 and time.monotonic() - self._last > 0.4:
+                    if kind != 1 or code != KEY_POWER:
+                        continue
+                    if value == 1 and time.monotonic() - self._last > 0.4:
                         self._last = time.monotonic()
+                        if self.on_long:
+                            self._down = self._last
+                        else:
+                            self.on_press()
+                    elif value == 0 and self._down is not None:
+                        self._down = None
                         self.on_press()
 
 

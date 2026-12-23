@@ -177,7 +177,7 @@ class FilesPage:
             entries = self.app.files_backend.list_dir(self.path, s["files_hidden"], s["files_sort"])
         except OSError as exc:
             tk.Label(f, text=f"Can't open this folder: {exc.strerror or exc}", bg=p["bg"], fg="#f0524f",
-                     font=app.f_body, wraplength=580, justify="left", anchor="w").pack(fill="x", pady=10, padx=4)
+                     font=app.f_body, wraplength=app.wrap(580), justify="left", anchor="w").pack(fill="x", pady=10, padx=4)
             entries = None
         if entries is not None and not entries:
             tk.Label(f, text="This folder is empty.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=12)

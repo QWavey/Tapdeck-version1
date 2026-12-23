@@ -22,7 +22,7 @@ class StatCard(tk.Frame):
         self.value.pack(fill="x")
         self.sub = tk.Label(self, text="", bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w")
         self.sub.pack(fill="x")
-        self.spark = Spark(self, p, height=40)
+        self.spark = Spark(self, p, height=90 if app.tall() else 40)
         self.spark.pack(fill="x", pady=(4, 0))
 
     def update(self, value, sub, frac, color):
@@ -54,9 +54,9 @@ class MonitorPage:
         grid.columnconfigure(0, weight=1, uniform="c")
         grid.columnconfigure(1, weight=1, uniform="c")
         self.info = tk.Label(f, text="", bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
-                             wraplength=600)
+                             wraplength=app.wrap(600))
         self.info.pack(fill="x", padx=6, pady=(6, 0))
-        self.warn = tk.Label(f, text="", bg=p["bg"], fg=RED, font=app.f_bold, anchor="w", justify="left", wraplength=600)
+        self.warn = tk.Label(f, text="", bg=p["bg"], fg=RED, font=app.f_bold, anchor="w", justify="left", wraplength=app.wrap(600))
         # cooling fan: shown only when one is found
         self.fan_box = tk.Frame(f, bg=p["bg"])
         self.fan_box.pack(fill="x", pady=(6, 0))
@@ -116,7 +116,7 @@ class MonitorPage:
             tk.Label(card, text="Automatic is the normal setting. Quiet starts the fan later, Cool earlier. "
                                 "Takes full effect after a restart.",
                      bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
-                     wraplength=560).pack(fill="x", pady=(4, 0))
+                     wraplength=app.wrap(560)).pack(fill="x", pady=(4, 0))
         self.fan_lbl.configure(text=fan.describe(st))
         self.fan_rpm = st.get("rpm")
         if self._fan_job:                      # one timer, also when the card was drawn again meanwhile
@@ -254,7 +254,7 @@ class MonitorPage:
             self._load_procs()
 
     def _load_procs(self):
-        self.app.bg(lambda: self.app.monitor.top_processes(6), self._show_procs)
+        self.app.bg(lambda: self.app.monitor.top_processes(12 if self.app.tall() else 6), self._show_procs)
 
     def _show_procs(self, procs):
         if not self.adv or not self.adv["procs"].winfo_exists() or not isinstance(procs, list):
@@ -343,7 +343,7 @@ class DisplayPage:
         else:
             tk.Label(f, text="Not adjustable: " + self.bri["detail"] + ". On GNOME, the extension Soft Brightness "
                              "Plus adds dimming that Tapdeck can control.", bg=p["bg"], fg=p["mut"], font=app.f_small,
-                     anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4)
+                     anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4)
         from .cover import SAVER_OPTS
         app._section(f, "Screen saver (clock, then screen off)")
 
@@ -381,14 +381,14 @@ class DisplayPage:
                       dict(METHOD_LABELS[4:]) else None, self._method, font=app.f_small, height=48).pack(fill="x", pady=(4, 0))
             tk.Label(body, text="If the slider does nothing, pick the method your screen uses. "
                                 "Unavailable ones fall back to Automatic.", bg=p["bg"], fg=p["mut"], font=app.f_small,
-                     anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4, pady=(4, 0))
+                     anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4, pady=(4, 0))
             app._section(body, "Rotation" + ("" if self.rot["how"] else " (not supported in this session)"))
             if self.rot["how"]:
                 self.rot_seg = Segmented(body, p, ROT_LABELS, self.rot["value"], self._rotate, font=app.f_small, height=50)
                 self.rot_seg.pack(fill="x")
                 tk.Label(body, text=f"Output {self.rot['output']} · the touchscreen is turned with it. A wrong choice "
                                     f"turns back by itself after {self.REVERT_S} s.", bg=p["bg"], fg=p["mut"],
-                         font=app.f_small, anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4, pady=(4, 0))
+                         font=app.f_small, anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4, pady=(4, 0))
             if self.blank["supported"] and not own:
                 app._section(body, "Turn the screen off after")
                 cur = self.blank["seconds"] if self.blank["seconds"] in dict(BLANK_OPTS) else None
@@ -466,7 +466,7 @@ class DisplayPage:
         self._keep = False
         app.confirm("Keep this rotation?", f"Turning back in {left['n']} s…", "Keep", lambda: self._kept())
         ov = app.overlay
-        msg = [w for w in app.overlay.winfo_children()[0].winfo_children() if isinstance(w, tk.Label)][1]
+        msg = [w for w in app.overlay.winfo_children()[-1].winfo_children() if isinstance(w, tk.Label)][1]
         self._revert_old = old
 
         def tick():

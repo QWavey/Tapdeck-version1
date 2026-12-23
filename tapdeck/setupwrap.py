@@ -103,11 +103,11 @@ def page(app):
 
     app._section(f, "Setup script")
     if path:
-        tk.Label(f, text=path, bg=p["bg"], fg=p["fg"], font=app.f_small, anchor="w", wraplength=580,
+        tk.Label(f, text=path, bg=p["bg"], fg=p["fg"], font=app.f_small, anchor="w", wraplength=app.wrap(580),
                  justify="left").pack(fill="x", padx=4)
     else:
         tk.Label(f, text="The setup script prepares screen, touch and Wi-Fi of the PocketTerm35. It is not on this device yet.",
-                 bg=p["bg"], fg=p["mut"], font=app.f_body, anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4)
+                 bg=p["bg"], fg=p["mut"], font=app.f_body, anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4)
 
     def download():
         if app.preview:
@@ -133,7 +133,7 @@ def page(app):
                       font=app.f_bold, small=app.f_small, height=58).pack(fill="x", pady=(0, 4))
         tk.Label(f, text="The boot overlay and the multitouch rule always run. The script asks before it removes "
                          "XFCE and before it restarts the network. Answer in the terminal.",
-                 bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4, pady=8)
+                 bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4, pady=8)
 
         def run():
             flags = []
@@ -179,7 +179,7 @@ def page(app):
             col.pack(side="left", fill="x", expand=True)
             tk.Label(col, text=title, bg=p["tile"], fg=p["fg"], font=app.f_bold, anchor="w").pack(fill="x")
             tk.Label(col, text=detail, bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
-                     wraplength=480).pack(fill="x")
+                     wraplength=app.wrap(480)).pack(fill="x")
 
     if app.preview:
         show([("info", "Preview mode", "checks run on the PocketTerm itself"),

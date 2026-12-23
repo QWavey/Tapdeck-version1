@@ -11,8 +11,8 @@ TITLE = {"favs": "Favourites", "last": "Used lately", "scripts": "My scripts", "
 
 
 def add_row(app, parent, title, sub, icon, fn, hold=None, right=""):
-    Row(parent, app.pal, cut(title, app.f_bold, 480), cut(sub, app.f_small, 510), icon=icon, font=app.f_bold, small=app.f_small,
-        command=fn, on_long=hold, right_text=right, height=row_height(app, sub), width=600).pack(fill="x")
+    Row(parent, app.pal, cut(title, app.f_bold, app.wrap(480)), cut(sub, app.f_small, app.wrap(510)), icon=icon, font=app.f_bold,
+        small=app.f_small, command=fn, on_long=hold, right_text=right, height=row_height(app, sub), width=600).pack(fill="x")
 
 
 def favourite_rows(app, parent, then):
@@ -32,7 +32,7 @@ def script_menu(app, x, then):
         app.s.set("form_favs", [p for p in app.s["form_favs"] if p != path] + ([] if fav else [path]))
         app.toast("Removed from Favourites" if fav else "Added to Favourites")
         then()
-    app.sheet(cut(x["title"], app.f_title, 580), path.replace(app.files_backend.home(), "~", 1), [
+    app.sheet(cut(x["title"], app.f_title, app.wrap(580)), path.replace(app.files_backend.home(), "~", 1), [
         ("Open", "primary", lambda: app.open_form(path)),
         ("Remove from Favourites" if fav else "Add to Favourites", "normal", star),
         ("Read the script", "normal", lambda: app.go("viewer", path=path))], close_label="Close")
@@ -51,7 +51,7 @@ class ResultRow(Pressable):
         round_rect(self, 0, 3, w, h - 3, 12, fill=anim.mix(p["tile"], p["tile2"], self.press_t), outline="")
         round_rect(self, 8, 12, 15, h - 12, 4, fill=col, outline="")
         state = {"done": "done", "stopped": "stopped"}.get(x["state"], f"failed ({runs.fail_text(x.get('code'))})")
-        self.create_text(28, h * 0.34, text=cut(x["title"], a.f_bold, 330), anchor="w", font=a.f_bold, fill=p["fg"])
+        self.create_text(28, h * 0.34, text=cut(x["title"], a.f_bold, a.wrap(330)), anchor="w", font=a.f_bold, fill=p["fg"])
         self.create_text(w - 14, h * 0.34, text=runs.when(x["time"]), anchor="e", font=a.f_small, fill=p["mut"])
         t = self.create_text(28, h * 0.70, text=state, anchor="w", font=a.f_small,
                              fill=col if x["state"] != "stopped" else p["mut"])
@@ -68,7 +68,7 @@ class FormListPage:
 
     def text(self, text, font=None):
         app, p = self.app, self.app.pal
-        tk.Label(self.area.inner, text=text, bg=p["bg"], fg=p["mut"], font=font or app.f_body, wraplength=590, justify="left",
+        tk.Label(self.area.inner, text=text, bg=p["bg"], fg=p["mut"], font=font or app.f_body, wraplength=app.wrap(590), justify="left",
                  anchor="w").pack(fill="x", padx=6, pady=10)
 
     def render(self):
@@ -152,6 +152,6 @@ class FormListPage:
         def delete():
             app.results().delete(x)
             self.render()
-        app.sheet(cut(x["title"], app.f_title, 580), cut(x.get("line") or x["command"], app.f_small, 1100), [
+        app.sheet(cut(x["title"], app.f_title, app.wrap(580)), cut(x.get("line") or x["command"], app.f_small, app.wrap(1100)), [
             ("Open", "primary", lambda: app.go("viewer", path=path)), ("Run again", "normal", lambda: app.result_again(x)),
             ("Copy path", "normal", copy), ("Delete", "danger", delete)], close_label="Close")

@@ -7,6 +7,11 @@
 - Added: your own scripts in the Tapdeck folder become forms, and can ask you things while they run (`tapdeck-ui`).
 - Added: everything that runs at a glance: swipe up from the bottom bar or press Shift+Enter, then tap to go there or X to close. On GNOME also from inside other apps (after the next login).
 - Added: when an app says that it needs other programs, Tapdeck offers to install them with one tap and starts the app again. An app's page shows which recommended extras are missing.
+- Added: Tapdeck runs on phones and other upright screens: full screen by itself, texts and keys that fit, and room for camera hole and round corners.
+- Added: on a phone, press the power button for screen off and lock, hold it for shut down, sleep and reboot.
+- Added: on X11, Tapdeck's keyboard can type into other programs, too: a small button at the right edge opens it (Look & feel; needs `libxtst6`).
+- Added: a small volume bar for volume keys that no desktop catches.
+- Changed: a tile with only one app opens that app at once.
 - Changed: Alt+Tab no longer switches away from Tapdeck (GNOME; XFCE in on-top mode).
 - Fixed: GNOME's dock no longer lies over Tapdeck, at once and also without "Stay on top".
 - Improved: every page was checked in pictures, at every text size: no cut or overlapping text, plain words, switches that can be seen when off.

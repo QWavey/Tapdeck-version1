@@ -31,6 +31,14 @@ Every page shows the one or two things you usually want, as big buttons and swit
 - **XFCE and other X11 desktops**: needs `wmctrl` (the installer adds it). **KDE on Wayland**: when KWin doesn't tell, the list shows only terminal tabs and says so.
 - **Alt+Tab** does nothing while Tapdeck fills the screen (GNOME; XFCE in on-top mode). It is back when Tapdeck is closed.
 
+### On a phone
+Tapdeck also runs on phones and other upright screens (made for *PocketTerm OS*: X11 with Openbox, `XDG_CURRENT_DESKTOP=PTOS`).
+- **Full screen** by itself, higher keys and bottom bar, longer lists. Texts take their width from the window (540 px wide is enough).
+- **Power button**: press it and the screen goes off and is locked, press it again to unlock. **Hold it** for Shut down / Sleep / Reboot. (A phone is a device with a battery and without a keyboard.)
+- **Keyboard over other programs** (X11): a small button at the right edge opens Tapdeck's keyboard there. *Move* puts it to the other edge, the house leads back to Tapdeck. On by itself on PocketTerm OS, elsewhere in Look & feel. Needs `libxtst6`.
+- **Camera hole and round corners**: the status bar keeps clear of what `/etc/ptos/screen.json` names, in pixels: `{"top": 48, "corner": 40, "hole": [30, 8, 40, 40]}` (height of the bar, radius, and x, y, width, height).
+- What the device doesn't have (fan, Raspberry Pi settings) is not shown.
+
 ### Sound, keyboard, power
 - **Sounds**: a soft click on every tap and on Enter, a lighter tick for the arrow keys, and a short chime while you move the volume slider so you hear the new level (Look & feel → Tap sound: off / soft / medium / loud). **Typing sounds** for the real and the on-screen keyboard, different for letters, space, backspace, Enter and Caps Lock, have their own switch.
 - **Power button**: press it and Tapdeck asks **Shut down / Sleep / Reboot**, with **Remember my decision** (System → Power changes it later). While the screen is off it only wakes it. The installer adds a small udev rule so the person at the screen may read that button; the desktop's own "powers off in 60 seconds" window comes back when Tapdeck is closed.
@@ -206,7 +214,7 @@ Update: in Tapdeck, Update → **Check for new Tapdeck updates**, or `cd ~/Tapde
 Remove it with `./uninstall.sh` (`--purge` also deletes the settings).
 
 Run without installing: `python3 -m tapdeck` from this folder. Options: `--fullscreen`, `--windowed`, `--preview`, and `--doctor`, which prints what Tapdeck detects (desktop, terminal, Wi-Fi and monitor support, Bluetooth, brightness, audio, missing tools) without opening a window. Paste that output when reporting a problem.
-Full screen is automatic on screens up to 800 × 600, so it fills the PocketTerm35 and opens as a 640 × 480 window on a bigger monitor.
+Full screen is automatic on screens up to 800 × 600 and on phones, so it fills the PocketTerm35 and opens as a 640 × 480 window on a bigger monitor.
 
 ## How "close the terminal, close the app" works
 
@@ -225,6 +233,9 @@ tapdeck/
   missing.py    finds out which programs an app lacks and which packages have them
   settings.py   settings file, themes, accent colours
   sysinfo.py    status bar readings
+  device.py     PocketTerm, phone or something else; its name; camera hole
+  floatkeys.py  the on-screen keyboard over other programs (X11, XTEST)
+  volume.py     volume keys and their small bar
   setupwrap.py  PocketTerm35 setup page and checks
   pages_main.py home, lists, search, System pages
   pages_conn.py Wi-Fi, Bluetooth and Update pages

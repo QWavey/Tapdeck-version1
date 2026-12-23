@@ -59,6 +59,11 @@ def report():
     except ImportError:
         add("  tk          MISSING (sudo apt install python3-tk)")
     add(f"  desktop     {os.environ.get('XDG_CURRENT_DESKTOP', '?')}  session {os.environ.get('XDG_SESSION_TYPE', '?')}")
+    from . import device, floatkeys, powerbutton
+    add(f"  device      {_safe(device.name)}, phone: {_safe(device.is_phone)}, free of camera and corners: {_safe(device.safe_area)}")
+    add("  power button " + (_safe(lambda: ", ".join(f"{d['name']} ({'readable' if d['readable'] else 'not readable yet'})"
+                                                     for d in powerbutton.devices() if d["only_power"])) or "-"))
+    add(f"  typing into other programs  {_safe(lambda: floatkeys.usable() and bool(floatkeys.XKeys()), 'no')}")
     add(f"  settings    {config_file()}")
     add(f"  terminal    {terminal.pick_terminal('auto') or 'NONE FOUND'}  (installed: {', '.join(terminal.installed_terminals()) or '-'})")
     from . import term as _term

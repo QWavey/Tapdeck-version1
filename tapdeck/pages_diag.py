@@ -55,18 +55,20 @@ class DiagPage:
         area = ScrollArea(body, bg=p["bg"])
         area.pack(fill="both", expand=True, padx=12)
         self.info = tk.Label(area.inner, text="", bg=p["bg"], fg=p["fg"], font=app.f_small, anchor="nw", justify="left",
-                             wraplength=590)
+                             wraplength=app.wrap(590))
         self.info.pack(fill="x")
         self.sound_text = "Sound: not tested yet"
         kbs = ["PocketTerm keyboard (sample)"] if app.preview else keyboards()
         if kbs is None:
             self.sys_text = "Keyboards the system sees: can't tell"
+        elif not kbs and app.phone:
+            self.sys_text = "Keyboards the system sees: none. Tapdeck has its own on the screen."
         elif not kbs:
             self.sys_text = ("Keyboards the system sees: NONE. The keyboard isn't detected: press the reset "
                              "button on the back of the PocketTerm keyboard, or reconnect it.")
         else:
-            self.sys_text = "Keyboards the system sees: " + ", ".join(kbs) + \
-                            " (if keys still don't arrive anywhere: reset button on the back)"
+            self.sys_text = "Keyboards the system sees: " + ", ".join(kbs) + (
+                " (if keys still don't arrive anywhere: reset button on the back)" if app.pi else "")
         self._draw()
         self._focus()
         self._tick()
@@ -151,7 +153,7 @@ class DiagPage:
         area = ScrollArea(box, bg=p["tile"])
         area.pack(fill="x", pady=(4, 0))
         lbl = tk.Label(area.inner, text=text, bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
-                       wraplength=600)
+                       wraplength=app.wrap(600))
         lbl.pack(fill="x")
         area.canvas.configure(height=min(lbl.winfo_reqheight(), app.root.winfo_height() - 170))
         Button(box, p, "Close", command=app.close_overlay, font=app.f_bold, height=56, width=400,

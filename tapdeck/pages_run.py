@@ -92,7 +92,7 @@ class RunPage(TerminalPage):
         run = self.run
         self.head.configure(text=run.headline())
         note = "asks for your password: type it, then Enter" if run.state == "running" and self._password_wanted() else run.note
-        room = 420 if run.state == "running" else 600
+        room = self.app.wrap(420 if run.state == "running" else 600)
         self.below.configure(text=cut(f"{run.title}  ·  {note}" if note else run.title, self.app.f_small, room))
 
     def _password_wanted(self):
@@ -145,7 +145,7 @@ class RunPage(TerminalPage):
                 b.pack(side="right")
                 first.append(b)
             tk.Label(line, text=text, bg=CHROME, fg="#ebe8e2", font=app.f_bold, anchor="w", justify="left",
-                     wraplength=430 if help_ else 610).pack(side="left", fill="x")
+                     wraplength=app.wrap(430 if help_ else 610)).pack(side="left", fill="x")
         line = tk.Frame(self.foot, bg=CHROME)
         line.pack(fill="x", padx=8, pady=8)
         for i, (text, fn) in enumerate((("Run again", lambda: app.run_again(run)), ("Change", lambda: app.run_change(run)),
