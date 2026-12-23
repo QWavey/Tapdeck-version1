@@ -270,7 +270,8 @@ class Cover:
             self.win.destroy()
         app, p = self.app, self.app.pal
         self.win = f = self._frame(p["bar"])
-        tk.Frame(f, bg=p["bar"], height=app.free_top()).pack()
+        if app.free_top():
+            tk.Frame(f, bg=p["bar"], height=app.free_top()).pack()
         mid = tk.Frame(f, bg=p["bar"])
         mid.pack(fill="both", expand=True, padx=16)
         self.clock = tk.Label(mid, text=time.strftime("%H:%M"), bg=p["bar"], fg=p["acc"], font=(app.f_title[0], -52, "bold"))
