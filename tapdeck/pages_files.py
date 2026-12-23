@@ -188,6 +188,8 @@ class FilesPage:
         """read=False: only the filter is another one, the folder is not read again."""
         app, p, s = self.app, self.app.pal, self.app.s
         f = self.area.inner
+        # what is on the screen is built at once: with fewer rows the list would jump up
+        seen = int(self.area.canvas.canvasy(0) // 50) + 12 if read else 0
         for w in f.winfo_children():
             w.destroy()
         if read:
@@ -212,16 +214,16 @@ class FilesPage:
         self._rows_shown = 0
         self._entries = entries or []
         self._drawer = None
-        self._add_rows(FIRST_ROWS)
+        self._add_rows(max(FIRST_ROWS, seen), seen)
 
-    def _add_rows(self, most):
+    def _add_rows(self, most, at_once=0):
         """Rows until there are `most`. What stands below them waits for the last one: it must not move away
         from under a finger."""
         if self._drawer is not None:
             self._drawer.pack_forget()           # (kept: it can be open)
         start, end = self._rows_shown, min(len(self._entries), most, MAX_ROWS)
         self._rows_shown = end
-        self.app.in_batches(self.area.inner, self._entries[start:end], self._row, lambda e: e["name"], done=self._below)
+        self.app.in_batches(self.area.inner, self._entries[start:end], self._row, lambda e: e["name"], at_once, self._below)
 
     def _row(self, e):
         app, k = self.app, files.kind(e)

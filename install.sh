@@ -69,9 +69,9 @@ if mkdir -p "$NEW/data" && cp -r "$SRC/tapdeck" "$NEW/" && find "$NEW/tapdeck" -
    sync &&
    { [ ! -e "$DEST/tapdeck" ] || mv "$DEST/tapdeck" "$DEST/tapdeck.old"; } && mv "$NEW/tapdeck" "$DEST/tapdeck"; then
   rm -rf "$DEST/data" && mv "$NEW/data" "$DEST/data" || fail "could not renew $DEST/data"
-  python3 -m compileall -q "$DEST/tapdeck" >/dev/null 2>&1 || true      # or the first start has to do it
   sync
   rm -rf "$NEW" "$DEST/tapdeck.old"
+  python3 -m compileall -q "$DEST/tapdeck" >/dev/null 2>&1 || true      # or the first start has to do it
   ok "app files in $DEST"
 else
   rm -rf "$NEW"

@@ -143,7 +143,7 @@ class ViewerPage:
         def show_copy():
             has = bool(t.tag_ranges("sel"))
             if has and not copy_btn.winfo_ismapped():
-                copy_btn.pack(side="left", padx=(0, 8))
+                copy_btn.pack(side="left", padx=(0, 8), before=bar.pack_slaves()[0])     # (first in line: narrow phones)
             elif not has and copy_btn.winfo_ismapped():
                 copy_btn.pack_forget()
 

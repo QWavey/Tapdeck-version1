@@ -125,6 +125,44 @@ class BatchTests(unittest.TestCase):
             self.until(lambda: len([w for w in self._all(app.body) if isinstance(w, Tile)]) == len(app._home_labels))
             self.assertEqual((len(app.apps), app._home_labels[-2]), (n, app.cats[-1].label))
 
+    def test_files_stay_where_they_are_after_a_job(self):
+        from tapdeck.pages_files import folder_changed
+        app = self.app
+        app.go("files", path=self.folder(70), direction=0)
+        page = app.current_page
+        self.until(lambda: len(self.rows("scan")) == 70)
+        self.pump(0.2)
+        page.set_filter("scan")
+        self.until(lambda: len(self.rows("scan")) == 70)
+        self.pump(0.2)
+        page.area.scroll_by(40 * 58)
+        self.pump(0.2)
+        top = page.area.canvas.canvasy(0)
+        self.assertGreater(top, 1500)
+        folder_changed(app)
+        self.until(lambda: len(self.rows("scan")) == 70)
+        self.pump(0.3)
+        self.assertIs(app.current_page, page)
+        self.assertLess(abs(page.area.canvas.canvasy(0) - top), 60)
+
+    def test_copy_has_room_on_a_narrow_phone(self):
+        app = self.app
+        path = os.path.join(self.app.files_backend.root, "long.txt")
+        with open(path, "w") as fh:
+            fh.write("one two three\n" * 400)
+        app.root.geometry("540x800")
+        self.pump(0.3)
+        app.go("viewer", path=path, direction=0)
+        self.until(lambda: getattr(app.current_page, "text", None) is not None)
+        page = app.current_page
+        page.text.update_idletasks()
+        x, y, _w, h = page.text.bbox("1.5")
+        page.text.event_generate("<ButtonPress-1>", x=x, y=y + h // 2)
+        self.pump(0.7)
+        page.text.event_generate("<ButtonRelease-1>", x=x, y=y + h // 2)
+        self.pump(0.2)
+        self.assertGreaterEqual(page._copy_btn.winfo_width(), 110)
+
     def test_the_rest_waits_for_the_slide_and_ends_with_the_page(self):
         app = self.app
         app.apps = [tool(i) for i in range(100)]
