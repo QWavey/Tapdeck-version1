@@ -96,6 +96,47 @@ class TouchKeyboardTests(unittest.TestCase):
         self.assertTrue(osk.TOUCH.startswith("gnome"))
 
 
+@unittest.skipUnless(os.name == "posix", "needs a POSIX shell")
+class RealOffScriptTests(unittest.TestCase):
+    """The root script, with stand-ins for apt and the Pi's tool."""
+    TOOL = '#!/bin/sh\n[ "$1" = --apply ] && { cp "$2" "$T/applied"; exit 0; }\nprintf "[all]\\nBOOT_UART=1\\nWAKE_ON_GPIO=1\\n"\n'
+    APT = '#!/bin/sh\necho "$*" >> "$T/apt"\n[ -z "$NONE" ] || { echo "E: Unable to locate package rpi-eeprom"; exit 100; }\n' \
+          'cp "$T/tool" "$T/bin/rpi-eeprom-config"\n'
+
+    def run_it(self, there, **env):
+        import subprocess
+        from tapdeck.pages_main import MainPages
+        t = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, t, True)
+        os.makedirs(t + "/bin")
+        for name, text in (("tool", self.TOOL), ("bin/apt-get", self.APT), *([("bin/rpi-eeprom-config", self.TOOL)] if there else [])):
+            with open(f"{t}/{name}", "w") as fh:
+                fh.write(text)
+            os.chmod(f"{t}/{name}", 0o755)
+        r = subprocess.run(["bash", "-c", MainPages._eeprom_script()], capture_output=True, text=True, timeout=60, env=dict(
+            os.environ, PATH=t + "/bin:" + os.environ["PATH"], T=t, TMPDIR=t, TAPDECK_RUN_DIR=t + "/run", TAPDECK_SYSTEMD=t + "/no", **env))
+        read = lambda n: open(f"{t}/{n}").read() if os.path.exists(f"{t}/{n}") else ""  # noqa: E731
+        return r, read("applied"), read("apt")
+
+    def test_sets_it(self):
+        r, applied, apt = self.run_it(True)
+        self.assertEqual((r.returncode, apt), (0, ""), r.stdout + r.stderr)
+        self.assertEqual(applied, "[all]\nBOOT_UART=1\nPOWER_OFF_ON_HALT=1\nWAKE_ON_GPIO=0\n")
+
+    def test_brings_its_package(self):
+        r, applied, apt = self.run_it(False)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("install rpi-eeprom", apt)
+        self.assertIn("POWER_OFF_ON_HALT=1", applied)
+
+    def test_no_such_package(self):
+        r, applied, _ = self.run_it(False, NONE="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(applied, "")
+        from tapdeck.pages_pkgs import reason
+        self.assertIn("Unable to locate", reason(r.stdout))
+
+
 @unittest.skipUnless(HAVE_TK, "needs Tk with a display")
 class AppTests(unittest.TestCase):
     @classmethod
@@ -186,6 +227,98 @@ class HouseTests(AppTests):
     def test_not_where_there_is_another_way(self):
         self.assertIsNone(self.aside("KDE", False))
         self.assertIsNone(self.aside("GNOME", True), "the extension's pill")
+
+
+class RealOffTests(AppTests):
+    """Pi 5, the first Shut down: one question, and it shuts down whatever comes of it."""
+    ASK = "Really off from now on?"
+
+    def setUp(self):
+        super().setUp()
+        a, self.did = self.app, []
+        a.s.data["real_off_asked"] = False
+        a.close_overlay(animate=False)
+        for p in (mock.patch.object(a, "pi5", True), mock.patch.object(a, "_power", self.did.append),
+                  mock.patch.object(a, "_real_off_state", lambda: "ask"),
+                  mock.patch.object(a, "_eeprom_poweroff", lambda then=None: (self.did.append("set"), then()))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def ask(self):
+        self.app._confirm_power("Shut down", "poweroff")
+        self.button("Shut down", self.app.overlay).command()
+        self.wait(lambda: self.did or self.app.overlay is not None and self.ASK in self.texts(self.app.overlay))
+
+    def test_no_is_respected(self):
+        self.ask()
+        self.assertEqual(self.did, [])
+        self.button("No, just shut down").command()
+        self.wait(lambda: self.did)
+        self.pump(0.2)
+        self.assertEqual(self.did, ["poweroff"])
+        self.ask()
+        self.assertEqual(self.did, ["poweroff"] * 2, "asked once")
+
+    def test_yes(self):
+        self.ask()
+        self.button("Yes, set it and shut down").command()
+        self.pump(0.3)
+        self.assertEqual(self.did, ["set", "poweroff"])
+
+    def test_nobody_answers(self):
+        with mock.patch.object(self.app, "REAL_OFF_SECS", 1):
+            self.ask()
+        self.wait(lambda: self.did)
+        self.assertEqual(self.did, ["poweroff"])
+
+    def test_escape_is_a_no_too(self):
+        self.ask()
+        self.app.back()
+        self.wait(lambda: self.did)
+        self.assertEqual(self.did, ["poweroff"])
+
+    def test_only_when_there_is_something_to_ask(self):
+        for change in ({"pi5": False}, {"_real_off_state": lambda: "no"}, {"_real_off_state": lambda: "set"}):
+            self.did.clear()
+            with mock.patch.multiple(self.app, **change):
+                self.ask()
+            self.assertEqual((self.did, self.app.overlay), (["poweroff"], None))
+        self.assertTrue(self.app.s["real_off_asked"], "set already: never asked")
+
+    def test_reboot_asks_nothing(self):
+        self.app._confirm_power("Reboot", "reboot")
+        self.button("Reboot", self.app.overlay).command()
+        self.assertEqual(self.did, ["reboot"])
+
+    def test_the_power_buttons_window(self):
+        from tapdeck.cover import BigChoice
+        a = self.app
+        a.cover.show_prompt()
+        next(w for w in self.all(a.cover.prompt) if isinstance(w, BigChoice) and w.text == "Shut down").command()
+        self.wait(lambda: a.overlay is not None)
+        self.assertEqual(self.did, [])
+        self.button("No, just shut down").command()
+        self.wait(lambda: self.did)
+        a.s.data["real_off_asked"] = False
+        a.s.data["power_button"] = "poweroff"                      # remembered: at once
+        self.addCleanup(a.s.data.update, power_button="ask")
+        a.cover.power_pressed()
+        self.assertEqual((self.did, a.overlay), (["poweroff"] * 2, None))
+
+
+class RealOffSettingTests(AppTests):
+    def test_goes_on_when_it_does_not_work(self):
+        a, then = self.app, mock.Mock()
+        for rc, out in ((0, ""), (1, "E: Unable to locate package rpi-eeprom")):
+            then.reset_mock()
+            a.s.data["real_off_asked"] = False
+            with mock.patch.object(a, "preview", False), mock.patch.object(a, "update_running", lambda: False), \
+                    mock.patch.object(a, "_root_work", lambda why, script, done, on_cancel, tell: done(rc, out)), \
+                    mock.patch.object(a, "notify") as notify, mock.patch.object(a.root, "after", lambda ms, fn: fn()), \
+                    mock.patch.object(a, "toast"):
+                a._eeprom_poweroff(then=then)
+            then.assert_called_once_with()
+            self.assertEqual((a.s["real_off_asked"], notify.called), (rc == 0, rc != 0))
 
 
 del AppTests                    # (only the ones built on it are tests)

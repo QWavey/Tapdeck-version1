@@ -38,6 +38,7 @@ class Tapdeck(MainPages):
         self.phone = device.is_phone()
         self.device = "PocketTerm" if self.preview and not device.ptos() else device.name()
         self.pi = self.preview and not device.ptos() or device.is_pi()
+        self.pi5 = device.is_pi5()
         self.ptos = device.ptos()
         self.safe = device.safe_area()
         anim.ENABLED = self.s["animations"]
