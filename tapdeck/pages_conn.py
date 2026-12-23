@@ -972,12 +972,12 @@ class UpdatePage:
     def _portal_known(self, state):
         if state == "portal" and self.box.winfo_exists():
             self.portal = True
-            if self.app.update_job is None or self.app.update_job.state != "running":
-                self.render()
         if self.box.winfo_exists() and (self.app.update_job is None or self.app.update_job.state != "running"):
             self.render()
 
     def _reboot_known(self, need):
+        if self.reboot == (need is True):
+            return                            # drawn like that already
         self.reboot = need is True
         if self.box.winfo_exists() and (self.app.update_job is None or self.app.update_job.state != "running"):
             self.render()

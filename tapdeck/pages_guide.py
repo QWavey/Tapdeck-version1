@@ -493,14 +493,15 @@ class GuidePage(FormPage):
         """Chips side by side, in as many rows as they need."""
         width, row, used = self.app.wrap(width), None, 0
         for name, value, state, fn, hold in chips:
-            probe = Chip(self.box, self.app, name, value, state, fn, hold)      # (its width is known once it is made)
-            wide = probe.wide
-            probe.destroy()
-            if row is None or used + wide > width:
+            chip = row and Chip(row, self.app, name, value, state, fn, hold)    # (its width is known once it is made)
+            if chip is None or used + chip.wide > width:
+                if chip is not None:
+                    chip.destroy()
                 row, used = tk.Frame(parent, bg=self.app.pal["bg"]), 0
                 row.pack(fill="x", pady=1)
-            Chip(row, self.app, name, value, state, fn, hold).pack(side="left", padx=(0, 6))
-            used += wide + 6
+                chip = Chip(row, self.app, name, value, state, fn, hold)
+            chip.pack(side="left", padx=(0, 6))
+            used += chip.wide + 6
 
     # ---------------- answers
     def change(self):

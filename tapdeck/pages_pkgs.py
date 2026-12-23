@@ -6,7 +6,7 @@ from . import missing
 from .privileged import run_user
 from .ui import Button, Pressable, Spinner, round_rect
 
-PAGE = 40                       # rows drawn at once: Kali can have more than a thousand new packages
+PAGE = 40                       # rows drawn by themselves: Kali can have more than a thousand new packages
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9.+-]+(:[a-z0-9]+)?$")
 
 
@@ -161,7 +161,7 @@ class PackagesPage:
             app.pkg_installs = Installs(app)
         self.jobs = app.pkg_installs
         p = app.pal
-        self.items, self.filter, self.shown = items, "", PAGE
+        self.items, self.filter = items, ""
         self.slots = {}
         app.header("Packages", "")
         top = tk.Frame(app.body, bg=p["bg"])
@@ -199,8 +199,7 @@ class PackagesPage:
         return [i for i in self.items if f in i[0]]
 
     def render(self):
-        app, p, f = self.app, self.app.pal, self.area.inner
-        for w in f.winfo_children():
+        for w in self.area.inner.winfo_children():
             w.destroy()
         self.slots = {}
         items = self._visible()
@@ -213,7 +212,14 @@ class PackagesPage:
         self.count()
         self.all.pack(side="right")
         self.find.pack(side="right", padx=(0, 6))
-        for name, new, old in items[:self.shown]:
+        self._rows(items, 0)
+
+    def _rows(self, items, start):
+        """The packages from number `start` on, PAGE of them."""
+        app, p, f, end = self.app, self.app.pal, self.area.inner, start + PAGE
+
+        def build(item):
+            name, new, old = item
             r = tk.Frame(f, bg=p["bg"])
             r.pack(fill="x", pady=(0, 2))
             slot = tk.Frame(r, bg=p["bg"], width=112, height=62)
@@ -223,9 +229,13 @@ class PackagesPage:
                 side="left", fill="x", expand=True)
             self.slots[name] = slot
             self.slot(name)
-        if len(items) > self.shown:
-            Button(f, p, f"Show more ({len(items) - self.shown})", font=app.f_bold, height=54, width=400,
-                   command=self._more).pack(fill="x", pady=8)
+
+        def done():
+            if len(items) > end:
+                more = Button(f, p, f"Show more ({len(items) - end})", font=app.f_bold, height=54, width=400,
+                              command=lambda: (more.destroy(), self._rows(items, end)))
+                more.pack(fill="x", pady=8)
+        app.in_batches(f, items[start:end], build, done=done)
 
     def count(self):
         left = sum(1 for i in self.items if self.state.get(i[0]) != "done")
@@ -250,10 +260,6 @@ class PackagesPage:
             Button(slot, p, "Again" if st else "Install", kind="danger" if st else "normal", font=app.f_bold, height=54, width=112,
                    command=lambda: self.install([name])).place(x=0, rely=0.5, anchor="w", relwidth=1)
 
-    def _more(self):
-        self.shown += PAGE
-        self.render()
-
     def _search(self):
         if self.filter:
             self.filter = ""
@@ -264,7 +270,7 @@ class PackagesPage:
 
     def _filter(self, text):
         if self.alive():
-            self.filter, self.shown = text.strip().lower(), PAGE
+            self.filter = text.strip().lower()
             self.render()
 
     def _details(self, name, old, new):

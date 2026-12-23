@@ -32,6 +32,7 @@ def service():
     return None
 
 
+@functools.lru_cache(maxsize=1)          # (find_library starts ldconfig)
 def _libs():
     pam = ctypes.CDLL(ctypes.util.find_library("pam") or "libpam.so.0")
     libc = ctypes.CDLL(None)

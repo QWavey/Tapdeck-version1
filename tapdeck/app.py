@@ -3,6 +3,7 @@
 This file is the frame: window, status bar, nav bar, page transitions, dialogs and
 background work. The pages themselves live in pages_main.py and pages_conn.py.
 """
+import importlib
 import os
 import sys
 import threading
@@ -43,6 +44,7 @@ class Tapdeck(MainPages):
         ProgressBar.is_away = self.is_away        # what moves rests while nobody can see it
         self.stack = []          # navigation history: list of (page_name, kwargs)
         self._back_hint = {}     # stack index -> where the tile you tapped there was
+        self.came_from = None    # its name, while Back builds the page
         self.status = {}
         self.toast_job = None
         self.overlay = None
@@ -87,7 +89,7 @@ class Tapdeck(MainPages):
         root.bind_all("<B1-Motion>", self.touched, add="+")
         root.bind_all("<ButtonRelease>", self.touched, add="+")
         self.icons = appicons.Icons(self)
-        self.reload_apps()
+        self.reload_apps(getattr(args, "menu", None))
         self.build()
         from .keynav import KeyNav
         self.keynav = KeyNav(self)
@@ -107,6 +109,7 @@ class Tapdeck(MainPages):
         root.after(1500, self.restore_rotation)
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
         self.go("home", reset=True)
+        root.after(300, lambda: self.bg(self._read_the_rest))
         self._tick_status()
         root.after(1200, self._resume_update)
         self._prepare_quick(2500)
@@ -150,15 +153,25 @@ class Tapdeck(MainPages):
             from . import audio, files
             self.files_backend = files
             self.audio = audio
-            from . import cliform, selfupdate, startup
-            self.cli = cliform
-            self.selfupdate = selfupdate
-            self.startup = startup
-
             self.root_runner = privileged.Root(self.root)
             self.snapshot = sysinfo.snapshot
             self.app_dirs = None
             self.icon_loader = appicons.Loader
+
+    LATER = {"cli": "cliform", "selfupdate": "selfupdate", "startup": "startup"}
+
+    def __getattr__(self, name):
+        """Three parts that the first page doesn't wait for: imported when something asks for them."""
+        if name not in self.LATER:
+            raise AttributeError(name)
+        setattr(self, name, importlib.import_module("." + self.LATER[name], __package__))
+        return getattr(self, name)
+
+    def _read_the_rest(self):
+        """The pages, before the first tap on them needs them."""
+        for name in ("pages_conn", "pages_extra", "pages_files", "pages_guide", "pages_formlists", "pages_viewer", "pages_pkgs",
+                     "missing", "quick", "popup", "setupwrap", "selfupdate", "startup", "whatsnew"):
+            importlib.import_module("." + name, __package__)
 
     # ------------------------------------------------------------ window and style
     # ------------------------------------------------------------ on-top (kiosk) mode
@@ -782,6 +795,7 @@ class Tapdeck(MainPages):
             Pressable.leaving = None
             slide_old()
             self._slide = None
+        self.after_slide = []           # what in_batches puts off until the page stands still
         old = self.body
         # every page lies in a frame of its own size, so that one can be cut off without the page noticing
         clip = tk.Frame(self.stage, bg=self.pal["bg"])
@@ -796,6 +810,7 @@ class Tapdeck(MainPages):
         try:
             getattr(self, "page_" + page)(**kw)
         except Exception:                # a page with a bug: the one before comes back
+            self.sliding_in = False
             if old is not None and old.winfo_exists() and self.body is new:
                 clip.destroy()
                 self.body, self.stack = old, before
@@ -839,8 +854,10 @@ class Tapdeck(MainPages):
                 new.place_configure(relwidth=1, relheight=1, width=0, height=0)
 
         def done():
-            self._slide = None
+            self._slide, self.sliding_in = None, False
             end()
+            for fn in self.after_slide:
+                fn()
         Pressable.leaving = str(old)          # its buttons don't act any more (a double tap)
         self._slide = (anim.Animation(new, SLIDE_MS, step, done=lambda: (done(), self.repaint()),
                                       ease=anim.ease_out), end)
@@ -869,15 +886,24 @@ class Tapdeck(MainPages):
         if len(self.stack) > 1:
             self.stack.pop()
             page, kw = self.stack[-1]
-            self.go(page, push=False, direction=-1, **kw)
             hint = self._back_hint.pop(len(self.stack) - 1, None)
+            self.came_from = hint and hint[2]                    # (in_batches: this one is needed soon)
+            self.go(page, push=False, direction=-1, **kw)
+            self.came_from = None
             for k in [k for k in self._back_hint if k >= len(self.stack)]:
                 self._back_hint.pop(k, None)
             if hint and getattr(self, "keynav", None):
                 # mark the tile you came from, once the page has slid in (unless you moved on meanwhile)
                 depth = len(self.stack)
-                self.root.after(SLIDE_MS + 40, lambda: self.overlay is None and len(self.stack) == depth
-                                and self.keynav.focus_near(*hint))
+
+                def mark():
+                    if self.overlay is None and len(self.stack) == depth:
+                        self.root.update_idletasks()         # (a long list was only just built that far)
+                        self.keynav.focus_near(*hint)
+                if self.sliding_in:
+                    self.after_slide.append(lambda: self.root.after(40, mark))
+                else:
+                    self.root.after(SLIDE_MS + 40, mark)
         elif self.stack and self.stack[-1][0] != "home":
             self.go("home", reset=True, direction=-1)
 
@@ -1997,9 +2023,14 @@ class Tapdeck(MainPages):
             open_quick(self)
 
     # ------------------------------------------------------------ apps and terminals
-    def reload_apps(self):
-        self.apps = catalog.load_apps(self.app_dirs)
-        self.cats = catalog.build_categories(self.apps)
+    def reload_apps(self, ahead=None):
+        """ahead: what main() began to read before the window was there (catalog.read_ahead)."""
+        ready = ahead and ahead()
+        if ready:
+            self.apps, self.cats = ready
+        else:
+            self.apps = catalog.load_apps(self.app_dirs)
+            self.cats = catalog.build_categories(self.apps)
         self.icons.reset([a.icon for a in self.apps])
 
 

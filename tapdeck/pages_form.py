@@ -9,7 +9,6 @@ from . import cliform, runs, scripts
 from .keynav import type_into
 from .numberpad import NumberPad
 from .pages_files import held_backspace
-from .pages_run import RunMixin
 from .ui import Button, Expander, Keyboard, Pressable, Row, ScrollArea, Segmented, Spinner, SwitchRow, arm, draw_icon, switch_off, \
     round_rect
 from . import anim
@@ -77,8 +76,9 @@ class Field(Pressable):
         super().__init__(master, command=command, on_long=on_long, width=width, height=height)
 
     def show(self, value, needed=False):
-        self.value, self.needed = value, needed
-        self.redraw()
+        if (value, needed) != (self.value, self.needed):      # (every switch asks all the fields of the page)
+            self.value, self.needed = value, needed
+            self.redraw()
 
     def draw(self, pressed):
         p, a = self.pal, self.app
@@ -489,9 +489,12 @@ class FormPage:
 
     def help_text(self, parent, lines=300):
         p, text = self.app.pal, self.st["info"]["text"].strip("\n").split("\n")
-        shown = "\n".join(text[:lines]) + (f"\n… {len(text) - lines} more lines" if len(text) > lines else "")
-        tk.Label(parent, text=shown, bg=p["tile"], fg=p["fg"], font=("DejaVu Sans Mono", self.app.f_small[1]), anchor="w",
-                 justify="left", wraplength=self.app.wrap(580), padx=10, pady=8).pack(fill="x", pady=(0, 10))
+        shown = text[:lines] + ([f"… {len(text) - lines} more lines"] if len(text) > lines else [])
+        box = tk.Frame(parent, bg=p["tile"], pady=8)
+        box.pack(fill="x", pady=(0, 10))
+        for i in range(0, len(shown), 20):       # (in pieces: Tk paints a label as a whole, for every step of scrolling)
+            tk.Label(box, text="\n".join(shown[i:i + 20]), bg=p["tile"], fg=p["fg"], font=("DejaVu Sans Mono", self.app.f_small[1]),
+                     anchor="w", justify="left", wraplength=self.app.wrap(580), padx=10, pady=0, bd=0).pack(fill="x")
 
     def advanced(self, body, rest):
         app, p = self.app, self.app.pal
@@ -927,7 +930,7 @@ class FormsPage:
         self.show_hint()
         if self.job:
             self.app.root.after_cancel(self.job)
-        self.job = self.app.root.after(140, self.render)        # wait for a pause in typing
+        self.job = self.app.root.after(80, self.render)        # wait for a pause in typing
 
     def open_first(self):
         text = self.var.get().strip()
@@ -1033,54 +1036,3 @@ class BigEntry(Pressable):
         draw_icon(self, self.icon, 18, (h - 36) / 2, 36, p["ink"])
         self.create_text(70, h * 0.36, text=self.label, anchor="w", fill=p["fg"], font=a.f_tile)
         self.create_text(70, h * 0.68, text=cut(self.sub, a.f_small, w - 84), anchor="w", fill=p["mut"], font=a.f_small)
-
-
-class FormMixin(RunMixin):
-    """What the rest of Tapdeck uses: pages "form" and "forms", and open_form()."""
-
-    def page_form(self, tool, sub=(), saved=None, plain=False):
-        st = self.form_state.get((tool, tuple(sub), saved, plain)) or {}
-        if (st.get("mode") or self.form_mode(tool)) == "all":
-            self.current_page = FormPage(self, tool, sub, saved, plain)
-        else:
-            from .pages_guide import GuidePage
-            self.current_page = GuidePage(self, tool, sub, saved, plain)
-
-    def page_forms(self):
-        self.current_page = FormsPage(self)
-
-    def page_formlist(self, view):
-        from .pages_formlists import FormListPage
-        self.current_page = FormListPage(self, view)
-
-    def form_mode(self, tool):
-        """How the form of this program opens: "guided", or "all" when you switched to all options."""
-        return self.s["form_mode"].get(tool, "guided")
-
-    def open_form(self, tool, sub=(), saved=None, plain=False, given=None):
-        """Opens a form afresh: with the saved values, or those used last time. given: {"values", "root",
-        "cwd"} from an earlier run instead."""
-        key = (tool, tuple(sub), saved, plain)
-        self.form_state.pop(key, None)
-        if given is not None:
-            self.form_state[key] = {"info": None, "values": dict(given.get("values") or {}), "root": bool(given.get("root")),
-                                    "cwd": given.get("cwd") or "", "open": False, "scroll": 0.0, "again": given.get("again")}
-        self.go("form", tool=tool, sub=tuple(sub), saved=saved, plain=plain)
-
-    def open_last(self, v):
-        self.open_form(v["tool"], v.get("sub") or [], plain=bool(v.get("plain")))
-
-    def form_line(self, x):
-        """What a saved form is made for, in one line."""
-        if self.is_script(x["tool"]):
-            return os.path.basename(x["tool"])
-        return " ".join([x["tool"]] + list(x.get("sub") or []))
-
-    def form_menu(self, x, then):
-        self.sheet(x["name"], x["tool"], [
-            ("Open", "primary", lambda: self.open_form(x["tool"], x.get("sub") or [], saved=x["name"])),
-            ("Delete", "danger", lambda: (self.forget_form(x["name"]), then()))])
-
-    def forget_form(self, name):
-        self.s.set("forms", [f for f in self.s["forms"] if f.get("name") != name])
-        self.toast(f"{name} deleted")

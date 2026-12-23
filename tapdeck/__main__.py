@@ -21,6 +21,11 @@ def main():
         from .doctor import main as doctor
         doctor()
         return
+    # Tk gets the processor back from a busy thread after 0.5 ms, not after 5: it gives it away at every single call
+    sys.setswitchinterval(0.0005)
+    if not args.preview:
+        from . import catalog
+        args.menu = catalog.read_ahead()
     try:
         import tkinter as tk
     except ImportError:

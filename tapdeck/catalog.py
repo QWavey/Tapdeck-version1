@@ -6,7 +6,7 @@ so Tapdeck reads them too. Nothing is hardcoded: what you see is what is install
 import os
 import re
 import shlex
-from dataclasses import dataclass, field
+import threading
 
 APP_DIRS = [
     os.path.expanduser("~/.local/share/applications"),
@@ -45,17 +45,13 @@ NUMBERED_ICONS = {
 FIELD_CODES = re.compile(r"%(?:(%)|[fFuUdDnNickvm])")      # "%%" is a plain %
 
 
-@dataclass
-class App:
-    id: str
-    name: str
-    comment: str
-    exec_line: str
-    terminal: bool
-    categories: list = field(default_factory=list)
-    path: str = ""
-    icon: str = ""        # name in the icon theme, or a file (appicons.py finds and loads it)
-    as_root: bool = False  # its own Exec line uses sudo or pkexec (known after start())
+class App:                       # (no dataclass: importing that costs the start more than reading the menu)
+    as_root = False              # its own Exec line uses sudo or pkexec (known after start())
+
+    def __init__(self, id, name, comment, exec_line, terminal, categories=(), path="", icon=""):
+        self.id, self.name, self.comment, self.exec_line, self.terminal = id, name, comment, exec_line, terminal
+        self.categories, self.path = list(categories), path
+        self.icon = icon         # name in the icon theme, or a file (appicons.py finds and loads it)
 
     @property
     def letter(self):
@@ -93,12 +89,9 @@ class App:
         return re.sub(r"\s+", " ", cmd)
 
 
-@dataclass
 class Category:
-    key: str
-    label: str
-    icon: str
-    apps: list = field(default_factory=list)
+    def __init__(self, key, label, icon, apps=()):
+        self.key, self.label, self.icon, self.apps = key, label, icon, list(apps)
 
 
 def _parse_desktop(path):
@@ -203,7 +196,7 @@ def directory_name(key, dirs=None):
 
 def build_categories(apps, dir_dirs=None):
     """Group apps into tiles. Numbered distro sections win over generic ones."""
-    cats = {}
+    cats, names = {}, {}             # names: section -> what its .directory file calls it (read once each)
     for app in apps:
         keys = []
         numbered = [c for c in app.categories if NUMBERED.match(c)]
@@ -212,7 +205,9 @@ def build_categories(apps, dir_dirs=None):
         if tops:
             for c in tops:
                 n, slug = NUMBERED.match(c).groups()
-                keys.append((c, directory_name(c, dir_dirs) or _pretty(slug), NUMBERED_ICONS.get(n, "tool")))
+                if c not in names:
+                    names[c] = directory_name(c, dir_dirs) or _pretty(slug)
+                keys.append((c, names[c], NUMBERED_ICONS.get(n, "tool")))
         else:
             for c in app.categories:
                 if c in MAIN_CATEGORIES:
@@ -236,6 +231,22 @@ def search(apps, text):
     starts = [a for a in apps if a.name.lower().startswith(t)]
     rest = [a for a in apps if a not in starts and (t in a.name.lower() or t in a.comment.lower() or t in a.id.lower())]
     return starts + rest
+
+
+def read_ahead():
+    """Reads the menu in a thread, beside the imports at the start: hundreds of small files on an SD card. Returns a
+    function that waits for it: (apps, categories), or None when it failed."""
+    res = []
+
+    def work():
+        try:
+            apps = load_apps()
+            res.append((apps, build_categories(apps)))
+        except Exception:
+            pass                             # (read again without the thread)
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    return lambda: (t.join(), res[0] if res else None)[1]
 
 
 def split_command(cmd):

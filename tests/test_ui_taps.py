@@ -171,18 +171,24 @@ class TapTests(unittest.TestCase):
         for i in range(120):
             open(os.path.join(big, f"scan-{i:03d}.txt"), "w").close()
         app.go("files", path=big, direction=0)
-        self.pump(0.4)
         rows = lambda: [w for w in self._all(app.body) if isinstance(w, Row) and w.title.startswith("scan-")]
+
+        def complete():                             # (what is below the rows comes last)
+            for _ in range(60):
+                self.pump(0.1)
+                if app.current_page._drawer is not None and app.current_page._drawer.winfo_manager():
+                    return
+        complete()
         self.assertEqual(len(rows()), 80)
         more = next(w for w in self._all(app.body) if isinstance(w, Button) and w.text.startswith("Show "))
         self.assertEqual(more.text, "Show 40 more")
         more._fire()
-        self.pump(0.3)
+        complete()
         self.assertEqual(len(rows()), 120)
         ev = lambda ch: type("E", (), {"widget": app.root, "keysym": ch, "char": ch, "state": 0})()
         for ch in "11":
             app._key(ev(ch))
-        self.pump(0.3)
+        complete()
         self.assertEqual(sorted(w.title for w in rows()), ["scan-011.txt", "scan-110.txt", "scan-111.txt",
                                                            "scan-112.txt", "scan-113.txt", "scan-114.txt",
                                                            "scan-115.txt", "scan-116.txt", "scan-117.txt",

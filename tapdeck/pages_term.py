@@ -1,5 +1,6 @@
 """Terminal page: renders a term.Session (pyte screen) on a Canvas, with session tabs, a touch
 key row (Esc, Tab, Ctrl, Alt, arrows) and the on-screen keyboard. Physical keys go straight in."""
+import functools
 import re
 import sys
 import time
@@ -78,6 +79,7 @@ class TerminalPage:
         self._loop()
 
     @staticmethod
+    @functools.lru_cache(maxsize=1)              # (Tk lists every font for this)
     def _mono():
         fams = set(tkfont.families())
         for f in ("DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "Consolas", "Courier New"):

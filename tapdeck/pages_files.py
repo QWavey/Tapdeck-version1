@@ -10,7 +10,7 @@ from .ui import Button, Expander, Row, Segmented, SwitchRow
 
 KIND_ICON = {"folder": "folder", "text": "doc", "image": "image", "media": "media", "capture": "sniff", "file": "doc"}
 MAX_ROWS = 300      # never more than this in one folder view
-FIRST_ROWS = 80     # drawn at once; "Show more" adds the rest (each row is a widget: slow on the Pi)
+FIRST_ROWS = 80     # drawn by itself; "Show more" adds the rest (each row is a widget: slow on the Pi)
 
 
 def _short(path, home):
@@ -155,7 +155,7 @@ class FilesPage:
                 self.filter_lbl.pack(fill="x", padx=14, before=self.area)
         else:
             self.filter_lbl.pack_forget()
-        self.render()
+        self.render(read=False)
 
     def _paste(self):
         app = self.app
@@ -184,17 +184,21 @@ class FilesPage:
         app.paste_busy = True
         app.bg(lambda: app.files_backend.paste(mode, src, folder), done)
 
-    def render(self):
+    def render(self, read=True):
+        """read=False: only the filter is another one, the folder is not read again."""
         app, p, s = self.app, self.app.pal, self.app.s
         f = self.area.inner
         for w in f.winfo_children():
             w.destroy()
-        try:
-            entries = self.app.files_backend.list_dir(self.path, s["files_hidden"], s["files_sort"])
-        except OSError as exc:
-            tk.Label(f, text=f"Can't open this folder: {exc.strerror or exc}", bg=p["bg"], fg="#f0524f",
+        if read:
+            try:
+                self._listed, self._error = app.files_backend.list_dir(self.path, s["files_hidden"], s["files_sort"]), None
+            except OSError as exc:
+                self._listed, self._error = None, exc.strerror or exc
+        entries = self._listed
+        if entries is None:
+            tk.Label(f, text=f"Can't open this folder: {self._error}", bg=p["bg"], fg="#f0524f",
                      font=app.f_body, wraplength=app.wrap(580), justify="left", anchor="w").pack(fill="x", pady=10, padx=4)
-            entries = None
         if entries is not None and not entries:
             tk.Label(f, text="This folder is empty.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=12)
         flt = getattr(self, "filter", "").lower()
@@ -207,42 +211,41 @@ class FilesPage:
                      anchor="w").pack(fill="x", padx=4)
         self._rows_shown = 0
         self._entries = entries or []
-        self._more_btn = None
-        self._tail = None
+        self._drawer = None
         self._add_rows(FIRST_ROWS)
-        self._tail = tk.Frame(f, bg=p["bg"], height=8)
-        self._tail.pack()
-        Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
-                 sub="hidden files, sorting, new folder").pack(fill="x", pady=(4, 10))
 
-    def _add_rows(self, n):
-        app, p, f = self.app, self.app.pal, self.area.inner
-        if self._more_btn is not None and self._more_btn.winfo_exists():
-            self._more_btn.destroy()
-        start, end = self._rows_shown, min(len(self._entries), self._rows_shown + n, MAX_ROWS)
-        before = getattr(self, "_tail", None)
-        for e in self._entries[start:end]:
-            k = files.kind(e)
-            sub = "folder" if e["dir"] else f"{human_bytes(e['size'])} · {time.strftime('%d %b %H:%M', time.localtime(e['mtime']))}"
-            row = Row(f, p, e["name"], sub, icon=(None if k == "folder" else files.picture(e["name"])) or KIND_ICON[k],
-                      font=app.f_bold, small=app.f_small,
-                      chevron=e["dir"], height=58, width=500,
-                      command=(lambda e=e: self.open_dir(e["path"])) if e["dir"] else (lambda e=e: self.tap(e)),
-                      on_long=lambda e=e: self.menu(e))
-            row.pack(fill="x", before=before) if before is not None and before.winfo_exists() else row.pack(fill="x")
+    def _add_rows(self, most):
+        """Rows until there are `most`. What stands below them waits for the last one: it must not move away
+        from under a finger."""
+        if self._drawer is not None:
+            self._drawer.pack_forget()           # (kept: it can be open)
+        start, end = self._rows_shown, min(len(self._entries), most, MAX_ROWS)
         self._rows_shown = end
-        rest = min(len(self._entries), MAX_ROWS) - end
+        self.app.in_batches(self.area.inner, self._entries[start:end], self._row, lambda e: e["name"], done=self._below)
+
+    def _row(self, e):
+        app, k = self.app, files.kind(e)
+        sub = "folder" if e["dir"] else f"{human_bytes(e['size'])} · {time.strftime('%d %b %H:%M', time.localtime(e['mtime']))}"
+        Row(self.area.inner, app.pal, e["name"], sub, icon=(None if k == "folder" else files.picture(e["name"])) or KIND_ICON[k],
+            font=app.f_bold, small=app.f_small,
+            chevron=e["dir"], height=58, width=500,
+            command=(lambda e=e: self.open_dir(e["path"])) if e["dir"] else (lambda e=e: self.tap(e)),
+            on_long=lambda e=e: self.menu(e)).pack(fill="x")
+
+    def _below(self):
+        app, p, f = self.app, self.app.pal, self.area.inner
+        rest = min(len(self._entries), MAX_ROWS) - self._rows_shown
         if rest > 0:
-            self._more_btn = Button(f, p, f"Show {rest} more", font=app.f_small, height=50, width=300,
-                                    command=lambda: self._add_rows(MAX_ROWS))
-            if before is not None and before.winfo_exists():
-                self._more_btn.pack(fill="x", pady=4, before=before)
-            else:
-                self._more_btn.pack(fill="x", pady=4)
+            more = Button(f, p, f"Show {rest} more", font=app.f_small, height=50, width=300,
+                          command=lambda: (more.destroy(), self._add_rows(MAX_ROWS)))
+            more.pack(fill="x", pady=4)
         elif len(self._entries) > MAX_ROWS:
             tk.Label(f, text=f"Showing the first {MAX_ROWS} of {len(self._entries)} items: the magnifier finds the others.",
-                     bg=p["bg"], fg=p["mut"], font=app.f_small).pack(pady=4, before=before) if before is not None \
-                else None
+                     bg=p["bg"], fg=p["mut"], font=app.f_small).pack(pady=4)
+        if self._drawer is None:
+            self._drawer = Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
+                                    sub="hidden files, sorting, new folder")
+        self._drawer.pack(fill="x", pady=(12, 10))
 
     def _advanced(self, body):
         app, p = self.app, self.app.pal
@@ -317,9 +320,8 @@ class FilesPage:
             self.app.term_new(e["name"], "${EDITOR:-nano} " + shlex.quote(e["path"]), force=True)
             return
         from . import terminal
-        ok, msg = terminal.open_in_terminal(e["name"], "${EDITOR:-nano} " + shlex.quote(e["path"]),
-                                            self.app.s["terminal"], "close")
-        self.app.toast(msg)
+        self.app.bg(lambda: terminal.open_in_terminal(e["name"], "${EDITOR:-nano} " + shlex.quote(e["path"]),
+                                                      self.app.s["terminal"], "close"), lambda res: self.app.toast(res[1]))
 
     def _terminal_here(self, path):
         if self.app.preview:
@@ -329,9 +331,8 @@ class FilesPage:
             self.app.term_new("Shell", None, cwd=path, force=True)
             return
         from . import terminal
-        ok, msg = terminal.open_in_terminal("Terminal", f"cd {shlex.quote(path)} && exec \"${{SHELL:-bash}}\" -l",
-                                            self.app.s["terminal"], "close")
-        self.app.toast(msg)
+        self.app.bg(lambda: terminal.open_in_terminal("Terminal", f"cd {shlex.quote(path)} && exec \"${{SHELL:-bash}}\" -l",
+                                                      self.app.s["terminal"], "close"), lambda res: self.app.toast(res[1]))
 
     def _eject(self, mount):
         app = self.app
