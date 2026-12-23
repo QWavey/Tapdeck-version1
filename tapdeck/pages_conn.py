@@ -28,10 +28,10 @@ def _card(app, parent, icon, title, lines, color=None):
     col = tk.Frame(c, bg=p["tile"])
     col.pack(side="left", fill="x", expand=True)
     tk.Label(col, text=title, bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w", justify="left",
-             wraplength=470).pack(fill="x")
+             wraplength=app.wrap(470)).pack(fill="x")
     for line in lines:
         tk.Label(col, text=line, bg=p["tile"], fg=p["mut"], font=app.f_body, anchor="w", justify="left",
-                 wraplength=470).pack(fill="x")
+                 wraplength=app.wrap(470)).pack(fill="x")
     return c
 
 
@@ -183,7 +183,7 @@ class WifiPage:
 
         if not st["nm"]:
             tk.Label(f, text="NetworkManager (nmcli) is not installed, so networks can't be listed here.",
-                     bg=p["bg"], fg=p["mut"], font=app.f_small, wraplength=580, justify="left").pack(fill="x", pady=8)
+                     bg=p["bg"], fg=p["mut"], font=app.f_small, wraplength=app.wrap(580), justify="left").pack(fill="x", pady=8)
             return
         if mon:
             tk.Label(f, text="Turn monitor mode off to see and join networks.", bg=p["bg"], fg=p["mut"],
@@ -428,7 +428,7 @@ class WifiPage:
             r.pack(fill="x", pady=1)
             tk.Label(r, text=k, bg=p["tile"], fg=p["mut"], font=app.f_small, width=14, anchor="w").pack(side="left")
             tk.Label(r, text=v or "–", bg=p["tile"], fg=p["fg"], font=app.f_small, anchor="w", justify="left",
-                     wraplength=400).pack(side="left", fill="x", expand=True)
+                     wraplength=app.wrap(400)).pack(side="left", fill="x", expand=True)
 
     def _advanced_show(self, holder, res):
         if not holder.winfo_exists():
@@ -737,7 +737,7 @@ class BluetoothPage:
             _loading(app, f, "Looking for devices nearby (8 s)…")
         if not self.devs and not self.scanning:
             tk.Label(f, text="No devices yet. Put a device in pairing mode and tap Scan.", bg=p["bg"], fg=p["mut"],
-                     font=app.f_body, wraplength=560, justify="left").pack(fill="x", pady=10, padx=4)
+                     font=app.f_body, wraplength=app.wrap(560), justify="left").pack(fill="x", pady=10, padx=4)
         for d in self.devs:
             sub = "Connected" if d["connected"] else ("Paired" if d["paired"] else "Not paired")
             Row(f, p, d["name"], sub + " · " + d["mac"], icon=picture(d), font=app.f_bold,
@@ -975,7 +975,7 @@ class UpdatePage:
                    command=lambda: app.confirm("Reboot now?", "Unsaved work in other apps is lost.", "Reboot",
                                                lambda: app._power("reboot"), danger=True)).pack(side="right", padx=(8, 0))
             tk.Label(bar, text="A restart is needed to finish the last update.", bg="#f2a200", fg="#141414",
-                     font=app.f_bold, anchor="w", justify="left", wraplength=460).pack(side="left", fill="x", expand=True)
+                     font=app.f_bold, anchor="w", justify="left", wraplength=app.wrap(460)).pack(side="left", fill="x", expand=True)
         if job is None or job.state != "running":
             if job is None and self.online is False:
                 if getattr(self, "portal", False):
@@ -1037,7 +1037,7 @@ class UpdatePage:
             self.pct = tk.Label(self.box, text="", bg=p["bg"], fg=p["fg"], font=app.f_bold, anchor="w")
             self.pct.pack(fill="x")
             self.detail = tk.Label(self.box, text="", bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w",
-                                   justify="left", wraplength=600)
+                                   justify="left", wraplength=app.wrap(600))
             self.detail.pack(fill="x")
             Button(self.box, p, "Hide details" if self.show_log else "Show details", font=app.f_bold, height=52,
                    width=200, command=self.toggle_log).pack(fill="x", pady=(8, 0))

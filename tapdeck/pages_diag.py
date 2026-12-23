@@ -47,7 +47,7 @@ class DiagPage:
         self.pad.bind("<Key>", self._key)
         self.pad.bind("<ButtonPress-1>", lambda e: self._focus())
         self.info = tk.Label(body, text="", bg=p["bg"], fg=p["fg"], font=app.f_small, anchor="nw", justify="left",
-                             wraplength=600)
+                             wraplength=app.wrap(600))
         self.info.pack(fill="both", expand=True, padx=12)
         row = tk.Frame(body, bg=p["bg"])
         row.pack(fill="x", padx=12, pady=(0, 8), side="bottom")
@@ -145,7 +145,7 @@ class DiagPage:
         area = ScrollArea(box, bg=p["tile"])
         area.pack(fill="x", pady=(4, 0))
         lbl = tk.Label(area.inner, text=text, bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
-                       wraplength=600)
+                       wraplength=app.wrap(600))
         lbl.pack(fill="x")
         area.canvas.configure(height=min(lbl.winfo_reqheight(), app.root.winfo_height() - 170))
         Button(box, p, "Close", command=app.close_overlay, font=app.f_bold, height=56, width=400,

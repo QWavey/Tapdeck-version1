@@ -10,7 +10,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
-from . import anim, appicons, bt, catalog, monitor, net, privileged, screen, session, switcher, sysinfo, windows
+from . import anim, appicons, bt, catalog, device, monitor, net, privileged, screen, session, switcher, sysinfo, windows
 from .pages_main import MainPages
 from .keynav import type_into
 from .settings import TEXT_SCALE, Settings
@@ -34,6 +34,9 @@ class Tapdeck(MainPages):
             except Exception:
                 pass
         self.s = Settings()
+        self.phone = device.is_phone()
+        self.device = "PocketTerm" if self.preview and not device.ptos() else device.name()
+        self.safe = device.safe_area()
         anim.ENABLED = self.s["animations"]
         self.stack = []          # navigation history: list of (page_name, kwargs)
         self._back_hint = {}     # stack index -> where the tile you tapped there was
@@ -267,7 +270,8 @@ class Tapdeck(MainPages):
             fs = "off"
         elif self.args.fullscreen or self.s["on_top"]:
             fs = "on"
-        full = fs == "on" or (fs == "auto" and max(sw, sh) <= 800 and min(sw, sh) <= 600)     # also turned
+        full = fs == "on" or (fs == "auto" and (max(sw, sh) <= 800 and min(sw, sh) <= 600     # also turned
+                                                or self.phone or device.phone_shape(sw, sh)))
         self._want_full = full
         if full:
             self.root.geometry(f"{sw}x{sh}+0+0")
@@ -279,7 +283,37 @@ class Tapdeck(MainPages):
         if not getattr(self, "_full_watch", False):
             self._full_watch = True
             self.root.bind("<Configure>", self._check_full, add="+")
+            self.root.bind("<Configure>", self._rewrap, add="+")
             self._full_tick()
+
+    wide = 640                   # px; the window's width that the texts are wrapped for
+
+    def _extra(self):
+        # (a dialog is a bit narrower than the window: it gets less than the whole difference)
+        return self.wide - 640 if self.wide < 640 else int((self.wide - 640) * 0.86)
+
+    def wrap(self, px):
+        """Width of a text that takes `px` in a window of 640: the space beside it stays the same."""
+        return px + self._extra()
+
+    def _rewrap(self, e):
+        """The window got another width (full screen, turned): what is on the screen follows."""
+        if e.widget is not self.root or e.width == self.wide or e.width < 100:
+            return
+        before = self._extra()
+        self.wide = e.width
+        more = self._extra() - before
+
+        def walk(w):
+            for c in w.winfo_children():
+                if isinstance(c, tk.Label) and int(str(c.cget("wraplength"))) > 0:
+                    c.configure(wraplength=max(60, int(str(c.cget("wraplength"))) + more))
+                walk(c)
+        walk(self.root)
+
+    def tall(self):
+        """An upright phone: far more height than the pages were made for."""
+        return self.root.winfo_height() >= 1.5 * self.root.winfo_width()
 
     def _check_full(self, e=None):
         """A swipe or the window manager can drop full screen (the panel shows up). Put it back."""
@@ -976,7 +1010,7 @@ class Tapdeck(MainPages):
             old.destroy()
         p = self.pal
         t = tk.Label(self.root, text=text, bg=p["fg"], fg=p["bg"], font=self.f_bold, padx=16, pady=10,
-                     wraplength=560)
+                     wraplength=self.wrap(560))
         self._toast_w = t
         t.place(relx=0.5, rely=1.0, anchor="s", y=40)
 
@@ -996,9 +1030,9 @@ class Tapdeck(MainPages):
         ov = self._open_overlay()
         box = tk.Frame(ov, bg=p["tile"], padx=20, pady=18)
         tk.Label(box, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w", justify="left",
-                 wraplength=500).pack(fill="x")
+                 wraplength=self.wrap(500)).pack(fill="x")
         tk.Label(box, text=text, bg=p["tile"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
-                 wraplength=480).pack(fill="x", pady=(6, 16))
+                 wraplength=self.wrap(480)).pack(fill="x", pady=(6, 16))
         row = tk.Frame(box, bg=p["tile"])
         row.pack(fill="x")
         Button(row, p, "Cancel", command=self.close_overlay, font=self.f_bold, height=64, width=200, bg=p["tile"]).pack(
@@ -1029,7 +1063,7 @@ class Tapdeck(MainPages):
         tk.Label(head, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(side="left", fill="x")
         if sub:
             tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small if (actions and "\n" not in sub) else self.f_body, anchor="w",
-                     justify="left", wraplength=600).pack(fill="x", pady=(0, 8))
+                     justify="left", wraplength=self.wrap(600)).pack(fill="x", pady=(0, 8))
         if len(actions) > 4:
             # many actions (e.g. the file menu): two columns so the sheet fits the 480 px screen
             grid = tk.Frame(box, bg=p["tile"])
@@ -1073,10 +1107,10 @@ class Tapdeck(MainPages):
         side = tk.Frame(box, bg="#ffffff")
         side.pack(side="left", fill="both", expand=True, padx=(12, 0))
         tk.Label(side, text=title, bg="#ffffff", fg="#141414", font=self.f_title, anchor="w", justify="left",
-                 wraplength=200).pack(fill="x")
+                 wraplength=self.wrap(200)).pack(fill="x")
         for line in lines:
             tk.Label(side, text=line, bg="#ffffff", fg="#333333", font=self.f_small, anchor="w", justify="left",
-                     wraplength=200).pack(fill="x", pady=(4, 0))
+                     wraplength=self.wrap(200)).pack(fill="x", pady=(4, 0))
         Button(side, p, "Close", command=self.close_overlay, font=self.f_bold, height=56, width=180,
                bg="#ffffff").pack(side="bottom", fill="x")
         self._slide_in(box, relx=0.5, rely=0.5, anchor="center")
@@ -1529,7 +1563,7 @@ class Tapdeck(MainPages):
             old.destroy()
         b = tk.Frame(self.root, bg=p["tile2"], padx=12, pady=8, highlightthickness=2, highlightbackground=p["acc"])
         lab = tk.Label(b, text=text, bg=p["tile2"], fg=p["fg"], font=self.f_bold, anchor="w", justify="left",
-                       wraplength=440)
+                       wraplength=self.wrap(440))
         lab.pack(side="left", fill="x", expand=True)
         for w in (b, lab):                       # tap the text to dismiss it early
             w.bind("<ButtonRelease-1>", lambda e: b.winfo_exists() and b.destroy())

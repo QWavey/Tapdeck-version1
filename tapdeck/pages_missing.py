@@ -243,7 +243,7 @@ class MissingMixin:
         area.pack(fill="both", expand=True, padx=16)
         f = area.inner
         if job:
-            tk.Label(f, text=job.why, bg=p["tile"], fg=p["fg"], font=self.f_body, anchor="w", justify="left", wraplength=570,
+            tk.Label(f, text=job.why, bg=p["tile"], fg=p["fg"], font=self.f_body, anchor="w", justify="left", wraplength=self.wrap(570),
                      padx=12, pady=10).pack(fill="x", pady=(2, 6))
         for level, title in (("printed", f"{req.title} asked for" if req.key else "Not installed"),
                              ("recommended", "Recommended"), ("optional", "Optional")):
@@ -264,7 +264,7 @@ class MissingMixin:
                 fill="x", padx=14, pady=(8, 0 if w.url else 8))
             if w.url:
                 tk.Label(row, text=w.url, bg=p["tile"], fg=p["mut"], font=self.f_small, anchor="w", justify="left",
-                         wraplength=450).pack(fill="x", padx=14, pady=(0, 8))
+                         wraplength=self.wrap(450)).pack(fill="x", padx=14, pady=(0, 8))
         if req.key:
             SwitchRow(f, p, "Don't show again for this app", "", req.key in self.s["missing_off"],
                       lambda v: self._missing_never(req.key, v), font=self.f_bold, small=self.f_small,
@@ -308,7 +308,7 @@ class MissingMixin:
         f.pack(fill="both", expand=True, padx=16, pady=(20, 10))
         tk.Label(f, text="Installed", bg=p["bg"], fg=p["fg"], font=self.f_title, anchor="w").pack(fill="x")
         tk.Label(f, text=", ".join(req.job.packages), bg=p["bg"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
-                 wraplength=590).pack(fill="x", pady=(4, 20))
+                 wraplength=self.wrap(590)).pack(fill="x", pady=(4, 20))
         if req.restart:
             Button(f, p, f"Start {req.title} again", icon="term", kind="primary", font=self.f_key, height=68, width=400,
                    command=req.restart).pack(fill="x", pady=(0, 8))

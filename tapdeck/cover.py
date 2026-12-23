@@ -458,7 +458,7 @@ class Cover:
         if app.update_running() or getattr(app, "paste_busy", False):
             tk.Label(box, text="A system update is running. Shutting down now can damage the system: wait until it is done."
                      if app.update_running() else "Files are still being copied. Shutting down stops that.",
-                     bg=p["tile"], fg="#f2a200", font=app.f_small, wraplength=540, justify="left", anchor="w").pack(
+                     bg=p["tile"], fg="#f2a200", font=app.f_small, wraplength=app.wrap(540), justify="left", anchor="w").pack(
                          fill="x", pady=(10, 0))
         remember = CheckRow(box, p, "Remember my decision", app.f_body)
         remember.pack(fill="x", pady=(12, 6))

@@ -119,7 +119,7 @@ class _Popup:
     def _note(self, text):
         p = self.app.pal
         tk.Label(self.area.inner, text=text, bg=p["bg"], fg=p["mut"], font=self.app.f_body, justify="left", anchor="w",
-                 wraplength=510).pack(fill="x", pady=12, padx=4)
+                 wraplength=self.app.wrap(510)).pack(fill="x", pady=12, padx=4)
 
     def _more(self):
         self.app.close_overlay(animate=False)

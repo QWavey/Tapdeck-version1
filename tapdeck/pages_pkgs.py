@@ -89,7 +89,7 @@ class PackagesPage:
         top = tk.Frame(app.body, bg=p["bg"])
         top.pack(fill="x", padx=12, pady=(0, 4))
         self.info = tk.Label(top, text="Reading the package lists…", bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w",
-                             justify="left", wraplength=380)
+                             justify="left", wraplength=app.wrap(380))
         self.info.pack(side="left", fill="x", expand=True)
         self.all = Button(top, p, "Install all", kind="primary", font=app.f_bold, height=48, width=140, command=self._all)
         self.find = Button(top, p, "", icon="search", font=app.f_bold, height=48, width=56, command=self._search)

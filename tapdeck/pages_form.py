@@ -94,14 +94,14 @@ def pick(app, title, items, sub=""):
     top = tk.Frame(ov, bg=p["bar"])
     top.pack(fill="x", padx=12, pady=(10, 4))
     Button(top, p, "Cancel", command=app.close_overlay, font=app.f_bold, height=48, width=110, bg=p["bar"]).pack(side="right")
-    tk.Label(top, text=cut(title, app.f_title, 470), bg=p["bar"], fg=p["fg"], font=app.f_title, anchor="w").pack(side="left")
+    tk.Label(top, text=cut(title, app.f_title, app.wrap(470)), bg=p["bar"], fg=p["fg"], font=app.f_title, anchor="w").pack(side="left")
     if sub:
         tk.Label(ov, text=sub, bg=p["bar"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
-                 wraplength=600).pack(fill="x", padx=14, pady=(0, 4))
+                 wraplength=app.wrap(600)).pack(fill="x", padx=14, pady=(0, 4))
     area = ScrollArea(ov, bg=p["bar"])
     area.pack(fill="both", expand=True, padx=10, pady=(0, 8))
     for label, below, fn in items:
-        Row(area.inner, p, cut(label, app.f_bold, 540), cut(below, app.f_small, 540) if below else "", icon=None,
+        Row(area.inner, p, cut(label, app.f_bold, app.wrap(540)), cut(below, app.f_small, app.wrap(540)) if below else "", icon=None,
             font=app.f_bold, small=app.f_small, height=62 if below else 54, width=600, chevron=False, bg=p["bar"],
             command=lambda fn=fn: (app.close_overlay(), fn())).pack(fill="x")
 
@@ -135,7 +135,7 @@ class FormPage:
         self.tools = tk.Frame(top, bg=p["bg"])
         self.tools.pack(side="right")
         title = f"{self.saved} · {self.name()}" if self.saved else self.name()
-        tk.Label(top, text=cut(title, app.f_title, 400), bg=p["bg"], fg=p["fg"], font=app.f_title,
+        tk.Label(top, text=cut(title, app.f_title, app.wrap(400)), bg=p["bg"], fg=p["fg"], font=app.f_title,
                  anchor="w").pack(side="left", padx=(4, 0))
 
     def wait(self):
@@ -269,7 +269,7 @@ class FormPage:
         return us[min(int(self.values().get(cliform.USAGE) or 0), len(us) - 1)]["set"]
 
     def _two_lines(self, text):
-        width, f = 460, _font(self.mono)
+        width, f = self.app.wrap(460), _font(self.mono)
         per = max(10, width // max(1, f.measure("m")))
         if len(text) > 2 * per:                     # the program and what was set last stay visible
             text = text[:per] + "…" + text[-(per - 1):]
@@ -317,7 +317,7 @@ class FormPage:
     def text(self, parent, text, col="mut", font=None, **pack):
         app, p = self.app, self.app.pal
         lab = tk.Label(parent, text=text, bg=p["bg"], fg=p.get(col, col), font=font or app.f_small, anchor="w",
-                       justify="left", wraplength=590)
+                       justify="left", wraplength=app.wrap(590))
         lab.pack(fill="x", padx=4, pady=pack.get("pady", (2, 4)))
         return lab
 
@@ -331,7 +331,8 @@ class FormPage:
         if not t:
             self.text(f, (spec["about"] + ".\n" if spec["about"] else "") + "What should it do?")
         for name, text in subs:
-            Row(f, p, name, cut(text, app.f_small, 510), icon="term", font=app.f_bold, small=app.f_small, height=60 if text else 52,
+            Row(f, p, name, cut(text, app.f_small, app.wrap(510)), icon="term", font=app.f_bold, small=app.f_small,
+                height=60 if text else 52,
                 width=600, command=lambda n=name: app.open_form(self.tool, self.sub + [n])).pack(fill="x")
         if not subs:
             self.text(f, "Nothing here matches.", font=app.f_body)
@@ -394,7 +395,7 @@ class FormPage:
         p, text = self.app.pal, self.st["info"]["text"].strip("\n").split("\n")
         shown = "\n".join(text[:lines]) + (f"\n… {len(text) - lines} more lines" if len(text) > lines else "")
         tk.Label(parent, text=shown, bg=p["tile"], fg=p["fg"], font=("DejaVu Sans Mono", self.app.f_small[1]), anchor="w",
-                 justify="left", wraplength=580, padx=10, pady=8).pack(fill="x", pady=(0, 10))
+                 justify="left", wraplength=self.app.wrap(580), padx=10, pady=8).pack(fill="x", pady=(0, 10))
 
     def advanced(self, body, rest):
         app, p = self.app, self.app.pal
@@ -414,7 +415,7 @@ class FormPage:
                 if o["group"] != state["group"]:
                     state["group"] = o["group"]
                     if o["group"]:
-                        app._section(body, cut(o["group"], app.f_small, 580))
+                        app._section(body, cut(o["group"], app.f_small, app.wrap(580)))
                 self.option(body, o)
             state["i"] += n
             left = len(rest) - state["i"]
@@ -543,7 +544,8 @@ class FormPage:
         def done(text, dlg):
             dlg.close()
             self.set(key, shlex.split(text) if many else text if secret else text.strip())
-        app.ask_text(cut(name, app.f_bold, 380), cut(hint, app.f_small, 600), done, secret=secret, initial=start, validate=check)
+        app.ask_text(cut(name, app.f_bold, app.wrap(380)), cut(hint, app.f_small, app.wrap(600)), done, secret=secret,
+                     initial=start, validate=check)
 
     def ask_file(self, what, name):
         key, cur = what["id"], self.values().get(what["id"])
@@ -629,10 +631,10 @@ class FormPage:
         app = self.app
         room = app.root.winfo_height() - 104 - _font(app.f_title).metrics("linespace") - 66 * len(acts)
         most = max(3, min(14, room // _font(app.f_body).metrics("linespace")))
-        first = wrap("  ".join(what.get("names", [])) + ("  " + what["meta"] if what.get("meta") else ""), app.f_body, 580)
-        last = wrap(f"Default: {what['default']}", app.f_body, 580, 1) if what["default"] else []
-        lines = first + wrap(what["help"], app.f_body, 580, max(1, most - len(first) - len(last))) + last
-        app.sheet(cut(name, app.f_title, 560), "\n".join(lines), acts, close_label="Close")
+        first = wrap("  ".join(what.get("names", [])) + ("  " + what["meta"] if what.get("meta") else ""), app.f_body, app.wrap(580))
+        last = wrap(f"Default: {what['default']}", app.f_body, app.wrap(580), 1) if what["default"] else []
+        lines = first + wrap(what["help"], app.f_body, app.wrap(580), max(1, most - len(first) - len(last))) + last
+        app.sheet(cut(name, app.f_title, app.wrap(560)), "\n".join(lines), acts, close_label="Close")
 
     # ---------------- searching
     def handle_key(self, e):
@@ -826,7 +828,8 @@ class FormsPage:
             w.destroy()
         t = self.var.get().strip().lower()
         row = lambda title, sub, icon, fn, hold=None: Row(
-            f, p, cut(title, app.f_bold, 500), cut(sub, app.f_small, 510), icon=icon, font=app.f_bold, small=app.f_small, command=fn,
+            f, p, cut(title, app.f_bold, app.wrap(500)), cut(sub, app.f_small, app.wrap(510)), icon=icon, font=app.f_bold,
+            small=app.f_small, command=fn,
             on_long=hold, height=60 if sub else 54, width=600).pack(fill="x")
         mine = [x for x in self.mine() if not t or t in x["name"].lower() or t in x["tool"].lower()]
         if mine:
@@ -842,7 +845,7 @@ class FormsPage:
                 row(name, "", "term", lambda v=v: app.open_form(v["tool"], v.get("sub") or [], plain=bool(v.get("plain"))))
             tk.Label(f, text="Type the name of any program, for example tar, curl or ping. Tapdeck asks it for its help and "
                              "makes a form with switches and fields from that.", bg=p["bg"], fg=p["mut"], font=app.f_body,
-                     wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=12)
+                     wraplength=app.wrap(580), justify="left", anchor="w").pack(fill="x", padx=4, pady=12)
         else:
             hits = cliform.find_programs(self.names or [], t)
             if hits:

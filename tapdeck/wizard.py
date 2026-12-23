@@ -37,7 +37,7 @@ def run(app, i=0):
     cv.pack(side="left", padx=(0, 12))
     tk.Label(head, text=title, bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w").pack(side="left", fill="x")
     tk.Label(box, text=text, bg=p["tile"], fg=p["mut"], font=app.f_body, anchor="w", justify="left",
-             wraplength=540).pack(fill="x", pady=(8, 10))
+             wraplength=app.wrap(540)).pack(fill="x", pady=(8, 10))
     body = tk.Frame(box, bg=p["tile"])
     body.pack(fill="x")
 

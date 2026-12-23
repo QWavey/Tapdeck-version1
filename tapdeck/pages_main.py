@@ -408,7 +408,7 @@ class MainPages(FormMixin, MissingMixin):
         p = self.pal
         if not favs:
             tk.Label(f, text="No favourites yet. Hold any app in a list (or tap the star on its page) to add it.",
-                     bg=p["bg"], fg=p["mut"], font=self.f_body, wraplength=580, justify="left", anchor="w").pack(fill="x", pady=8, padx=4)
+                     bg=p["bg"], fg=p["mut"], font=self.f_body, wraplength=self.wrap(580), justify="left", anchor="w").pack(fill="x", pady=8, padx=4)
         for a in favs:
             self.app_row(f, a)
         if recent:
@@ -462,11 +462,11 @@ class MainPages(FormMixin, MissingMixin):
         self.icons.show(top, app.icon, 40, picture)
         if app.comment:
             tk.Label(box, text=app.comment, bg=p["bg"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
-                     wraplength=580).pack(fill="x", pady=(4, 0))
+                     wraplength=self.wrap(580)).pack(fill="x", pady=(4, 0))
         tk.Label(box, text="Opens in a terminal window. Close the terminal and the app closes with it.",
-                 bg=p["bg"], fg=p["mut"], font=self.f_small, anchor="w", justify="left", wraplength=580).pack(fill="x", pady=(10, 0))
+                 bg=p["bg"], fg=p["mut"], font=self.f_small, anchor="w", justify="left", wraplength=self.wrap(580)).pack(fill="x", pady=(10, 0))
         tk.Label(box, text="$ " + self.app_command(app), bg=p["tile"], fg=p["fg"],
-                 font=("DejaVu Sans Mono", self.f_small[1]), anchor="w", justify="left", wraplength=580,
+                 font=("DejaVu Sans Mono", self.f_small[1]), anchor="w", justify="left", wraplength=self.wrap(580),
                  padx=10, pady=8).pack(fill="x", pady=(10, 0))
         if app.terminal and app.program():
             Row(box, p, "Open as form", f"the options of {app.program()} as switches and fields", icon="form", font=self.f_bold,
@@ -489,7 +489,7 @@ class MainPages(FormMixin, MissingMixin):
                       lambda v: self.set_app_opt(app, "hold", "wait" if v else ""),
                       font=self.f_bold, small=self.f_small).pack(fill="x", pady=(4, 0))
             tk.Label(body, text=f"Menu entry: {app.path}", bg=p["bg"], fg=p["mut"], font=self.f_small, anchor="w",
-                     wraplength=580, justify="left").pack(fill="x", padx=4, pady=(6, 4))
+                     wraplength=self.wrap(580), justify="left").pack(fill="x", padx=4, pady=(6, 4))
         Expander(box, p, "Advanced", adv, font=self.f_bold, small=self.f_small,
                  sub="arguments, root, keep open").pack(fill="x", pady=(8, 8))
         self.missing_row(box, top, app)
@@ -826,7 +826,7 @@ class MainPages(FormMixin, MissingMixin):
                width=400, command=self._kiosk_all).pack(fill="x", pady=(2, 4))
         tk.Label(f, text="Turns on both switches below. At boot you log in as usual (user and password), "
                          "then Tapdeck opens full screen and stays on top.", bg=p["bg"], fg=p["mut"],
-                 font=self.f_small, wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=(0, 8))
+                 font=self.f_small, wraplength=self.wrap(580), justify="left", anchor="w").pack(fill="x", padx=4, pady=(0, 8))
         self._login_row = SwitchRow(f, p, "Start Tapdeck at login", "opens full screen after you log in",
                                     self._autostart_on(), self._autostart, font=self.f_bold, small=self.f_small)
         self._login_row.pack(fill="x", pady=(0, 4))
@@ -835,7 +835,7 @@ class MainPages(FormMixin, MissingMixin):
                                   font=self.f_bold, small=self.f_small)
         self._top_row.pack(fill="x", pady=(0, 4))
         tk.Label(f, text="Esc or the nav bar still work in on-top mode. Turn it off here at any time.",
-                 bg=p["bg"], fg=p["mut"], font=self.f_small, wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=6)
+                 bg=p["bg"], fg=p["mut"], font=self.f_small, wraplength=self.wrap(580), justify="left", anchor="w").pack(fill="x", padx=4, pady=6)
         tk.Frame(f, bg=p["bg"], height=4).pack()
         Expander(f, p, "Advanced", self._startup_advanced, font=self.f_bold, small=self.f_small,
                  sub="edge swipes, login screen, automatic login").pack(fill="x", pady=(4, 10))
@@ -887,7 +887,7 @@ class MainPages(FormMixin, MissingMixin):
         self._auto_row.pack(fill="x", pady=(0, 2))
         tk.Label(body, text="Automatic login is off by default. When on, the PocketTerm skips the login screen: "
                             "anyone who turns it on gets your desktop without a password.", bg=p["bg"], fg="#f2a200",
-                 font=self.f_small, wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=(0, 8))
+                 font=self.f_small, wraplength=self.wrap(580), justify="left", anchor="w").pack(fill="x", padx=4, pady=(0, 8))
         self._auto_row.switch.disabled = True
         token = object()
         self._startup_token = token
@@ -946,7 +946,7 @@ class MainPages(FormMixin, MissingMixin):
             sw.set(st["on"], animate=False)
             if st["ok"]:
                 return
-            tk.Label(note, text=st["text"], bg=self.pal["bg"], fg="#f2a200", font=self.f_small, wraplength=580,
+            tk.Label(note, text=st["text"], bg=self.pal["bg"], fg="#f2a200", font=self.f_small, wraplength=self.wrap(580),
                      justify="left", anchor="w").pack(fill="x", padx=4, pady=(0, 4))
             if st["action"]:
                 label, cmd = {"repair": ("Repair", lambda: self._login_theme(True)),
@@ -1183,7 +1183,7 @@ class MainPages(FormMixin, MissingMixin):
                   lambda v: self._set("hold", v, rebuild=False), font=self.f_bold).pack(fill="x")
         tk.Label(f, text="Smart closes the terminal when the app ends normally, and keeps it open when the app "
                          "failed or ended within 3 seconds, so you can read the message.",
-                 bg=p["bg"], fg=p["mut"], font=self.f_small, justify="left", wraplength=560, anchor="w").pack(fill="x", pady=6)
+                 bg=p["bg"], fg=p["mut"], font=self.f_small, justify="left", wraplength=self.wrap(560), anchor="w").pack(fill="x", pady=6)
         Button(f, p, "Test terminal", icon="term", command=self.open_terminal, font=self.f_bold, height=60,
                width=300).pack(fill="x", pady=(8, 12))
 
@@ -1341,7 +1341,7 @@ class MainPages(FormMixin, MissingMixin):
         Button(row, p, "Setup wizard", icon="star", font=self.f_bold, height=56, width=200,
                command=self.welcome).pack(side="left", expand=True, fill="x", padx=(8, 0))
         tk.Label(f, text=text, bg=p["bg"], fg=p["fg"], font=self.f_body, justify="left", anchor="nw",
-                 wraplength=590).pack(fill="x", padx=6, pady=(0, 10))
+                 wraplength=self.wrap(590)).pack(fill="x", padx=6, pady=(0, 10))
 
     def page_setup(self):
         setupwrap.page(self)
