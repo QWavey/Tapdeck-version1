@@ -20,6 +20,8 @@
 - Improved: search shows the best match first, and Open takes the first result in the list.
 - Improved: single packages and extras are installed safely in the background: closing Tapdeck or logging out no longer stops them halfway, and the power button asks first.
 - Improved: after a new kernel Tapdeck says that a reboot is needed.
+- Improved: the installer shows OK only for what really worked, waits visibly while another installer is busy, and copes with a space in the home path. The uninstaller gives everything back: system keyboard, fan, panels.
+- Improved: safer lock screen and updates: a password is asked after a long sleep, Ctrl+Alt+R no longer opens the lock, and only Kali's own signing key is ever installed.
 - Improved: less heat: nothing moves or redraws any more while the screen is off or another app is in front.
 - Fixed: the lock screen could be left on GNOME with a workspace key.
 - Fixed: arrow keys no longer reach the closed quick settings; sheets no longer flash before they slide in.
