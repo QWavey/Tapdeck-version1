@@ -182,6 +182,8 @@ class TerminalPage:
                  ("Save output to a file", "normal", self._save),
                  ("Saved commands", "normal", self._snippets),
                  ("Bigger text", "normal", lambda: self._font(+2)), ("Smaller text", "normal", lambda: self._font(-2))]
+        if getattr(s, "missing", None):          # the offer whose banner is gone
+            acts.append(("Install what it misses", "normal", lambda: a.go("missing", req=s.missing)))
         if s is not None:
             acts.append(("Close this session" if s.alive else "Remove this tab", "danger", lambda: a.term_close(s)))
         a.sheet("Terminal", "Apps from the menu open here. ⋯ → desktop terminal opens a normal one.", acts)

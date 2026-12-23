@@ -10,6 +10,7 @@ from .pages_conn import BluetoothPage, UpdatePage, WifiPage
 from .pages_extra import DisplayPage, MonitorPage, restore_rotation
 from .pages_files import FilesPage
 from .pages_form import FormMixin
+from .pages_missing import MissingMixin
 from .pages_term import TerminalPage
 from . import term as termmod
 from .settings import ACCENTS, THEMES
@@ -34,7 +35,7 @@ class SysTile(Pressable):
                          fill=p["on_acc"] if dark else p["fg"])
 
 
-class MainPages(FormMixin):
+class MainPages(FormMixin, MissingMixin):
     # ------------------------------------------------------------ shared pieces
     def header(self, title, sub=""):
         h = tk.Frame(self.body, bg=self.pal["bg"])
@@ -178,8 +179,12 @@ class MainPages(FormMixin):
             self.open_external(title, command)
             return None
 
+        watch = None if force else self.missing_watch(title, command)      # does it lack other programs?
+
         def exited(sess):
             self.call_soon(self.update_awake)
+            if watch and command and not getattr(sess, "killed", False):
+                self.call_soon(watch.look, True)
             if on_done:
                 self.call_soon(on_done, sess)
             if sess.command is None and not getattr(sess, "killed", False):
@@ -188,10 +193,13 @@ class MainPages(FormMixin):
         cls = termmod.DemoSession if self.preview else termmod.Session
         cols, rows = self.term_size()
         try:
-            sess = cls(title, command, cols=cols, rows=rows, cwd=cwd, on_exit=exited)
+            sess = cls(title, command, cols=cols, rows=rows, cwd=cwd, on_exit=exited,
+                       on_output=watch and watch.feed)
         except OSError as exc:
             self.toast(f"Could not start: {exc}")
             return None
+        if watch:
+            watch.sess = sess
         self.sessions.append(sess)
         if len(self.sessions) > 6:                 # keep the tab row short: drop the oldest finished one
             done = [x for x in self.sessions[:-1] if not x.alive]      # (never the new one)
@@ -484,6 +492,7 @@ class MainPages(FormMixin):
                      wraplength=580, justify="left").pack(fill="x", padx=4, pady=(6, 4))
         Expander(box, p, "Advanced", adv, font=self.f_bold, small=self.f_small,
                  sub="arguments, root, keep open").pack(fill="x", pady=(8, 8))
+        self.missing_row(box, top, app)
 
     # ------------------------------------------------------------ search
     # settings and actions that search can find: (words, title, where, icon, action-name, args)
@@ -511,6 +520,8 @@ class MainPages(FormMixin):
         ("setup pocketterm overlay kde netplan touch", "PocketTerm35 setup", "setup.sh", "setup", "go", ("setup",)),
         ("screenshot screen shot capture picture", "Take a screenshot", "saved to Pictures", "image", "shot", ()),
         ("favourites favorites star", "Favourites", "starred and recent apps", "star", "go", ("favourites",)),
+        ("missing programs extras recommended install dependencies", "Offer missing programs", "Terminal settings", "toolbox",
+         "go", ("sys_term",)),
         ("autostart login startup boot", "Start Tapdeck at login", "System page switch", "sys", "go", ("system",)),
         ("shortcuts keys keyboard combo ctrl alt", "Keyboard shortcuts", "all keys at a glance", "kbd", "keys", ()),
     ]
@@ -1148,6 +1159,9 @@ class MainPages(FormMixin):
                   font=self.f_bold, small=self.f_small).pack(fill="x", pady=(6, 0))
         SwitchRow(f, p, "Save each tab's output when it closes", "into Documents/terminal-logs (e.g. scan results)",
                   self.s["term_logs"], lambda v: self.s.set("term_logs", v),
+                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(6, 0))
+        SwitchRow(f, p, "Offer missing programs", "when an app says that it needs something that is not installed",
+                  self.s["offer_missing"], self.set_offer_missing,
                   font=self.f_bold, small=self.f_small).pack(fill="x", pady=(6, 0))
         self._section(f, "Apps open in")
         Segmented(f, p, [("tapdeck", "Tapdeck terminal"), ("desktop", "Desktop terminal")], self.s["apps_in"],
