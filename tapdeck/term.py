@@ -748,6 +748,16 @@ class Session(_View):
         except OSError:
             return True
 
+    def root_in_front(self):
+        """Does the program in front run as root (sudo, a root shell)?"""
+        if self._over:
+            return False
+        try:
+            with open(f"/proc/{os.tcgetpgrp(self.fd)}/status", encoding="ascii", errors="replace") as fh:
+                return re.search(r"^Uid:\s+\d+\s+0\s", fh.read(), re.M) is not None
+        except OSError:
+            return False
+
     def _hang_up(self):
         """Close the pty (the reader and writer do it), like a terminal window that goes away."""
         try:
@@ -865,6 +875,9 @@ class DemoSession(_View):
 
     def at_shell(self):
         return True
+
+    def root_in_front(self):
+        return (self.command or "").startswith("sudo ")
 
     def kill(self):
         self.killed = True
