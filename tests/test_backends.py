@@ -727,6 +727,21 @@ class BatteryDetailTests(unittest.TestCase):
         self.assertEqual(battery_details(d), {"percent": 64, "status": "Discharging", "minutes": 180})
         self.assertIsNone(battery_details(tempfile.mkdtemp()))
 
+    def test_battery_of_a_connected_keyboard_is_not_ours(self):
+        import tempfile
+        from tapdeck.sysinfo import battery, battery_details, charging
+        d = tempfile.mkdtemp()
+
+        def node(name, **files):
+            os.makedirs(os.path.join(d, name))
+            for f, v in files.items():
+                with open(os.path.join(d, name, f), "w") as fh:
+                    fh.write(v)
+        node("hid-aabb-battery", type="Battery", scope="Device", capacity="12", status="Charging")
+        self.assertEqual((battery(d), battery_details(d), charging(d)), (None, None, False))
+        node("rp1-bat", type="Battery", scope="System", capacity="71", status="Discharging")
+        self.assertEqual((battery(d), battery_details(d)["percent"], charging(d)), (71, 71, False))
+
 
 class SoundRetryTests(unittest.TestCase):
     def test_no_player_retries_later_and_test_resets(self):

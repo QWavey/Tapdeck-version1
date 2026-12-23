@@ -92,6 +92,26 @@ class PaintTests(unittest.TestCase):
         self.pump(0.6)
         self.same("system", self.look())
 
+    def test_scrolled_list(self):
+        """After scrolling down and up again the page looks like before."""
+        from tapdeck.ui import ScrollArea
+
+        def areas(w):
+            for c in w.winfo_children():
+                if isinstance(c, ScrollArea):
+                    yield c
+                yield from areas(c)
+        self.app.go("home", reset=True)
+        self.pump(0.6)
+        before = self.look()
+        area = next(areas(self.app.body))
+        area.scroll_by(300)
+        self.pump(0.5)
+        self.assertIsNotNone(ImageChops.difference(self.look(), before).getbbox(), "did not scroll")
+        area.scroll_by(-300)
+        self.pump(0.5)
+        self.assertIsNone(ImageChops.difference(self.look(), before).getbbox())
+
 
 if __name__ == "__main__":
     unittest.main()
