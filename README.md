@@ -14,7 +14,7 @@ Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
 - **Search**: on-screen keyboard for touch-only use. Start typing on the real keyboard from any screen to jump straight into search. It finds **settings and actions** too: `hotspot`, `rotate`, `dns`, `eject`, `update`, `screenshot` … jump straight to the right page.
 - **Status bar**: Wi-Fi name, IP, CPU temperature, battery (only if the hardware reports one; the stock PocketTerm35 has no fuel gauge) and the clock.
 - **Drag to scroll** with fling, and taps that don't fire while you scroll.
-- **Animations**: pages slide in and out, tiles and rows sink when pressed, switches slide, toasts rise from the bottom, sheets slide up. Turn them off in Look & feel if you want maximum speed.
+- **Animations**: a page wipes over the last one from the side of its button (nothing half drawn in between), tiles and rows sink when pressed, switches slide, toasts rise from the bottom, sheets slide up. Turn them off in Look & feel if you want maximum speed.
 
 ### First start and updates
 New users get a short **setup wizard**: look (theme, accent), tap sounds, the desktop's on-screen keyboard, and whether Tapdeck opens after login. Every step has **Skip wizard**. After an **update** the wizard never shows again; instead Tapdeck shows a short **What's new** list once (tap to close).
@@ -73,6 +73,8 @@ Power **on/off** switch (unblocks rfkill if needed), the connected device, paire
 
 ### Update tile
 One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt autoremove -y && apt clean` in the background with a progress bar (step 1–4 and percent from apt itself), the current package, a **Show details** log, and a summary at the end ("12 packages upgraded, 2 removed"). You can leave the page; the status bar shows "updating 45%". Configuration-file questions keep your current file, so nothing can hang waiting for input.
+- **Packages**: every package with a newer version, installed → new, with its own **Install** button; search in it, tap one for its description and size.
+- The page lists the commands behind **Update now** in order: `sudo apt update`, `sudo apt full-upgrade -y`, `sudo apt autoremove -y`, `sudo apt clean`, and a restart only when the update needs one (it asks; **Advanced → Restart by itself when needed** does it after 30 seconds). `dist-upgrade` is the same as `full-upgrade`, so it runs once.
 - Offline? The page says **No internet connection** and offers Open Wi-Fi.
 - **Check automatically** (Advanced, on by default): every 3 hours a notice when a new Tapdeck version or system updates are available. **Install Tapdeck updates automatically** (Advanced, off by default) installs new versions in the background and offers Restart.
 - **Check for updates** only refreshes the package lists and shows what would be upgraded (old → new version).
@@ -111,17 +113,14 @@ The app list is **not hardcoded**. Tapdeck reads the standard desktop menu entri
 
 ## System menu
 
-| Item | What's in it |
+Four groups of big squares:
+
+| Group | Squares |
 |---|---|
-| **Look & feel** | Theme (Dark / Graphite / Light / Contrast), 8 accent colours, text size S/M/L, 2/3/4 tiles per row, full screen auto/on/window, switches for animations, status bar and clock |
-| **Quick settings** | The panel from the status bar, for when the status bar is hidden |
-| **Display** | Brightness, keep screen on, rotation, screen-off timer |
-| **Wi-Fi**, **Bluetooth**, **Update system**, **System monitor** | Same pages as the home tiles |
-| **Terminal** | Automatic or a fixed terminal (konsole, gnome-terminal, ptyxis, kgx, xfce4-terminal, qterminal, xterm and more), and what happens when an app ends: **Smart** / Close / Wait |
-| **PocketTerm35 setup** | Runs [`setup.sh`](https://github.com/QWavey/Unofficial-Setup-Waveshare-PocketTerm35) in a terminal with on/off switches for KDE, NetworkManager, Wi-Fi and reboot, plus a live check list: overlay lines, .dtbo file, Goodix touch, multitouch rule, eth0/wlan0 managed, systemd-networkd masked |
-| **Reload app list** | Re-reads the desktop menu |
-| **Power** | Reboot, power off (both ask first), sleep, lock screen, what the power button does, log out, forget the sudo password, restart or quit Tapdeck |
-| **Startup** | **Open Tapdeck after login** (start at login + stay on top). Advanced: automatic login, off by default |
+| **Connect and look** | Wi-Fi, Bluetooth, Display (brightness, screen saver, rotation), Look & feel (theme, colours, text size, tiles, sounds) |
+| **Device** | Update, Monitor, Power (shut down, sleep, lock, what the power button does), Startup (after login, on top, login screen, boot picture) |
+| **Apps and tools** | Terminal, Command forms, Reload app list, PocketTerm setup ([`setup.sh`](https://github.com/QWavey/Unofficial-Setup-Waveshare-PocketTerm35) with switches and a live check list) |
+| **Help** | Notices, Shortcuts, Check keys & sound, About |
 
 **Smart** closes the terminal when the app ends normally, and keeps it open when the app failed or ended within 3 seconds, so you can read the error or usage text.
 
