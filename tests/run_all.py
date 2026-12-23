@@ -46,6 +46,11 @@ def run(unit):
 
 def main():
     sys.stdout.reconfigure(errors="replace")      # Windows: not every character of a report can be printed
+    if os.name == "nt":                           # whoever works or plays on this PC goes first (children inherit it)
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x40)
     ap = argparse.ArgumentParser()
     ap.add_argument("-j", type=int, default=max(2, min(10, (os.cpu_count() or 2) // 2)))
     ap.add_argument("-x", default="", help="leave out tests whose name contains one of these (a,b)")
