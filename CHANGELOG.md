@@ -17,6 +17,10 @@
 - Improved: single packages and extras are installed safely in the background: closing Tapdeck or logging out no longer stops them halfway, and the power button asks first.
 - Improved: after a new kernel Tapdeck says that a reboot is needed.
 - Improved: the installer shows OK only for what really worked, waits visibly while another installer is busy, and copes with a space in the home path. The uninstaller gives everything back: system keyboard, fan, panels.
+- Improved: after a power cut the desktop gets its own settings back at the next login, also when Tapdeck does not start.
+- Improved: every switch was checked: it shows the real state, goes back when something failed, and says what it does not do.
+- Added: a switch for the mouse pointer in full screen (Look & feel).
+- Fixed: the hotspot is shown only on its own Wi-Fi adapter; Sleep keeps the screen-off timer; Tapdeck updates install by themselves also with "Check automatically" off.
 - Improved: safer lock screen and updates: a password is asked after a long sleep, Ctrl+Alt+R no longer opens the lock, and only Kali's own signing key is ever installed.
 - Improved: less heat: nothing moves or redraws any more while the screen is off or another app is in front.
 - Fixed: the lock screen could be left on GNOME with a workspace key.
