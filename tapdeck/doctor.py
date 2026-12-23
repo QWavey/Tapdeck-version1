@@ -59,11 +59,19 @@ def report():
     except ImportError:
         add("  tk          MISSING (sudo apt install python3-tk)")
     add(f"  desktop     {os.environ.get('XDG_CURRENT_DESKTOP', '?')}  session {os.environ.get('XDG_SESSION_TYPE', '?')}")
-    from . import device, floatkeys, powerbutton
+    from . import device, powerbutton
+
+    def types():                         # (these two need Tk, and a missing Tk is what this may have to report)
+        from . import floatkeys
+        return floatkeys.usable() and bool(floatkeys.XKeys())
+
+    def icon_themes():
+        from . import appicons
+        return " > ".join(appicons.Loader([]).chain())
     add(f"  device      {_safe(device.name)}, phone: {_safe(device.is_phone)}, free of camera and corners: {_safe(device.safe_area)}")
     add("  power button " + (_safe(lambda: ", ".join(f"{d['name']} ({'readable' if d['readable'] else 'not readable yet'})"
                                                      for d in powerbutton.devices() if d["only_power"])) or "-"))
-    add(f"  typing into other programs  {_safe(lambda: floatkeys.usable() and bool(floatkeys.XKeys()), 'no')}")
+    add(f"  typing into other programs  {_safe(types, 'no')}")
     add(f"  settings    {config_file()}")
     add(f"  terminal    {terminal.pick_terminal('auto') or 'NONE FOUND'}  (installed: {', '.join(terminal.installed_terminals()) or '-'})")
     from . import term as _term
@@ -82,9 +90,8 @@ def report():
     if isinstance(apps, list):
         cats = catalog.build_categories(apps)
         add(f"  apps        {len(apps)} in {len(cats)} tiles: {', '.join(c.label for c in cats[:8])}{' …' if len(cats) > 8 else ''}")
-    from . import appicons
     svg = "rsvg-convert" if shutil.which("rsvg-convert") else "python3-gi if there (better: sudo apt install librsvg2-bin)"
-    add(f"  app icons   themes {_safe(lambda: ' > '.join(appicons.Loader([]).chain()))}; SVG through {svg}")
+    add(f"  app icons   themes {_safe(icon_themes)}; SVG through {svg}")
     have = [t for t in TOOLS if shutil.which(t)]
     missing = [t for t in TOOLS if t not in have]
     add(f"  tools       {', '.join(have) or '-'}")

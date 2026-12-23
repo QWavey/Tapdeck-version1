@@ -35,6 +35,20 @@ class NoWindowTests(unittest.TestCase):
             self.assertIsNone(pages_pkgs.upgradable())
         self.assertIn("remove other programs", pages_pkgs.reason("Reading…\nE: Packages need to be removed but remove is disabled.\n"))
 
+    def test_two_quick_presses_of_a_volume_key(self):
+        from tapdeck.volume import VolumeBar
+        asked = []
+        app = SimpleNamespace(ptos=False, bg=lambda fn, cb=None: asked.append(cb) if cb else fn(), audio=mock.Mock())
+        bar = VolumeBar(app)
+        bar._show = lambda *a: None
+        bar.state, bar.at = {"tool": "wpctl", "volume": 0.8, "muted": False}, 0.0       # from long ago
+        bar.key("XF86AudioRaiseVolume")
+        bar.key("XF86AudioRaiseVolume")
+        app.audio.set_volume.assert_not_called()
+        asked[0]({"tool": "wpctl", "volume": 0.2, "muted": False})
+        app.audio.set_volume.assert_called_once()
+        self.assertAlmostEqual(app.audio.set_volume.call_args[0][1], 0.3)
+
     def test_second_network_service(self):
         for enabled, active, state, word in (("masked", "inactive", "ok", "off"), ("disabled", "inactive", "ok", "off"),
                                              ("disabled", "active", "warn", "running"), ("enabled", "inactive", "warn", "enabled")):
