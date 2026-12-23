@@ -23,7 +23,11 @@ class FormBase(unittest.TestCase):
         base.TapTests.tearDown(self)
 
     def open(self, *a, **k):
-        self.app.open_form(*a, **k)
+        # inside the main loop, as a tap does it: on a slow computer the worker's answer is lost otherwise
+        opened = []
+        self.app.root.after(0, lambda: (self.app.open_form(*a, **k), opened.append(1)))
+        while not opened and not self.errors:
+            self.pump(0.05)
         return self.ready()
 
     def ready(self):
@@ -255,6 +259,36 @@ class FormFixTests(FormBase):
         page.menu({"path": app.files_backend.root, "dir": True})
         self.pump(0.3)
         self.assertEqual(app.current_page.st["cwd"], app.files_backend.root)
+
+    def test_a_space_is_a_value(self):
+        self.made_from("Usage: cut [OPTION]... [FILE]...\n\n  -d, --delimiter=DELIM  use DELIM\n  -n, --lines=NUM  how many\n")
+        pg = self.open("cut")
+        pg.ask_value("-d", pg.fields["-d"][1], "Delimiter")
+        self.type_in(" ")
+        self.assertEqual((pg.command(), pg.fields["-d"][0].value), ("cut -d ' '", "' '"))
+        pg.ask_value("-n", pg.fields["-n"][1], "Lines", keyboard=True)
+        self.type_in(" ")
+        self.assertEqual(pg.command(), "cut -d ' '", "but not for a number")
+
+    def test_subcommand_without_help_runs_the_subcommand(self):
+        app, ran = self.app, []
+        app.cli.load = lambda name, sub=(), fresh=False: cliform.make(name, sub, {"text": "", "short": "", "why": "nothing"})
+        app.term_new = lambda title, cmd, **k: ran.append(cmd)
+        pg = self.open("tool", ["update"])
+        self.assertEqual(pg.command(), "tool update")
+        pg.run()
+        self.assertEqual(ran, ["tool update"])
+
+    def test_emptied_form_is_a_new_one(self):
+        app, given = self.app, {}
+        app.s.set("forms", [{"name": "tar", "tool": "tar", "sub": [], "values": {}}])
+        pg = self.open("tar")
+        pg.st["saved_as"] = "tar"
+        pg.clear()
+        app.ask_text = lambda title, prompt, done, **k: given.update(k)
+        pg.save()
+        self.assertEqual(given["initial"], "tar 2")
+        self.assertIn("already", given["validate"]("tar"))
 
     def test_words_keep_their_quotes(self):
         self.made_from("Usage: nice [OPTION] [COMMAND [ARG]...]\n\n  -n, --adjustment=N   add N\n")

@@ -297,7 +297,7 @@ class FormPage:
     # ---------------- the command
     def command(self, hide=True):
         """The line that runs. Raises ValueError when a quote is not closed."""
-        return runs.command_line(self.tool, self.spec, self.values(), self.st["root"], self.st["cwd"], hide)
+        return runs.command_line(self.tool, self.spec, self.values(), self.st["root"], self.st["cwd"], hide, self.sub)
 
     def update(self):
         """Something changed: the command line, and which fields still need a value."""
@@ -542,6 +542,8 @@ class FormPage:
         if len(items) > 1:
             return f"{len(items)} values" if what["kind"] not in ("file", "folder") else f"{len(items)} files"
         text = str(items[0])
+        if not text.strip():
+            return f"'{text}'"                      # a space: the field must not look empty
         return os.path.basename(text.rstrip("/\\")) or text if what["kind"] in ("file", "folder") else text
 
     # ---------------- changing values
@@ -615,7 +617,8 @@ class FormPage:
 
         def done(text, dlg):
             dlg.close()
-            self.set(key, shlex.split(text) if many else text if secret else text.strip())
+            as_is = secret or what["kind"] == "text" and not text.strip()      # a space alone is a value (cut -d ' ')
+            self.set(key, shlex.split(text) if many else text if as_is else text.strip())
         app.ask_text(cut(name, app.f_bold, 380), cut(hint, app.f_small, 600), done, secret=secret, initial=start, validate=check)
 
     def ask_file(self, what, name):
@@ -754,7 +757,7 @@ class FormPage:
         self.app.sheet(self.name(), self.st["info"]["why"] or "", acts, close_label="Close")
 
     def clear(self):
-        self.st.update(values={}, root=False, cwd="")
+        self.st.update(values={}, root=False, cwd="", saved_as=None)       # (a new one: not the form saved before)
         self.filter = ""                        # its label is made anew too
         self.render()
 

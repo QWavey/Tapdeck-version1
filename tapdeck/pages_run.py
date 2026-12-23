@@ -246,7 +246,7 @@ class RunMixin:
     def form_start(self, req, replace=False):
         """Run a request (see runs.py) and show its run screen. replace: instead of the one that is open."""
         run = runs.Run(req)
-        cmd = runs.command_line(req["tool"], req["spec"], req["values"], req["root"], req["cwd"], hide=False)
+        cmd = runs.command_line(req["tool"], req["spec"], req["values"], req["root"], req["cwd"], hide=False, sub=req["sub"])
         env = scripts.secret_env(req["spec"], req["values"])
         kw = {"env": env} if env else {}
         sess = self.term_new(run.title, cmd, show=False, on_done=lambda s: self.run_ended(run), **kw)

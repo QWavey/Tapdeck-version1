@@ -19,12 +19,12 @@ _ids = itertools.count(1)
 
 
 # ---------------------------------------------------------------- the command
-def command_line(tool, spec, values, root=False, cwd="", hide=True):
+def command_line(tool, spec, values, root=False, cwd="", hide=True, sub=()):
     """The line that runs. hide: passwords as dots. Raises ValueError when a quote is not closed."""
     if spec and spec.get("script"):
         cmd = scripts.command(spec, values, hide, root)
     else:
-        cmd = ("sudo " if root else "") + cliform.shown_command(tool, spec, values, hide)
+        cmd = ("sudo " if root else "") + cliform.shown_command(tool, spec, values, hide, sub)
     return f"cd {shlex.quote(cwd)} && {cmd}" if cwd else cmd
 
 
@@ -190,7 +190,7 @@ class Results:
         text = redact(text, hidden).rstrip() + "\n"
         if len(text) > MAX_TEXT:
             text = "… the beginning is left out, it was too long …\n" + text[-MAX_TEXT:].split("\n", 1)[-1]
-        shown = redact(command_line(req["tool"], spec, values, req.get("root"), req.get("cwd")), hidden)
+        shown = redact(command_line(req["tool"], spec, values, req.get("root"), req.get("cwd"), sub=req.get("sub") or ()), hidden)
         item = {"title": run.title, "command": shown, "time": run.wall, "secs": round(run.seconds()), "state": run.state,
                 "code": run.code, "tool": req["tool"], "sub": list(req.get("sub") or []), "saved": req.get("saved"),
                 "plain": bool(req.get("plain")), "root": bool(req.get("root")), "cwd": req.get("cwd") or "",

@@ -25,7 +25,7 @@ import tempfile
 import threading
 import time
 
-PARSER = 2                    # raise it when the parser changes: old remembered results are dropped
+PARSER = 3                    # raise it when the parser changes: old remembered results are dropped
 TIMEOUT = 5.0
 MAX_OUTPUT = 400 * 1024       # more than this is not a help text
 EXTRA, USAGE = "@extra", "@usage"      # value keys: free text at the end; which way to call it
@@ -413,6 +413,9 @@ def _kind(name, meta, help_, choices):
         return "text"
     if set(words) & _IFACE or re.search(r"\b(?:network|ethernet|wireless) (?:interface|device)|\binterface name", low):
         return "iface"
+    either = [w for w in re.split(r"\s+or\s+|[,|]", _bare(meta).lower()) if re.search(r"[a-z]", w)]
+    if any(w in _FOLDER for w in either) and not all(w in _FOLDER for w in either):
+        return "file"                               # dictionary|mask|directory: that picker takes folders too
     if last == "path" and re.search(r"(?:dir|tree|root|prefix)$", name):
         return "folder"
     if last in _FOLDER or any(w.endswith(("directory", "folder")) for w in words):
@@ -1181,9 +1184,29 @@ def _split(text, home=True):
     return [_home(w) for w in words] if home else words
 
 
-def split_words(text):
-    """Extra arguments as typed, for what isn't built from a help text (scripts.py)."""
-    return _split(text)
+_WILD = {"*": "\ue000", "?": "\ue001", "[": "\ue002", "]": "\ue003"}
+
+
+def typed_line(text):
+    """Extra arguments as a piece of the command line. As in a terminal * ? [ ] stand for file names unless they
+    are quoted; everything else is quoted, so that nothing in it is run."""
+    if isinstance(text, list):
+        return shlex.join(_split(text))
+    _split(text)                                    # (says when a quote is not closed)
+    out, quote, skip = "", "", False
+    for c in text:
+        if skip:
+            skip = False
+        elif c == "\\" and quote != "'":
+            skip = True
+        elif c in "'\"" and quote in ("", c):
+            quote = "" if quote else c
+        elif not quote:
+            c = _WILD.get(c, c)
+        out += c
+    back = {v: k for k, v in _WILD.items()}
+    return " ".join("".join(back.get(part) or shlex.quote(part) for part in re.split("([\ue000-\ue003])", w) if part) or "''"
+                    for w in _split(out))
 
 
 def _option_argv(o, v):
@@ -1279,15 +1302,16 @@ def missing(spec, values, ids=False):
     return out + [a["id" if ids else "name"] for a in u["args"] if a["required"] and not _filled(values.get(a["id"]))]
 
 
-def shown_command(tool, spec, values, hide=True):
-    """The command as you would type it. Passwords appear as dots."""
+def shown_command(tool, spec, values, hide=True, sub=()):
+    """The command as you would type it. Passwords appear as dots. sub: the subcommand, for when there is no spec."""
     vals = dict(values)
     if hide and spec:
         secret = [o["id"] for o in spec["opts"] if o["secret"]] + \
             [a["id"] for u in spec["usages"] for a in u["args"] if a.get("secret")]
         vals.update({k: "•••" for k in secret if _filled(vals.get(k))})
-    argv = build(spec, vals) if spec else _split(vals.get(EXTRA) or "")
-    return shlex.join([tool] + (spec["sub"] if spec else []) + argv).replace("'•••'", "•••")
+    extra = typed_line(vals.pop(EXTRA, None) or "")      # (always the last words)
+    line = shlex.join([tool] + list(spec["sub"] if spec else sub) + (build(spec, vals) if spec else [])).replace("'•••'", "•••")
+    return f"{line} {extra}" if extra else line
 
 
 def without_secrets(spec, values):

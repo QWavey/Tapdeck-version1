@@ -144,7 +144,8 @@ def command(spec, values, hide=True, root=False):
         if a["id"] not in NOT_AS_VARIABLE:
             env.append(f"{a['id']}={shlex.quote(v)}")
         args.append(shlex.quote(v))
-    args += [shlex.quote(w) for w in cliform.split_words(values.get(cliform.EXTRA) or "")]
+    extra = cliform.typed_line(values.get(cliform.EXTRA) or "")
+    args += [extra] if extra else []
     sudo = ["sudo"] + ([f"--preserve-env={','.join(names)}"] if names and not hide else []) if root else []
     return " ".join(sudo + env + [shlex.quote(spec["script"])] + args)
 

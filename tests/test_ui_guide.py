@@ -386,8 +386,7 @@ class ListTests(GuideBase):
             app.go("forms", direction=0)
             self.pump(0.3)
             self.tap(self.find(BigEntry, lambda b: b.label == name))
-            self.pump(0.3)
-            self.assertEqual(app.stack[-1][0], "formlist")
+            self.until(lambda: app.stack[-1][0] == "formlist")
 
 
 class AskerTests(GuideBase):
