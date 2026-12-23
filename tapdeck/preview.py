@@ -7,7 +7,9 @@ import math
 import os
 import re
 import time
+from dataclasses import replace
 
+from .missing import Item, Packages
 from .net import HOTSPOT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -523,6 +525,69 @@ class PreviewStartup:
     def autologin_script(self, dm, on, user, session=None):
         PreviewStartup.state.update(enabled=on, user=user)
         return "#preview-autologin"
+
+
+class PreviewPackages(Packages):
+    """A few packages in memory. nmap has extras; netdiscover prints that it misses programs."""
+    LISTED = {
+        "ndiff": ("compares two scan results", 338000), "zenmap": ("graphical front end for nmap", 742000),
+        "nmap-common": ("architecture independent files for nmap", 4200000), "ncat": ("reads and writes data across networks", 480000),
+        "arp-scan": ("finds the devices in the local network", 512000),
+        "wireless-tools": ("tools for the Wireless Extensions of Linux", 112000),
+        "python3-netifaces": ("network interfaces for Python programs", 21400)}
+    HAS = {"iwpriv": "wireless-tools", "arp-scan": "arp-scan"}
+
+    def __init__(self):
+        super().__init__(run=lambda *a: (1, "", ""), which=lambda name: None)
+        self.have = {"nmap-common"}
+
+    def installed(self):
+        return self.have
+
+    def owner(self, path):
+        return None
+
+    def details(self, names):
+        return {n: Item(n, "printed", *self.LISTED[n]) for n in names if n in self.LISTED}
+
+    def by_command(self, name):
+        return self.HAS.get(name)
+
+    def _by_file(self, pattern):
+        return []
+
+    def extras(self, app):
+        time.sleep(0.2)
+        info = self.details(self.LISTED)
+        return [replace(info[n], level=level) for n, level in (("ncat", "recommended"), ("ndiff", "optional"),
+                                                               ("zenmap", "optional"))
+                if n not in self.have] if app.program() == "nmap" else []
+
+    @staticmethod
+    def printed(command):
+        return (b" \x1b[33m[!]\x1b[0m \x1b[33mWarning: Recommended app \x1b[31marp-scan\x1b[33m was not found.\x1b[0m\r\n"
+                b" \x1b[33m[!]\x1b[0m \x1b[33mWarning: Recommended app \x1b[31miwpriv\x1b[33m was not found.\x1b[0m\r\n"
+                b" \x1b[33m[!]\x1b[0m \x1b[33mWarning: Recommended app \x1b[31mlanmapper\x1b[33m was not found. install @ "
+                b"\x1b[36mhttps://example.org/lanmapper\x1b[0m\r\n" if "netdiscover" in command else b"")
+
+    def play(self, script, on_line, on_done):
+        """The install, a little faster than a real one."""
+        import tkinter as tk
+        names = re.search(r"^work (.+?) </dev/null", script, re.M).group(1).split()
+        lines = ["Reading package lists...", "Building dependency tree...", "The following NEW packages will be installed:",
+                 "  " + " ".join(names)]
+        lines += [f"dlstatus:{i}:{p}:Retrieving file {i} of 4" for i, p in enumerate((20, 45, 70, 100), 1)]
+        for i, n in enumerate(names):
+            lines += [f"Unpacking {n} ...", f"pmstatus:{n}:{100 * i / len(names) + 10:.1f}:Preparing {n}", f"Setting up {n} ...",
+                      f"pmstatus:{n}:{100 * (i + 1) / len(names):.1f}:Installed {n}"]
+        after = tk._get_default_root().after
+        for i, line in enumerate(lines):
+            after(150 * (i + 1), on_line, line)
+
+        def done():
+            self.have.update(names)
+            on_done(0, "")
+        after(150 * (len(lines) + 2), done)
 
 
 class PreviewCli:

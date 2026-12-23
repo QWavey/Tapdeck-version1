@@ -90,6 +90,8 @@ Terminal apps open in Tapdeck's own terminal page (and the nav-bar **Terminal** 
 ### App page
 **Open** runs the menu entry in a terminal. **Advanced** on the app page: **Open with arguments…** (runs the tool's own program with what you type and remembers it, e.g. a menu entry `sh -c "nmap;$SHELL"` becomes `nmap <your arguments>`), **Run as root (sudo)**, and **Keep terminal open** for that app.
 
+**Missing programs**: when an app prints that it needs something that is not installed ("Recommended app x was not found", "command not found", "No module named …"), a banner offers to **Install** it. The app page also shows a button when the app's package recommends or suggests extras you don't have. You tick what you want; the names come from the package lists of your system, never from a list in Tapdeck. Off: **System → Terminal → Offer missing programs**, or per app on that page.
+
 ### Favourites
 **Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use. **Hold a home tile** to move it (to the front, left, right) or hide it.
 
@@ -184,6 +186,7 @@ tapdeck/
   ui.py         touch widgets: tiles, rows, buttons, line icons, drag/fling scrolling
   catalog.py    reads .desktop menu entries, builds categories, search
   terminal.py   picks a terminal per desktop, launches apps in it
+  missing.py    finds out which programs an app lacks and which packages have them
   settings.py   settings file, themes, accent colours
   sysinfo.py    status bar readings
   setupwrap.py  PocketTerm35 setup page and checks
