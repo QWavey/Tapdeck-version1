@@ -527,6 +527,8 @@ class MainPages(FormMixin, MissingMixin):
         ("shortcuts keys keyboard combo ctrl alt", "Keyboard shortcuts", "all keys at a glance", "kbd", "keys", ()),
     ]
 
+    pi = True            # is this a Raspberry Pi? (set by the app)
+
     def _open_found(self, path):
         from .pages_viewer import viewable
         from .pages_viewer import _size
@@ -545,7 +547,8 @@ class MainPages(FormMixin, MissingMixin):
             return []
         # what only the PocketTerm has is not offered elsewhere
         missing = [] if self.pi else ["PocketTerm35 setup"] + ([] if self.has_fan() else ["Fan"])
-        hits = [a for a in self.ACTIONS if a[1] not in missing and (any(w.startswith(t) for w in a[0].split()) or t in a[1].lower())]
+        hits = [a for a in self.ACTIONS if a[1] not in missing and (any(w.startswith(t) for w in a[0].split())
+                                                                    or t in a[1].lower())]
         return hits[:4]
 
     def run_action(self, a):
@@ -1264,7 +1267,8 @@ class MainPages(FormMixin, MissingMixin):
                         "from GPIO (WAKE_ON_GPIO=0). Takes effect after the next reboot. Start it again with the power button.",
                         "Set it", self._eeprom_poweroff)).pack(fill="x")
         tk.Frame(f, bg=p["bg"], height=6).pack()
-        Expander(f, p, "Advanced", adv, font=self.f_bold, small=self.f_small, sub="Pi 5 power-off setting" if self.pi else "set up the power button").pack(fill="x")
+        Expander(f, p, "Advanced", adv, font=self.f_bold, small=self.f_small,
+                 sub="Pi 5 power-off setting" if self.pi else "set up the power button").pack(fill="x")
 
     def _eeprom_poweroff(self):
         if self.preview:
@@ -1343,10 +1347,10 @@ class MainPages(FormMixin, MissingMixin):
         p = self.pal
         f = self.scroll().inner                 # (large text is longer than the page)
         text = (f"{APP_NAME} {VERSION}{'  (preview mode, sample data)' if self.preview else ''}\n\n"
-                "Touch launcher for the Waveshare PocketTerm35"
-                f"{'' if self.device == 'PocketTerm' else f' and other small screens, here on: {self.device}'}.\n"
-                "If Tapdeck ever hangs: press Ctrl+Alt+R to restart it.\n"
+                f"Touch launcher for the Waveshare PocketTerm35{' and for phones' if self.phone else ''}.\n"
+                + ("" if self.phone else "If Tapdeck ever hangs: press Ctrl+Alt+R to restart it.\n") +
                 "The app list comes from the desktop menu (.desktop files), so it shows what is installed.\n\n"
+                + ("" if self.device == "PocketTerm" else f"Device: {self.device}\n") +
                 f"Desktop: {os.environ.get('XDG_CURRENT_DESKTOP', 'unknown')}\n"
                 f"Session: {os.environ.get('XDG_SESSION_TYPE', 'unknown')}\n"
                 f"Terminal: {terminal.pick_terminal(self.s['terminal']) or 'none'}\n"

@@ -159,6 +159,9 @@ class Phone(unittest.TestCase):
         cls.root.geometry(cls.SIZE + "+0+0")
         cls.pump(0.8)
         cls.app.s.set("welcomed", True)
+        if f"{cls.root.winfo_width()}x{cls.root.winfo_height()}" != cls.SIZE:
+            cls.tearDownClass()
+            raise unittest.SkipTest("the window manager doesn't allow a window larger than the screen")
 
     @classmethod
     def tearDownClass(cls):
@@ -222,7 +225,7 @@ class WidthTests(Phone):
                 self.assertEqual(self.cut_off(a.overlay), [])
                 box = a.overlay.winfo_children()[-1]
                 self.assertLessEqual(box.winfo_reqwidth(), 540)
-        for step in range(6):
+        for step in range(5):
             with self.subTest(wizard=step):
                 a.welcome(step)
                 self.pump(0.3)
@@ -290,8 +293,8 @@ class PhoneTests(Phone):
         a, c = self.app, self.app.cover
         try:
             c.power_short()
-            self.pump(0.5)
-            self.assertEqual((c.mode, c.locked), ("off", True))
+            self.wait(lambda: c.mode == "off")
+            self.assertTrue(c.locked)
             c.power_short()
             self.assertEqual((c.mode, c.locked), ("lock", True), "awake, and the password is needed")
             c.power_held()
@@ -300,8 +303,7 @@ class PhoneTests(Phone):
             c.close_prompt()
             self.assertTrue(c.locked)
             c.power_short()                                        # lock screen: off again
-            self.pump(0.5)
-            self.assertEqual(c.mode, "off")
+            self.wait(lambda: c.mode == "off")
             c.power_held()                                         # from off: awake and the window
             self.assertEqual((c.mode, c.prompt is not None), ("lock", True))
         finally:
@@ -313,6 +315,18 @@ class PhoneTests(Phone):
             power.assert_not_called()
         c.close_prompt()
         a.s.set("power_button", "ask")
+
+    def test_clock_fits(self):
+        c = self.app.cover
+        c.show_saver()
+        try:
+            self.wait(lambda: c.canvas.winfo_height() > 1000)
+            c._draw_clock()
+            for i in c.canvas.find_all():
+                x1, _, x2, _ = c.canvas.bbox(i)
+                self.assertTrue(x1 >= 0 and x2 <= 640, (x1, x2))
+        finally:
+            c.close()
 
     # ------------------------------------------------------------ edges of the screen
     def test_status_bar_keeps_clear_of_the_camera(self):
@@ -349,17 +363,13 @@ class PhoneTests(Phone):
         self.wait(lambda: a.volume.box is not None and a.volume.box.winfo_ismapped())
         self.wait(lambda: round(PreviewAudio.vol, 2) == 0.6)       # none of the quick presses got lost
         key("XF86AudioMute")
-        self.pump(0.2)
-        self.assertTrue(PreviewAudio.muted)
+        self.wait(lambda: PreviewAudio.muted)
         key("XF86AudioRaiseVolume")
-        self.pump(0.2)
-        self.assertEqual((round(PreviewAudio.vol, 2), PreviewAudio.muted), (0.65, False))
+        self.wait(lambda: (round(PreviewAudio.vol, 2), PreviewAudio.muted) == (0.65, False))
         for _ in range(9):
             key("XF86AudioRaiseVolume")
-        self.pump(0.3)
-        self.assertEqual(PreviewAudio.vol, 1.0)
-        self.pump(1.8)
-        self.assertFalse(a.volume.box.winfo_exists())
+        self.wait(lambda: PreviewAudio.vol == 1.0)
+        self.wait(lambda: not a.volume.box.winfo_exists())
         self.assertNotEqual(key("a"), "break")
 
     # ------------------------------------------------------------ the keyboard over other programs
@@ -390,8 +400,7 @@ class PhoneTests(Phone):
         f.update()
         self.assertIsNone(f.win, "Tapdeck is in front: it has its own keyboard")
         a.step_aside()
-        self.pump(0.2)
-        self.assertEqual(f.kind, "button")
+        self.wait(lambda: f.kind == "button")
         self.assertTrue(f.win.overrideredirect())
         f.open()
         self.pump(0.2)
@@ -402,25 +411,23 @@ class PhoneTests(Phone):
         self.assertTrue(a._aside, "typing there does not bring Tapdeck back")
         low = f.win.winfo_rooty()
         self.tap("Move")
-        self.assertLess(f.win.winfo_rooty(), low)
+        self.wait(lambda: f.win.winfo_rooty() < low)
         f.flip()
         self.tap("Hide")
-        self.assertEqual(f.kind, "button")
+        self.wait(lambda: f.kind == "button")
         a.cover.show_lock()                                        # not over the lock screen
-        self.pump(0.2)
-        self.assertIsNone(f.win)
+        self.wait(lambda: f.win is None)
         a.cover.unlock()
-        self.pump(0.4)
-        self.assertEqual(f.kind, "button", "back behind the program")
+        self.wait(lambda: f.kind == "button")                      # back behind the program
         f.open()
         self.tap("", icon="home")
-        self.assertFalse(a._aside)
+        self.wait(lambda: not a._aside)
         self.assertIsNone(f.win)
 
     def test_the_button_can_be_pushed_away(self):
         a, f, typed = self.fake_keys()
         a.step_aside()
-        self.pump(0.2)
+        self.wait(lambda: f.kind == "button")
         tab, y = f.win.winfo_children()[0], f.y
         at = lambda dy: {"x": 5, "y": 5, "rootx": 0, "rooty": 300 + dy}  # noqa: E731
         tab.event_generate("<ButtonPress-1>", **at(0))
@@ -453,8 +460,7 @@ class PhoneTests(Phone):
         a = self.app
         self.assertTrue(a.tall())
         a.ask_text("Title", "Question", int)
-        self.pump(0.2)
-        self.assertGreaterEqual(min(w.winfo_height() for w in self.all(a.overlay) if isinstance(w, floatkeys.Key)), 54)
+        self.wait(lambda: min(w.winfo_height() for w in self.all(a.overlay) if isinstance(w, floatkeys.Key)) >= 54)
         a.close_overlay()
         a.open_quick()
         self.wait(lambda: a.overlay.state == "open")

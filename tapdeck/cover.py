@@ -223,6 +223,7 @@ class Cover:
             fx, fy = spots[self.place_n % len(spots)]
             cv.delete("all")
             x, y = w * fx, h * fy
+            h = min(h, w * 0.75)                 # upright screen: as wide as it may be
             size = -int(h * 0.27)
             cv.create_text(x, y, text=time.strftime("%H:%M"), fill=p["acc"], font=(app.f_title[0], size, "bold"))
             cv.create_text(x, y + h * 0.18, text=time.strftime("%A, %d %B").replace(" 0", " "), fill="#8f9399", font=app.f_body)
@@ -459,7 +460,8 @@ class Cover:
         ic = tk.Canvas(head, width=38, height=38, bg=p["tile"], highlightthickness=0)
         draw_icon(ic, "power", 2, 2, 34, p["acc"])
         ic.pack(side="left", padx=(0, 10))
-        tk.Label(head, text="Power" if app.phone else "Power button was pressed", bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w").pack(side="left")
+        tk.Label(head, text="Power" if app.phone else "Power button was pressed", bg=p["tile"], fg=p["fg"],
+                 font=app.f_title, anchor="w").pack(side="left")
         row = tk.Frame(box, bg=p["tile"])
         row.pack(fill="x")
         remember = None
