@@ -320,7 +320,7 @@ APT_PROBLEMS = [
     (("could not get lock", "unable to acquire the dpkg frontend lock", "is another process using it"), "lock",
      "Another installer is running (maybe automatic updates). Wait a few minutes, then try again."),
     (("dpkg was interrupted", "you must manually run 'sudo dpkg --configure -a'"), "repair",
-     "An earlier install was interrupted. Use Advanced → Repair interrupted installs interrupted installs, then update again."),
+     "An earlier install was interrupted. Use Advanced → Repair interrupted installs, then update again."),
     (("unmet dependencies", "held broken packages", "you might want to run 'apt --fix-broken install'"), "repair",
      "Some packages don't fit together right now. Use Advanced → Repair interrupted installs, or wait a day for the mirror to catch up."),
     (("no space left on device",), "disk",
