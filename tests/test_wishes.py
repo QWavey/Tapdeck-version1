@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tapdeck import bars, startup
+from tapdeck import bars, osk, startup
 
 try:
     import tkinter as tk
@@ -65,6 +65,35 @@ class SwitchKeyTests(unittest.TestCase):
             cls, app, seen = self.app(**kw)
             cls.step_aside(app)
             self.assertEqual(seen, [], kw)
+
+
+class TouchKeyboardTests(unittest.TestCase):
+    """GNOME's keyboard comes after a touch although it is off in GNOME's settings."""
+
+    def found(self, off=(), desktop="gnome", on=True, others=()):
+        with mock.patch.object(osk, "detect", lambda: list(others)), \
+                mock.patch.object(startup, "edge_block_status", lambda: {"desktop": desktop, "on": on}):
+            return osk.found(off)
+
+    def test_counts_as_on_until_switched_off(self):
+        self.assertEqual(self.found(), [osk.TOUCH])
+        self.assertEqual(self.found([osk.TOUCH]), [])
+        self.assertEqual(self.found(["gnome"]), [], "off since an older Tapdeck")
+        self.assertEqual(self.found([osk.TOUCH], others=["gnome"]), ["gnome"], "switched on in GNOME itself")
+        self.assertEqual(self.found(on=False), [], "without the extension nothing can be done")
+        self.assertEqual(self.found(desktop="kde"), [])
+
+    def test_off_and_on_changes_nothing_in_gnome(self):
+        with mock.patch.object(osk, "run_user") as run, mock.patch.object(osk.shutil, "which", lambda n: n):
+            self.assertEqual(osk.disable([osk.TOUCH]), (True, ""))
+            self.assertEqual(osk.enable([osk.TOUCH]), (True, ""))
+            run.assert_not_called()
+
+    def test_the_extension_reads_it(self):
+        with open(os.path.join(startup._kiosk_src(), "extension.js"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("saved.osk_disabled", text)
+        self.assertTrue(osk.TOUCH.startswith("gnome"))
 
 
 @unittest.skipUnless(HAVE_TK, "needs Tk with a display")

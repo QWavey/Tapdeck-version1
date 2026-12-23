@@ -1319,7 +1319,7 @@ class Tapdeck(MainPages):
             return
 
         def off():
-            found = which if which is not None else osk.detect()
+            found = which if which is not None else osk.found(self.s["osk_disabled"])
             if not found:
                 return False, "no system keyboard is on"
             ok, msg = osk.disable(found)

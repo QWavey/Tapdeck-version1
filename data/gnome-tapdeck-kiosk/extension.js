@@ -10,7 +10,8 @@
 // In front of Tapdeck nothing of the shell ever shows, and Alt+Tab does nothing. The rest is up to
 // Tapdeck's own settings file: "on_top" (stay on top of everything) keeps the shell away while an app is
 // in front too, and silences banners; "bars_in_apps" leaves the bars there in front of apps;
-// "shift_enter" makes Shift+Enter in an app open Tapdeck's list of open windows.
+// "shift_enter" makes Shift+Enter in an app open Tapdeck's list of open windows; "osk_disabled" with GNOME's
+// keyboard in it keeps that one from opening by itself over Tapdeck.
 //
 // That list (switcher.py) gets its windows from here, over D-Bus: Windows, Activate, Close.
 //
@@ -249,6 +250,26 @@ class Popups {
     }
 }
 
+// GNOME's own on-screen keyboard. Switched off in its settings it still comes by itself after a touch: its manager
+// asks _lastDeviceIsTouchscreen(), and _syncEnabled() makes or removes the keyboard. Here the answer is "no".
+class TouchKeyboard {
+    on() {
+        if (this._undo)
+            return;
+        this._undo = override(Main.keyboard, '_lastDeviceIsTouchscreen', () => () => false);
+        Main.keyboard._syncEnabled();
+    }
+
+    off() {
+        const undo = this._undo;
+        this._undo = null;
+        if (undo) {
+            undo();
+            Main.keyboard._syncEnabled();
+        }
+    }
+}
+
 // Shift+Enter while an app is in front. Only then: in Tapdeck itself the key arrives without us.
 class SwitcherKey {
     constructor(pressed) {
@@ -359,12 +380,14 @@ export default class TapdeckKiosk extends Extension {
             delete problems[key];
         this._mode = 'away';
         this._settings = {...SETTINGS};
+        this._noKeyboard = false;
         this._windows = new Map();       // Tapdeck's windows -> their signal handlers
         this._gone = new WeakSet();      // closed ones: still listed while GNOME lets them fade out
         this._parts = {
             swipes: new Swipes(), bars: new Bars(), barsOver: new BarsOver(), overview: new Overview(), banners: new Banners(),
             pill: new Pill(() => this._home(), () => this._openWindows()),
             key: new SwitcherKey(() => this._openWindows()),
+            touchKeyboard: new TouchKeyboard(),
         };
         attempt('read the settings', () => this._watchSettings());
         attempt('skip the overview at login', () => this._skipFirstOverview());
@@ -508,6 +531,7 @@ export default class TapdeckKiosk extends Extension {
             popups: front || app,
             pill: app,
             key: this._mode === 'app' && shiftEnter,
+            touchKeyboard: front && this._noKeyboard,
         };
         // first what ends, then what begins: both kinds of "bars" work on the same bar
         for (const [name, part] of Object.entries(this._parts)) {
@@ -546,6 +570,8 @@ export default class TapdeckKiosk extends Extension {
                 const saved = JSON.parse(new TextDecoder().decode(bytes));
                 for (const key of Object.keys(this._settings))
                     this._settings[key] = typeof saved[key] === 'boolean' ? saved[key] : SETTINGS[key];
+                const off = saved.osk_disabled;         // "gnome" or "gnome-touch" (osk.py)
+                this._noKeyboard = Array.isArray(off) && off.some(name => `${name}`.startsWith('gnome'));
             } catch {
                 // not there yet, or just being replaced: keep what we know
             }
@@ -655,6 +681,7 @@ export default class TapdeckKiosk extends Extension {
             version: this.metadata.version,
             mode: this._mode,
             ...this._settings,
+            no_keyboard: this._noKeyboard,
             bar: Main.layoutManager.panelBox.visible,
             overview: Main.overview.visible,
             pill: this._parts.pill.visible,

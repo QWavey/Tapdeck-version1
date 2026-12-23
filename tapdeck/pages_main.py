@@ -1185,7 +1185,7 @@ class MainPages(FormMixin, MissingMixin):
                     osk_row.switch.set(bool(found), animate=False)
             if not self.preview:
                 from . import osk
-                self.bg(osk.detect, osk_known)
+                self.bg(lambda: osk.found(self.s["osk_disabled"]), osk_known)
         if self.float_keys.available():
             SwitchRow(f, p, "Keyboard over other programs", "a small button at the right edge opens Tapdeck's keyboard there. " + (
                           "The house on it leads back here; off: the button itself is the house" if self.float_keys.house() else

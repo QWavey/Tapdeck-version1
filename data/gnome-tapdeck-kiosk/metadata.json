@@ -1,8 +1,8 @@
 {
   "uuid": "tapdeck-kiosk@tapdeck",
   "name": "Tapdeck kiosk",
-  "description": "While Tapdeck is on the screen: no top bar, dock, overview, Alt+Tab, banners or edge swipes of the desktop over it. In front of an app a gold pill at the bottom edge leads back; Shift+Enter shows all open windows in Tapdeck. Everything returns when Tapdeck is closed. Disable this extension to get it all back for good.",
-  "version": 4,
+  "description": "While Tapdeck is on the screen: no top bar, dock, overview, Alt+Tab, banners or edge swipes of the desktop over it. In front of an app a gold pill at the bottom edge leads back; Shift+Enter shows all open windows in Tapdeck. GNOME's on-screen keyboard stays away from Tapdeck if you switched it off there. Everything returns when Tapdeck is closed. Disable this extension to get it all back for good.",
+  "version": 5,
   "shell-version": ["45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60"],
   "url": "https://github.com/QWavey/Tapdeck-version1"
 }
