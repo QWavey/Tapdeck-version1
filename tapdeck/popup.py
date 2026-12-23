@@ -7,7 +7,7 @@ import tkinter as tk
 
 from .bt import picture
 from . import anim
-from .pages_conn import BluetoothPage, WifiPage, _short_bt
+from .pages_conn import BluetoothPage, WifiPage, _short_bt, wifi_icon
 from .ui import Button, Pressable, ScrollArea, Segmented, Spinner, Switch, draw_icon, round_rect
 
 
@@ -185,7 +185,7 @@ class WifiPopup(_Popup, WifiPage):
         for n in self.nets or []:
             here, joining = n["in_use"] and not self.busy, self.busy == n["ssid"]
             state = "Connecting…" if joining else ("Connected" if here else ("Saved" if n["known"] else ""))
-            PopRow(f, p, "wifi", n["ssid"], " · ".join(x for x in (state, n["security"] or "Open") if x),
+            PopRow(f, p, wifi_icon(n), n["ssid"], " · ".join(x for x in (state, n["security"] or "Open") if x),
                    lambda n=n: self._net_tap(n), app.f_bold, app.f_small, hot=here or joining, level=n["signal"],
                    right="Disconnect" if here else "").pack(fill="x")
         self.area.update_idletasks()

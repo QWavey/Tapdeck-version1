@@ -553,6 +553,18 @@ TEXT_EXT = {".txt", ".md", ".py", ".sh", ".conf", ".cfg", ".ini", ".json", ".yam
             ".xml", ".html", ".css", ".js", ".c", ".h", ".rules", ".service", ".desktop", ".toml"}
 
 
+_PICTURES = {"note": ".mp3 .ogg .oga .opus .flac .wav .m4a .aac .wma .mid", "film": ".mp4 .mkv .webm .avi .mov .m4v .mpg .mpeg .ts .3gp",
+             "box": ".zip .gz .xz .zst .bz2 .7z .rar .tar .tgz .deb .rpm .apk .jar .cab", "pdf": ".pdf .epub .docx .odt .ods .xlsx .pptx .odp",
+             "code": ".py .sh .js .ts .c .h .cpp .rs .go .java .html .css .json .xml .yaml .yml .toml .php .rb .lua .pl",
+             "disc": ".iso .img .qcow2 .vmdk .bin .hex .uf2", "key": ".pem .key .crt .cer .pub .gpg .asc .kdbx .p12 .ovpn"}
+_PICTURE = {ext: icon for icon, exts in _PICTURES.items() for ext in exts.split()}
+
+
+def picture(name):
+    """The icon (ui.ICONS) that fits a file's ending, or None: then its kind decides."""
+    return _PICTURE.get(os.path.splitext(name.lower())[1])
+
+
 def kind(entry):
     if entry["dir"]:
         return "folder"

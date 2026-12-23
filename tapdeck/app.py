@@ -1644,7 +1644,7 @@ class Tapdeck(MainPages):
         job.finish(rc, when) if when else job.finish(rc)
         if rc == 0 and job.kind == "update":
             self.s.set("last_update", time.strftime("%d %b %Y, %H:%M", time.localtime(when or time.time())))
-            self.s.set("updates_available", 0)
+            self.s.set("updates_available", getattr(job, "held", 0) or 0)
         elif rc == 0 and job.kind == "check":
             self.s.set("updates_available", len(job.upgradable or []))
         if not self.preview:
@@ -1704,9 +1704,15 @@ class Tapdeck(MainPages):
             return
         job = updater.UpdateJob()
         job.kind = kind
+        when = None
+        try:                                   # the real times are in the files the update wrote
+            job.started = os.stat(os.path.join(updater.RUN_DIR, "kind")).st_mtime
+            when = os.stat(os.path.join(updater.RUN_DIR, "rc")).st_mtime if ended else None
+        except OSError:
+            pass
         self.update_job = job
         updater.follow(lambda line: self.call_soon(job.feed, line),
-                       lambda rc: self.call_soon(self.update_finished, job, rc),
+                       lambda rc: self.call_soon(self.update_finished, job, rc, when),
                        stop=lambda: getattr(self, "_closing", False))
         if not ended:
             self.notify("The system update is still running", "Show", lambda: self.go("update"))

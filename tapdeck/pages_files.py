@@ -205,7 +205,8 @@ class FilesPage:
         for e in self._entries[start:end]:
             k = files.kind(e)
             sub = "folder" if e["dir"] else f"{human_bytes(e['size'])} · {time.strftime('%d %b %H:%M', time.localtime(e['mtime']))}"
-            row = Row(f, p, e["name"], sub, icon=KIND_ICON[k], font=app.f_bold, small=app.f_small,
+            row = Row(f, p, e["name"], sub, icon=(None if k == "folder" else files.picture(e["name"])) or KIND_ICON[k],
+                      font=app.f_bold, small=app.f_small,
                       chevron=e["dir"], height=58, width=500,
                       command=(lambda e=e: self.open_dir(e["path"])) if e["dir"] else (lambda e=e: self.tap(e)),
                       on_long=lambda e=e: self.menu(e))

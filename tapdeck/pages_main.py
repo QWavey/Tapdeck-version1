@@ -1193,7 +1193,9 @@ class MainPages(FormMixin):
             ("moon", "Sleep", "screen off until you touch it or press the power button", self.sleep_now),
             ("lock", "Lock screen", "asks for your login password", self._lock),
             ("door", "Log out", "end this desktop session", lambda: self.confirm(
-                "Log out?", "All apps in this session close.", "Log out", self._logout, danger=True)),
+                "Log out?", "All apps in this session close." + (
+                    " The system update goes on meanwhile: don't switch the device off." if self.update_running() else ""),
+                "Log out", self._logout, danger=True)),
             ("key", "Forget sudo password", "Tapdeck keeps it in memory until you quit", self._forget_pw),
             ("refresh", "Restart Tapdeck", "reload the launcher", self._restart),
             ("x", "Quit Tapdeck", "close the launcher", self.shutdown),

@@ -201,7 +201,7 @@ class WifiPage:
                     elif n["known"]:
                         bits.append("Saved")
                     bits.append(n["security"] or "Open")
-                    Row(f, p, n["ssid"], " · ".join(bits), icon="wifi", font=app.f_bold, small=app.f_small,
+                    Row(f, p, n["ssid"], " · ".join(bits), icon=wifi_icon(n), font=app.f_bold, small=app.f_small,
                         hot=n["in_use"], right_text=f"{n['signal']}%",
                         command=lambda n=n: self._net_tap(n), height=62, width=500).pack(fill="x")
             Row(f, p, "Other network…", "join a hidden network by name", icon="search", font=app.f_bold,
@@ -903,6 +903,11 @@ deb=$(wget -q -T 20 -t 3 -O - "$from/" | grep -o 'kali-archive-keyring_[^"]*_all
 wget -q -T 20 -t 3 -O key.deb "$from/$deb" || no
 dpkg -i key.deb
 """
+
+
+def wifi_icon(n):
+    """As many arcs as the signal is strong, with a lock when the network needs a password."""
+    return f"wifi{1 if n['signal'] < 40 else 2 if n['signal'] < 70 else 3}" + ("_lock" if n["security"] else "")
 
 
 def chain(s):
