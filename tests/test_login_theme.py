@@ -298,7 +298,8 @@ class PageTests(unittest.TestCase):
         self.app._startup_advanced(self.body)
         self.scripts = []
         self.app.bg = lambda fn, done=None: done(fn())                  # at once instead of in a thread
-        self.app.as_root = lambda reason, script, done, on_cancel=None: (self.scripts.append(script), done(0, ""))
+        self.app.as_root = lambda reason, script, done, on_cancel=None, then=None: then()
+        self.app.root_runner.run = lambda script, on_done=None, **k: (self.scripts.append(script), on_done(0, ""))
 
     def note(self, **state):
         """The text and the button under the switch for a state of the login screen."""
