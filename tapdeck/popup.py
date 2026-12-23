@@ -280,7 +280,7 @@ class BluetoothPopup(_Popup, BluetoothPage):
             return
         for d in self.devs or []:
             busy = self.busy == d["mac"]
-            state = "Connecting…" if busy else ("Connected" if d["connected"] else ("Saved" if d["paired"] else "New device"))
+            state = "Connecting…" if busy else ("Connected" if d["connected"] else ("Paired" if d["paired"] else "New device"))
             PopRow(f, p, picture(d), d["name"], state, lambda d=d: self._dev_tap(d), app.f_bold, app.f_small,
                    hot=d["connected"] or busy,
                    right="Disconnect" if d["connected"] else ("" if d["paired"] or busy else "Pair")).pack(fill="x")

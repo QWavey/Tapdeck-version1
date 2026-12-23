@@ -984,7 +984,7 @@ class UpdatePage:
             # the button first: it keeps its width, and large text wraps instead
             Button(bar, p, "Reboot", kind="danger", font=app.f_bold, height=44, width=110, bg="#f2a200",
                    command=lambda: app._confirm_power("Reboot", "reboot")).pack(side="right", padx=(8, 0))
-            tk.Label(bar, text="A restart is needed to finish the last update.", bg="#f2a200", fg="#141414",
+            tk.Label(bar, text="A reboot is needed to finish the last update.", bg="#f2a200", fg="#141414",
                      font=app.f_bold, anchor="w", justify="left", wraplength=app.wrap(460)).pack(side="left", fill="x", expand=True)
         if job is None or job.state != "running":
             if job is None and self.online is False:
@@ -1103,7 +1103,7 @@ class UpdatePage:
                                 ("upd_clean", "Clean the download cache", "apt clean; frees space on the SD card")):
             SwitchRow(body, p, title, sub, app.s[key], lambda v, k=key: self._switch(k, v), font=app.f_bold,
                       small=app.f_small).pack(fill="x", pady=(0, 4))
-        SwitchRow(body, p, "Restart by itself when needed", "after an update that needs it, with 30 seconds to say no",
+        SwitchRow(body, p, "Reboot by itself when needed", "after an update that needs it, with 30 seconds to say no",
                   app.s["upd_reboot"], lambda v: self._switch("upd_reboot", v), font=app.f_bold,
                   small=app.f_small).pack(fill="x", pady=(0, 4))
         Row(body, p, "Repair interrupted installs", "finishes installs that were cut off",

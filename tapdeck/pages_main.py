@@ -471,7 +471,7 @@ class MainPages(FormMixin, MissingMixin):
         o = self.app_opts(app)
         own = not app.terminal and not o["root"] and not o["hold"]         # (the same question as in launch)
         tk.Label(box, text="Opens in its own window." if own else
-                 "Opens in a terminal window. Close the terminal and the app closes with it.",
+                 "Opens in a terminal. Close it and the app closes with it.",
                  bg=p["bg"], fg=p["mut"], font=self.f_small, anchor="w", justify="left", wraplength=self.wrap(580)).pack(fill="x", pady=(10, 0))
         tk.Label(box, text="$ " + self.app_command(app), bg=p["tile"], fg=p["fg"],
                  font=("DejaVu Sans Mono", self.f_small[1]), anchor="w", justify="left", wraplength=self.wrap(580),
@@ -508,14 +508,14 @@ class MainPages(FormMixin, MissingMixin):
         ("check keys keyboard typing sound debug diagnose problem", "Check keys & sound", "System", "kbd", "go", ("diag",)),
         ("fan cooling cool quiet temperature heat", "Fan", "System monitor: speed and profile", "fan", "go", ("monitor",)),
         ("wizard setup first start welcome tour", "Setup wizard", "look, sounds, keyboard, startup", "star", "wizard", ()),
-        ("sound click tap beep volume mute", "Tap sounds", "Look & feel", "speaker", "go", ("sys_look",)),
+        ("sound click tap beep volume mute", "Tap sound", "Look & feel", "speaker", "go", ("sys_look",)),
         ("whats new changelog release notes version", "What's new", "changes in this version", "info", "news", ()),
         ("wifi wlan wireless network connect internet", "Wi-Fi", "networks, status", "wifi", "go", ("wifi",)),
         ("monitor mode capture sniff wlan1 adapter", "Monitor mode", "Wi-Fi page switch", "wifi", "go", ("wifi",)),
         ("hotspot tether share access point ap qr", "Hotspot", "Wi-Fi page switch", "wifi", "go", ("wifi",)),
         ("mac address random ip static dhcp dns gateway", "IP, MAC and DNS", "Wi-Fi → Advanced", "net", "go", ("wifi",)),
         ("bluetooth bt pair headphones keyboard", "Bluetooth", "power, devices", "bt", "go", ("bluetooth",)),
-        ("update upgrade apt packages full-upgrade", "Update system", "apt, no terminal", "update", "go", ("update",)),
+        ("update upgrade apt packages full-upgrade", "System update", "apt, no terminal", "update", "go", ("update",)),
         ("cpu temperature heat memory ram disk storage process kill", "System monitor", "live graphs", "chart", "go", ("monitor",)),
         ("brightness screen display rotate rotation blank timeout", "Display", "brightness, rotation", "image", "go", ("display",)),
         ("volume sound audio mute quick", "Quick settings", "Wi-Fi, Bluetooth, brightness, volume", "chev", "quick", ()),
@@ -527,12 +527,12 @@ class MainPages(FormMixin, MissingMixin):
         ("theme colour color dark light accent font text size tiles", "Look & feel", "theme, colours, tiles", "palette", "go", ("sys_look",)),
         ("terminal konsole xterm shell", "Terminal settings", "which terminal", "term", "go", ("sys_term",)),
         ("reboot restart shutdown power off lock logout log out", "Power", "reboot, shut down, lock", "power", "go", ("sys_power",)),
-        ("setup pocketterm overlay kde netplan touch", "PocketTerm35 setup", "setup.sh", "setup", "go", ("setup",)),
+        ("setup pocketterm overlay kde netplan touch", "PocketTerm setup", "setup.sh", "setup", "go", ("setup",)),
         ("screenshot screen shot capture picture", "Take a screenshot", "saved to Pictures", "image", "shot", ()),
         ("favourites favorites star", "Favourites", "starred and recent apps", "star", "go", ("favourites",)),
         ("missing programs extras recommended install dependencies", "Offer missing programs", "Terminal settings", "toolbox",
          "go", ("sys_term",)),
-        ("autostart login startup boot", "Start Tapdeck at login", "System page switch", "sys", "go", ("system",)),
+        ("autostart login startup boot", "Start Tapdeck at login", "System → Startup", "sys", "go", ("sys_startup",)),
         ("windows running tasks switch close open apps", "Running", "open windows and terminal tabs", "windows", "windows", ()),
         ("shortcuts keys keyboard combo ctrl alt", "Keyboard shortcuts", "all keys at a glance", "kbd", "keys", ()),
     ]
@@ -556,7 +556,7 @@ class MainPages(FormMixin, MissingMixin):
         if len(t) < 2:
             return []
         # what only the PocketTerm has is not offered elsewhere
-        missing = [] if self.pi else ["PocketTerm35 setup"] + ([] if self.has_fan() else ["Fan"])
+        missing = [] if self.pi else ["PocketTerm setup"] + ([] if self.has_fan() else ["Fan"])
         hits = [a for a in self.ACTIONS if a[1] not in missing and (any(w.startswith(t) for w in a[0].split())
                                                                     or t in a[1].lower())]
         hits.sort(key=lambda a: (not a[1].lower().startswith(t), t not in a[1].lower()))      # "wi": Wi-Fi first
@@ -767,7 +767,7 @@ class MainPages(FormMixin, MissingMixin):
         log = getattr(self, "notice_log", [])
         text = "\n".join(f"{t}  {msg.replace(chr(10), ' · ')}"[:90] for t, msg in log[:20 if self.tall() else 7]) or \
             "No notices since Tapdeck started."
-        self.sheet("Recent notices", text, [], close_label="Close")
+        self.sheet("Notices", text, [], close_label="Close")
 
     def show_shortcuts(self):
         self.sheet("Keyboard shortcuts", self.SHORTCUTS, [], close_label="Close")
@@ -849,7 +849,7 @@ class MainPages(FormMixin, MissingMixin):
                                   "while an app you opened is in front", self.s["on_top"], self._on_top,
                                   font=self.f_bold, small=self.f_small)
         self._top_row.pack(fill="x", pady=(0, 4))
-        tk.Label(f, text='With "Stay on top" on, the Esc key and the buttons at the bottom still work. '
+        tk.Label(f, text='With "Stay on top of everything" on, the Esc key and the buttons at the bottom still work. '
                          "You can switch it off here at any time.",
                  bg=p["bg"], fg=p["mut"], font=self.f_small, wraplength=self.wrap(580), justify="left", anchor="w").pack(fill="x", padx=4, pady=6)
         tk.Frame(f, bg=p["bg"], height=4).pack()
@@ -880,7 +880,7 @@ class MainPages(FormMixin, MissingMixin):
         if not self.ptos:                        # (PocketTerm OS has no bars and no swipes of its own)
             self._edge_row.pack(fill="x", pady=(0, 6))
             SwitchRow(body, p, "Desktop bars while an app is open",
-                      'GNOME, with "Stay on top" on. Off: only a small gold bar at the bottom edge; tap it to get back to Tapdeck',
+                      'GNOME, with "Stay on top of everything" on. Off: only a small gold bar at the bottom edge; tap it to get back to Tapdeck',
                       self.s["bars_in_apps"], lambda on: self.s.set("bars_in_apps", on),
                       font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
         keys_row = SwitchRow(body, p, "Shift+Enter shows open windows",

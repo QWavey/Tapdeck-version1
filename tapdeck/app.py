@@ -1882,15 +1882,15 @@ class Tapdeck(MainPages):
     def _needs_reboot(self):
         """After an update that only works after a restart: ask, or (Advanced) do it by itself."""
         def ask():
-            self._confirm_power("Restart", "reboot")
+            self._confirm_power("Reboot", "reboot")
         if not self.s["upd_reboot"]:
-            self.notify("The update is done. A restart is needed to finish it.", "Restart", ask, seconds=20)
+            self.notify("The update is done. A reboot is needed to finish it.", "Reboot", ask, seconds=20)
             return
         left = {"n": 30}
 
         def waits_for():
             return "copy" if getattr(self, "paste_busy", False) else "install" if self.update_running() else ""
-        self.confirm("Restarting in 30 s", "The update needs a restart. Unsaved work in other apps is lost.", "Restart now",
+        self.confirm("Rebooting in 30 s", "The update needs a reboot. Unsaved work in other apps is lost.", "Reboot now",
                      lambda: ask() if waits_for() else self._power("reboot"))
         ov = self.overlay
         title = next(w for w in ov.winfo_children()[-1].winfo_children() if isinstance(w, tk.Label))
@@ -1903,7 +1903,7 @@ class Tapdeck(MainPages):
             # that is also the screen saver with nothing behind it, and an update at night does restart.)
             if wait or getattr(self, "_aside", False) or self.cover.was_aside or not self._focused:
                 left["n"] = 30
-                title.configure(text=f"Restarting when the {wait} is done" if wait else "Restarting in 30 s")
+                title.configure(text=f"Rebooting when the {wait} is done" if wait else "Rebooting in 30 s")
                 self.root.after(1000, tick)
                 return
             left["n"] -= 1
@@ -1911,7 +1911,7 @@ class Tapdeck(MainPages):
                 self.close_overlay()
                 self._power("reboot")
                 return
-            title.configure(text=f"Restarting in {left['n']} s")
+            title.configure(text=f"Rebooting in {left['n']} s")
             self.root.after(1000, tick)
         self.root.after(1000, tick)
 

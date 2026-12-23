@@ -243,12 +243,12 @@ class PageTests(unittest.TestCase):
         app, done = self.app, []
         with mock.patch.object(app, "_power", done.append):
             tick = self.countdown()
-            self.assertEqual(tick(5), "Restarting in 25 s")
+            self.assertEqual(tick(5), "Rebooting in 25 s")
             for thing, name, away in ((app, "_aside", True), (app.cover, "was_aside", True), (app, "_focused", False)):
                 with mock.patch.object(thing, name, away):
-                    self.assertEqual(tick(40), "Restarting in 30 s", name)
+                    self.assertEqual(tick(40), "Rebooting in 30 s", name)
             with mock.patch.object(app, "_saver_on", True, create=True):     # the saver alone, with no app behind it
-                self.assertEqual(tick(29), "Restarting in 1 s")
+                self.assertEqual(tick(29), "Rebooting in 1 s")
                 self.assertEqual(done, [])
                 tick()
         self.assertEqual(done, ["reboot"])
@@ -259,11 +259,11 @@ class PageTests(unittest.TestCase):
         with mock.patch.object(app, "_power", done.append):
             tick = self.countdown()
             app.paste_busy = True
-            self.assertEqual(tick(40), "Restarting when the copy is done")
+            self.assertEqual(tick(40), "Rebooting when the copy is done")
             app.paste_busy, app._missing_job = False, NS(state="running")
-            self.assertEqual(tick(40), "Restarting when the install is done")
+            self.assertEqual(tick(40), "Rebooting when the install is done")
             app._missing_job = None
-            self.assertEqual(tick(), "Restarting in 29 s")
+            self.assertEqual(tick(), "Rebooting in 29 s")
             tick(29)
         self.assertEqual(done, ["reboot"])
 
@@ -274,7 +274,7 @@ class PageTests(unittest.TestCase):
                 mock.patch.object(app, "confirm", lambda title, *a, **k: asked.append(title)):
             app._needs_reboot()
             acts[0]()
-        self.assertEqual(asked, ["Restart?"])
+        self.assertEqual(asked, ["Reboot?"])
 
     def test_command_list_follows_the_switches(self):
         app = self.app

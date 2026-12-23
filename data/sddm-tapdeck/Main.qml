@@ -63,11 +63,11 @@ Rectangle {
         sheet.open("Desktop", rows, function(i) { root.session = i })
     }
     function pickPower() {
-        sheet.open("Power", [{ text: "Restart", off: !sddm.canReboot }, { text: "Power off", off: !sddm.canPowerOff }],
+        sheet.open("Power", [{ text: "Reboot", off: !sddm.canReboot }, { text: "Shut down", off: !sddm.canPowerOff }],
                    function(i) {
             var off = i === 1
-            sheet.open(off ? "Power off now?" : "Restart now?",
-                       [{ text: off ? "Yes, power off" : "Yes, restart", danger: true }],
+            sheet.open(off ? "Shut down now?" : "Reboot now?",
+                       [{ text: off ? "Yes, shut down" : "Yes, reboot", danger: true }],
                        function() { if (off) sddm.powerOff(); else sddm.reboot() })
         })
     }

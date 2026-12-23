@@ -95,7 +95,7 @@ def checks():
 def page(app):
     p = app.pal
     s = app.s
-    app.header("PocketTerm35 setup")
+    app.header("PocketTerm setup")
     area = app.scroll()
     f = area.inner
     path = find_setup(s["setup_script"])
@@ -154,7 +154,7 @@ def page(app):
 
         Button(f, p, "Run setup in terminal", icon="term", kind="primary", font=app.f_key, height=68,
                width=300, command=lambda: app.confirm(
-                   "Run PocketTerm35 setup?",
+                   "Run the setup script?",
                    "It changes boot config, desktop and network settings. Every changed file is backed up "
                    "as <file>.pocketterm-bak. You'll be asked for your password in the terminal.",
                    "Run", run)).pack(fill="x", pady=(0, 4))

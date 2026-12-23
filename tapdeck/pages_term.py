@@ -197,8 +197,8 @@ class TerminalPage:
                 a.go("missing", req=req)
             acts.append(("Install what it misses", "normal", offer))
         if s is not None:
-            acts.append(("Close this session" if s.alive else "Remove this tab", "danger", lambda: a.term_close(s)))
-        a.sheet("Terminal", "Apps from the menu open here. ⋯ → desktop terminal opens a normal one.", acts)
+            acts.append(("Close tab", "danger", lambda: a.term_close(s)))
+        a.sheet("Terminal", "Apps from the menu open here. “Open this in the desktop's terminal” opens a normal one.", acts)
 
     def _elevate(self):
         """Run as root: in a shell, become root right here (sudo -i asks for the password in the

@@ -301,7 +301,7 @@ class PhoneTests(Phone):
                     self.assertNotIn(t, text)
         with mock.patch("tapdeck.fan.find", lambda: {"hwmon": None, "cooling": None}):
             vars(a).pop("_fan_there", None)
-            self.assertEqual([x for q in ("fan", "setup.sh", "pocketterm") for x in a.search_actions(q) if x[1] in ("Fan", "PocketTerm35 setup")], [])
+            self.assertEqual([x for q in ("fan", "setup.sh", "pocketterm") for x in a.search_actions(q) if x[1] in ("Fan", "PocketTerm setup")], [])
         titles = []
         for i in range(5):
             a.welcome(i)
