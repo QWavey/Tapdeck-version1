@@ -92,7 +92,7 @@ heal() {   # $1 = attempt number; 1 = no use in trying again
         say "Waiting for another installer to finish"
         sleep 20
     fi
-    if has 'is not valid yet'; then
+    if has 'is not valid yet|not live until'; then          # apt itself, and sqv, its signature checker
         say "Setting the clock from the internet"
         timedatectl set-ntp true >/dev/null 2>&1; systemctl restart systemd-timesyncd >/dev/null 2>&1; sleep 12
     fi
@@ -102,15 +102,16 @@ heal() {   # $1 = attempt number; 1 = no use in trying again
         [ -n "${AUTOREMOVE:-}" ] && more apt-get $O -y autoremove >/dev/null      # only when you chose that
     fi
     bad=$(grep -iE 'unexpected end of file|corrupt|not a debian format|lzma error|unable to decompress|cannot access archive|unexpected size|dpkg-deb: error' "$OUT" 2>/dev/null | grep -oE '/var/cache/apt/archives/[^ :'"'"'"]+\.deb' | sort -u)
-    if [ -n "$bad" ] || has 'dpkg-deb: error|not a debian format archive|corrupted filesystem tarfile|unexpected end of file or stream'; then
+    # (a "broken pipe" only means that dpkg stopped reading, e.g. because of a file conflict: the download is fine)
+    if [ -n "$bad" ] || grep -iE 'dpkg-deb: error|not a debian format archive|corrupted filesystem tarfile|unexpected end of file or stream' "$OUT" 2>/dev/null | grep -qvi 'broken pipe'; then
         say "A download was damaged: fetching it again"
-        [ -n "$bad" ] && echo "$bad" | xargs -r rm -f
-        apt-get clean
+        # only the damaged files; all of them when none is named, or when that did not help
+        if [ -n "$bad" ] && [ "$1" -lt 2 ]; then echo "$bad" | xargs -r rm -f; else apt-get clean; fi
     fi
     if has 'hash sum mismatch|unexpected size|mirror sync in progress|404 +not found|failed to fetch|unable to fetch'; then
         say "The package lists are out of date: loading them again"
         rm -rf "$LISTS"/partial/*
-        [ "$1" -ge 2 ] && online && lists_aside && apt-get clean
+        [ "$1" -ge 2 ] && online && lists_aside      # the finished downloads stay: on weak Wi-Fi they are precious
         if more apt_update >/dev/null || only_extra_failed; then
             rm -rf "$LISTS.tapdeck"
         else                           # the connection broke off: the old lists are better than none
@@ -122,11 +123,11 @@ heal() {   # $1 = attempt number; 1 = no use in trying again
         extra="-o Dpkg::Options::=--force-overwrite"
     fi
     if [ "$1" -ge 2 ] && [ -n "$(broken)" ]; then no_services; fi
-    if [ -n "$(broken)" ] || has 'dpkg was interrupted|dpkg --configure -a|returned an error code|errors were encountered'; then
+    if [ -n "$(broken)" ] || has 'dpkg was interrupted|dpkg --configure -a|dpkg returned an error code|errors were encountered'; then
         say "Finishing half-installed packages"
         more dpkg --force-confdef --force-confold --configure -a
     fi
-    if [ -n "$(broken)$extra" ] || has 'unmet dependencies|fix-broken install|held broken packages|returned an error code'; then
+    if [ -n "$(broken)$extra" ] || has 'unmet dependencies|fix-broken install|held broken packages|dpkg returned an error code'; then
         say "Repairing dependencies"
         more apt-get $O $extra -y -f install
     fi
@@ -182,11 +183,16 @@ __INNER__
 TAPDECK_INNER_END
     echo "__KIND__" > "$D/kind"
     : > "$L"; chmod 644 "$L" "$D/kind"
-    KEEP=
-    [ -d /run/systemd/system ] && command -v systemd-inhibit >/dev/null 2>&1 && \
+    KEEP= SD=${TAPDECK_SYSTEMD:-/run/systemd/system}     # (the variable is for the tests)
+    [ -d "$SD" ] && command -v systemd-inhibit >/dev/null 2>&1 && \
         KEEP="systemd-inhibit --what=sleep:idle --who=Tapdeck --why=Updating --mode=block"
+    # Out of the desktop's own group of processes: logging out ends everything in there, root's programs too.
+    # Tried out first, so that a systemd-run that does not work here can't stop the update from starting.
+    SCOPE="systemd-run --scope --quiet --collect --slice=system.slice --"
+    [ -d "$SD" ] && command -v systemd-run >/dev/null 2>&1 && \
+        $SCOPE true >/dev/null 2>&1 </dev/null && KEEP="$SCOPE $KEEP"
     TAPDECK_RUN_DIR="$D" setsid $KEEP bash "$D/tapdeck-run.sh" >> "$L" 2>&1 </dev/null &
-    for _ in $(seq 50); do [ -s "$D/pid" ] || [ -s "$D/rc" ] && break; sleep 0.1; done
+    for _ in $(seq 150); do [ -s "$D/pid" ] || [ -s "$D/rc" ] && break; sleep 0.1; done
 fi
 P=$(cat "$D/pid" 2>/dev/null)
 if [ -n "$P" ]; then tail -s 0.3 -n +1 -f --pid="$P" "$L"; else cat "$L"; fi
@@ -204,7 +210,7 @@ def detached(inner, kind="update", run_dir=RUN_DIR):
 def build_script(full=True, autoremove=True, clean=True, run_dir=RUN_DIR):
     """The update as a root script. Defaults = apt update && apt full-upgrade -y &&
     apt autoremove -y && apt clean. Every step repairs what it can and goes on."""
-    mode = "full-upgrade" if full else "upgrade"
+    mode = "full-upgrade" if full else "upgrade --with-new-pkgs"      # what `apt upgrade` does: new kernels come too
     steps = [("Refreshing package lists", "refresh_lists || exit $?     # apt-get update"),
              ("Upgrading packages" if full else "Upgrading packages (safe mode)",
               f"try_apt apt-get $O -y {mode} || {{ rc=$?; only_stuck {mode} || exit $rc; }}")]
@@ -302,10 +308,11 @@ APT_PROBLEMS = [
      "Some packages don't fit together right now. Use Advanced → Repair, or wait a day for the mirror to catch up."),
     (("no space left on device",), "disk",
      "The storage is full. Free some space (Advanced → clean, or delete files), then try again."),
-    (("is not valid yet",), "clock",
+    (("is not valid yet", "not live until"), "clock",
      "The clock is wrong, so the package lists look like they come from the future. Connect to the internet so "
      "the time syncs, then try again."),
-    (("expkeysig", "no_pubkey", "signatures were invalid", "is not signed"), "key",
+    (("expkeysig", "no_pubkey", "signatures were invalid", "is not signed", "sqv returned an error code",
+      "signature verification failed", "needed to verify signature"), "key",
      "The repository's signing key is expired or missing. Install the current key (kali-archive-keyring) and "
      "try again."),
     (("hash sum mismatch", "file has unexpected size", "mirror sync in progress"), "mirror",
@@ -355,7 +362,7 @@ def parse_upgradable(lines):
 def reboot_required():
     return os.path.exists("/var/run/reboot-required")
 
-SUMMARY_RE = re.compile(r"(\d+) upgraded, (\d+) newly installed, (\d+) to remove")
+SUMMARY_RE = re.compile(r"(\d+) upgraded, (\d+) newly installed, (\d+) to remove(?: and (\d+) not upgraded)?")
 
 
 class UpdateJob:
@@ -372,6 +379,7 @@ class UpdateJob:
         self.log = []
         self.upgraded = None
         self.removed = None
+        self.held = 0              # updates apt left out in its last try
         self.started = time.time()
         self.labels = {}
         self.kind = "update"       # update | check | repair
@@ -438,17 +446,20 @@ class UpdateJob:
             m = SUMMARY_RE.search(line)
             if m:
                 label = self.labels.get(self.step, "")
+                # the first try names everything, later ones only what is left: the largest number counts
                 if label.startswith("Upgrading"):
-                    self.upgraded = int(m.group(1)) + int(m.group(2))
+                    self.upgraded = max(self.upgraded or 0, int(m.group(1)) + int(m.group(2)))
+                    self.held = int(m.group(4) or 0)
                 elif label.startswith("Removing"):
-                    self.removed = int(m.group(3))
+                    self.removed = max(self.removed or 0, int(m.group(3)))
             elif line.strip() and not line.startswith(("Reading", "Building", "Hit:", "Get:", "Ign:")):
                 self.detail = line.strip()[:120]
         self._notify()
 
-    def finish(self, rc):
+    def finish(self, rc, when=None):
+        """when: the time it ended, for a run that ended while Tapdeck was closed."""
         self.state = "done" if rc == 0 else "failed"
-        self.finished = time.time()
+        self.finished = when or time.time()
         if rc != 0:
             errs = [l for l in self.log if l.startswith(("E:", "W:", "dpkg:")) or "error" in l.lower()]
             raw = (errs[-1] if errs else (self.log[-1] if self.log else f"exit code {rc}"))[:160]
@@ -484,6 +495,9 @@ class UpdateJob:
         if self.partial:
             res.append("Not finished: " + ", ".join(self.partial[:5]) + ("…" if len(self.partial) > 5 else "") +
                        ". Everything else is up to date; the next update tries again.")
+        if self.held and self.state == "done" and not self.partial:
+            res.append(f"{self.held} update{'s' if self.held != 1 else ''} held back: not installable right now "
+                       "without removing or changing other packages.")
         if self.warning:
             res.append(self.warning)
         if self.repairs and self.state == "done":

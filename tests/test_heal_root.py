@@ -132,6 +132,7 @@ class HealTests(unittest.TestCase):
         self.assertEqual((self.version("td-lib"), self.version("td-a")), ("ii 2", "ii 2"), self.log(job))
         self.assertTrue(job.repairs)
         self.assertEqual(job.partial, [])
+        self.assertEqual(job.upgraded, 2, "not the 0 of the last try")
 
     def test_service_that_cannot_start(self):
         self.install(self.deb("td-svc", "1"))
@@ -147,6 +148,15 @@ class HealTests(unittest.TestCase):
         job = self.update()
         self.assertEqual(job.state, "done", self.log(job))
         self.assertEqual(self.version("td-new"), "ii 2", self.log(job))
+        self.assertNotIn("damaged", " ".join(job.repairs))
+
+    def test_safe_mode_installs_new_packages(self):
+        self.install(self.deb("td-meta", "1"))
+        self.deb("td-kernel", "2")
+        self.deb("td-meta", "2", depends="td-kernel")
+        job = self.update(updater.build_script(full=False, autoremove=False))
+        self.assertEqual(job.state, "done", self.log(job))
+        self.assertEqual((self.version("td-meta"), self.version("td-kernel")), ("ii 2", "ii 2"), self.log(job))
 
     def test_missing_dependency(self):
         self.deb("td-dep", "1")
@@ -219,6 +229,9 @@ class HealTests(unittest.TestCase):
         os.killpg(p.pid, 9)                     # Tapdeck (and its pipe) is gone, dpkg is in the middle
         p.stdout.close()
         self.assertEqual(updater.running(), "update")
+        if os.path.isdir("/run/systemd/system"):        # a real system: not in the desktop's group of processes
+            with open("/run/tapdeck/pid") as pid, open(f"/proc/{pid.read().strip()}/cgroup") as fh:
+                self.assertIn("/system.slice/", fh.read())
         job, done = updater.UpdateJob(), []
         updater.follow(job.feed, done.append)
         for _ in range(300):

@@ -114,6 +114,8 @@ def _kiosk_note():
         return "starts after you log out and back in"       # Wayland: GNOME looks for new ones at login only
     state = re.search(r"State:\s*(.+)", out)
     state = state.group(1).strip().upper() if state else ""
+    if state in ("INACTIVE", "DISABLED", "INITIALIZED"):     # GNOME's main switch: by hand, or after a crash
+        return "switched off in GNOME: turn this switch off and on again"
     running = re.search(r"Version:\s*(\d+)", out)
     if (running and int(running.group(1))) != _kiosk_version(_kiosk_dest()):
         # GNOME still has the copy from before the update (or refused that one)
@@ -304,6 +306,12 @@ def _autologin_off(own, last, sed):
             f"[ ! -f \"$f\" ] || sed -i --follow-symlinks -E {shlex.quote(sed)} \"$f\" || exit 1; done")
 
 
+def _autologin_on(own, last, sed, body):
+    """Root script: our file. `last` is read after it, and there even an empty "User=" would win: commented out."""
+    return (f"{{ [ ! -f {last} ] || sed -i --follow-symlinks -E {shlex.quote(sed)} {last}; }} && "
+            f"mkdir -p {os.path.dirname(own)} && printf %s {shlex.quote(body)} > {own}")
+
+
 def autologin_script(dm, on, user, session=None):
     """Root script that turns automatic login on or off for `user`."""
     if not USER_RE.match(user or ""):
@@ -316,14 +324,17 @@ def autologin_script(dm, on, user, session=None):
             return _autologin_off(SDDM_FILE, SDDM_CONF,
                                   r"/^\s*\[Autologin\]/,/^\s*\[/ s/^\s*User\s*=\s*\S/#off-by-tapdeck &/")
         body = f"[Autologin]\nUser={user}\n" + (f"Session={session}.desktop\n" if session else "") + "Relogin=false\n"
-        return f"mkdir -p /etc/sddm.conf.d && printf %s {q(body)} > {q(SDDM_FILE)}"
+        keys = "User|Session" if session else "User"
+        return _autologin_on(SDDM_FILE, SDDM_CONF, r"/^\s*\[Autologin\]/,/^\s*\[/ s/^\s*(" + keys +
+                             r")\s*=/#off-by-tapdeck &/", body)
     if dm == "lightdm":
         if not on:
             return _autologin_off(LIGHTDM_FILE, LIGHTDM_CONF, r"s/^\s*autologin-user\s*=\s*\S/#off-by-tapdeck &/")
         body = (f"[Seat:*]\nautologin-user={user}\nautologin-user-timeout=0\n"
                 + (f"autologin-session={session}\n" if session else ""))
-        return (f"mkdir -p /etc/lightdm/lightdm.conf.d && printf %s {q(body)} > {q(LIGHTDM_FILE)} && "
-                f"(getent group autologin >/dev/null && gpasswd -a {q(user)} autologin >/dev/null || true)")
+        keys = "user|session" if session else "user"
+        return (_autologin_on(LIGHTDM_FILE, LIGHTDM_CONF, r"s/^\s*autologin-(" + keys + r")\s*=/#off-by-tapdeck &/", body) +
+                f" && (getent group autologin >/dev/null && gpasswd -a {q(user)} autologin >/dev/null || true)")
     if dm == "gdm":
         f = q(GDM_FILE)
         drop = f"sed -i -E '/^#?\\s*AutomaticLogin(Enable)?\\s*=/d' {f}"

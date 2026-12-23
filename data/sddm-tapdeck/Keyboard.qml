@@ -5,6 +5,7 @@ import QtQuick 2.15
 Rectangle {
     id: kb
     property var look
+    property bool ready: true             // false: it only just appeared, the tap was meant for what was there
     property bool german: false           // Z and Y swapped
     property int page: 0                  // 0 letters, 1 signs, 2 more signs
     property int shift: 0                 // 0 off, 1 for the next letter, 2 locked
@@ -61,6 +62,8 @@ Rectangle {
     property real lastShift: 0
 
     function press(id, x, y) {
+        if (!ready)
+            return
         var at = keyAt(x, y).split(":")
         var key = rows[at[0]][at[1]]
         fingers[id] = at.join(":")
@@ -91,7 +94,8 @@ Rectangle {
         var act = rows[at[0]][at[1]] ? rows[at[0]][at[1]].act : ""
         delete fingers[id]
         refresh()
-        again.stop()
+        if (act === "erase")                          // another finger may lift while this one still erases
+            again.stop()
         if (act === "enter")                          // on release: the key moves away under the finger
             enter()
         else if (act === "hide")
