@@ -54,7 +54,9 @@ class GnomeExtension:
         name = f"'{self.uuid}'"
         change = (f'case "$l" in *"{name}"*) exit 0;; *"[]") l="[{name}]";; *) l="${{l%]}}, {name}]";; esac'
                   if value == "off" else f'l=$(printf %s "$l" | sed "s/{name}, //; s/, {name}//; s/{name}//")')
-        return ["sh", "-c", f'l=$(gsettings get {self.LIST}) || exit 1\n{change}\ngsettings set {self.LIST} "$l"']
+        # read again: gsettings says "done" even when it could not save (at logout), and the dock must come back
+        check = "" if value == "off" else f'\ncase "$(gsettings get {self.LIST})" in *"{name}"*) exit 1;; esac'
+        return ["sh", "-c", f'l=$(gsettings get {self.LIST}) || exit 1\n{change}\ngsettings set {self.LIST} "$l"{check}']
 
 
 class XfSetting:

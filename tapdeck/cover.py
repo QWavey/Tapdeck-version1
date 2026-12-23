@@ -109,6 +109,11 @@ class Cover:
     def _come_front(self):
         """Over an app that is in front, too."""
         app = self.app
+        ov = app.overlay
+        if ov is not None and (hasattr(ov, "hide") or hasattr(ov, "under")):
+            # quick panel and floating windows hold the touch screen. (First: a text field gets the keyboard back
+            # from them, and that is remembered next.)
+            app.close_overlay(animate=False)
         try:
             last = self.root.nametowidget(self.root.tk.call("focus", "-lastfor", "."))
         except (tk.TclError, KeyError):
@@ -116,10 +121,10 @@ class Cover:
         if last is not None and last is not self.root and not any(
                 w is not None and str(last).startswith(str(w)) for w in (self.win, self.prompt)):
             self.before = last
-        ov = app.overlay
-        if ov is not None and (hasattr(ov, "hide") or hasattr(ov, "under")):
-            app.close_overlay(animate=False)     # quick panel and floating windows hold the touch screen
-        self.was_aside = self.was_aside or bool(getattr(app, "_aside", False))
+        # behind an app: one opened here, or one you went to with the desktop's own switching (without "on top"
+        # a window that has lost the keyboard is behind another one)
+        self.was_aside = self.was_aside or bool(getattr(app, "_aside", False)) or (
+            self.win is None and self.prompt is None and not app.s["on_top"] and not getattr(app, "_focused", True))
         try:
             self.root.deiconify()
             self.root.attributes("-topmost", True)
@@ -154,6 +159,19 @@ class Cover:
             self.root.lower()
         except tk.TclError:
             pass
+        if not self.app.preview:
+            self.app.bg(self.app.windows.listing, self._hand_over)
+
+    def _hand_over(self, res):
+        """The app in front gets the keyboard too: lowering a window does not move it there."""
+        app = self.app
+        if self.open() or not (getattr(app, "_aside", False) and app._aside_cover) or len(res) != 2 or res[0] is None:
+            return
+        there = next((w for w in res[0] if not w["minimized"]), None)
+        if there is None:
+            app.come_front()                     # it was closed meanwhile
+        else:
+            app.bg(lambda: app.windows.activate(there))
 
     def _frame(self, bg):
         f = tk.Frame(self.root, bg=bg)
@@ -415,10 +433,10 @@ class Cover:
         if self.mode in ("saver", "off"):
             self.wake()
             return
+        if self.prompt is not None:
+            return
         if getattr(self.app, "paste_busy", False) and self.app.s["power_button"] in ("poweroff", "reboot"):
             self.show_prompt()                   # files are being copied: ask first
-            return
-        if self.prompt is not None:
             return
         what = self.app.s["power_button"]
         if what in ("poweroff", "reboot", "sleep") and not (what != "sleep" and self.app.update_running()):

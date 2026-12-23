@@ -69,6 +69,11 @@ function override(obj, name, make) {
     };
 }
 
+// Tapdeck keeps this file while its lock screen is on (cover.py).
+function isLocked() {
+    return GLib.file_test(GLib.build_filenamev([GLib.get_user_runtime_dir(), 'tapdeck-locked']), GLib.FileTest.EXISTS);
+}
+
 // ---------------------------------------------------------------- the parts, each with on() and off()
 
 // Touch swipes from the screen edges. The shell keeps its gestures on the stage as Clutter actions
@@ -209,10 +214,22 @@ class Banners {
 class Popups {
     constructor(switcher, workspaces) {
         this._targets = [];
-        if (switcher)       // false = "could not show": the shell then drops the popup
-            this._targets.push([switcher.SwitcherPopup.prototype, 'show', () => () => false]);
-        if (workspaces)
-            this._targets.push([workspaces.WorkspaceSwitcherPopup.prototype, 'display', () => () => {}]);
+        if (switcher) {     // false = "could not show": the shell then drops the popup
+            // the keyboard layout (Super+Space) and the displays (Super+P) switch in the same kind of popup
+            this._targets.push([switcher.SwitcherPopup.prototype, 'show', show => function (...args) {
+                return /^(InputSource|SwitchMonitor)Popup$/.test(this.constructor.name) ? show.apply(this, args) : false;
+            }]);
+        }
+        if (workspaces) {   // gone at once: the shell holds back its workspaces as long as the popup exists
+            this._targets.push([workspaces.WorkspaceSwitcherPopup.prototype, 'display', () => function () {
+                this.destroy();
+            }]);
+        }
+        // Tapdeck's lock screen: no way round it to another workspace
+        this._targets.push([Main.wm, 'actionMoveWorkspace', move => function (...args) {
+            if (!isLocked())
+                move.apply(this, args);
+        }]);
         this._targets.push([Main.wm._workspaceAnimation, 'animateSwitch',
             () => (_from, _to, _direction, done) => done()]);
     }
@@ -466,6 +483,11 @@ export default class TapdeckKiosk extends Extension {
     _sync() {
         // when in doubt: a normal desktop
         this._mode = attempt('find the window', () => this._look()) ?? 'away';
+        // minimised or another app raised with a key (Super+H, Super+1): the lock screen comes back
+        if (this._mode !== 'front' && this._windows.size && attempt('look for the lock', isLocked)) {
+            attempt('keep the lock in front', () => Main.activateWindow(this._window ?? [...this._windows.keys()][0],
+                global.display.get_current_time_roundtrip()));
+        }
         const {on_top: onTop, bars_in_apps: barsInApps, shift_enter: shiftEnter} = this._settings;
         const front = this._mode === 'front';
         const app = this._mode === 'app' && onTop;

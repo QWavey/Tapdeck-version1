@@ -360,6 +360,35 @@ def main():
     apps.pop().kill()
     check("app closed: Tapdeck in front", wait("front", lambda: status()["mode"] == "front", 5))
 
+    print("== workspaces and the lock screen")
+    here = js("global.workspace_manager.get_active_workspace_index()")
+    move = "(ws => { Main.wm.actionMoveWorkspace(ws); return true; })(global.workspace_manager.get_workspace_by_index(%d))"
+    js("(Main.wm._showWorkspaceSwitcher?.(global.display, null, {get_name: () => 'switch-to-workspace-down', "
+       "is_reversed: () => false}), true)")
+    time.sleep(1)
+    check("a workspace key leaves no hidden popup behind", js("!Main.wm._workspaceSwitcherPopup"))
+    js(move % here)
+    js(f"(Main.activateWindow({DECK_WINDOW}), true)")
+    wait("front", lambda: status()["mode"] == "front", 5)
+    js("(global.workspace_manager.append_new_workspace(false, global.get_current_time()), true)")
+    lock = os.path.join(os.environ["XDG_RUNTIME_DIR"], "tapdeck-locked")
+    open(lock, "w").close()                              # what Tapdeck does when its lock screen comes on
+    here = js("global.workspace_manager.get_active_workspace_index()")
+    last = js("global.workspace_manager.get_n_workspaces()") - 1
+    js(move % last)
+    time.sleep(1)
+    check("locked: no way to another workspace", last != here and status()["mode"] == "front" and
+          js("global.workspace_manager.get_active_workspace_index()") == here, str(status()))
+    js(f"({DECK_WINDOW}.minimize(), true)")
+    check("locked: minimised, it comes back", wait("front", lambda: status()["mode"] == "front" and
+          not js(DECK_WINDOW + ".minimized"), 5), str(status()))
+    os.remove(lock)
+    js(move % last)
+    check("not locked: the key works", wait("moved", lambda: js(
+        "global.workspace_manager.get_active_workspace_index()") == last, 5))
+    js(f"(Main.activateWindow({DECK_WINDOW}), true)")
+    check("... and Tapdeck is back", wait("front", lambda: status()["mode"] == "front", 5), str(status()))
+
     print("== Tapdeck gets killed")
     deck.send_signal(signal.SIGKILL)
     deck.wait()

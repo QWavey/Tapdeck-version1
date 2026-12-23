@@ -59,7 +59,7 @@ class Card(Pressable):
         super()._down(e)
 
     def _tap(self):
-        # where the finger was counts only for a real tap: Enter on the marked card always opens it
+        # where the finger was counts only for a real tap: Enter on the marked card always opens it (KeyNav.press)
         if Pressable.last_tap is self and self._x > self.winfo_width() - CLOSE:
             self.on_close()
         elif not self.closing:
@@ -116,7 +116,8 @@ class Switcher:
         grip.pack(fill="x")
         grip.bind("<Configure>", lambda e: (grip.delete("all"), grip.create_line(0, 1, e.width, 1, fill=p["acc"], width=2), round_rect(
             grip, e.width / 2 - 28, 9, e.width / 2 + 28, 14, 3, fill=p["mut"], outline="")))
-        grip.bind("<ButtonRelease-1>", lambda e: self.close())
+        # (the finger that just swiped the sheet up can be lifted here)
+        grip.bind("<ButtonRelease-1>", lambda e: None if Pressable.gestures and Pressable.gestures.was_drag() else self.close())
         head = tk.Frame(win, bg=p["bg"])
         head.pack(fill="x", padx=14, pady=(2, 8))
         cv = tk.Canvas(head, width=34, height=34, bg=p["bg"], highlightthickness=0)
@@ -161,17 +162,23 @@ class Switcher:
         if self.alive():
             if self.wins is not None:
                 self.render()                     # a tab ended, minutes passed
+            if not self._busy and time.monotonic() - self._read > 3:
+                self.fetch()                      # a slow app is gone at last, or a new window is there
             self.app.root.after(1000, self._tick)
 
     # ------------------------------------------------------------ what is there
     def fetch(self):
         win = self.win
+        self._busy, self._read = True, time.monotonic()
 
         def done(res):
+            self._busy = False
             if self.win is not win or not self.alive():
                 return
-            found, self.note = res if len(res) == 2 else (None, windows.NOT_KNOWN)     # (3: it failed)
-            self.wins = found or []
+            found, note = res if len(res) == 2 else (None, windows.NOT_KNOWN)     # (3: it failed)
+            if found is None and self.wins:
+                return                            # one slow answer: what we know is better than nothing
+            self.wins, self.note = found or [], note
             if self.spin is not None:
                 self.spin.destroy()
                 self.spin = None
@@ -349,11 +356,11 @@ def on_key(app, e):
         return False
     if not app.s["shift_enter"] or app.cover.open() or (app.overlay is not None and isinstance(e.widget, (tk.Entry, tk.Text))):
         return False
-    now = time.monotonic()
-    last, app._windows_key = getattr(app, "_windows_key", 0.0), now
-    if now - last > 0.4:                          # (a key held down repeats)
+    now, nav = time.monotonic(), app.keynav
+    (last, t), up = nav._held, nav._up
+    nav._held, nav._up = (e.keysym, now), None    # Shift goes up first: Enter must not press a card
+    if last != e.keysym or now - t >= 1.0 or (up is not None and not 0 <= e.time - up < 4):     # (held down it repeats)
         toggle(app, keys=True)
-    app.keynav._held, app.keynav._up = (e.keysym, now), None    # Shift goes up first: Enter must not press a card
     return True
 
 

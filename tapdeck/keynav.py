@@ -75,9 +75,13 @@ class KeyNav:
 
     def candidates(self):
         res = []
+        # the closed quick panel is only 2 px high, but what is in it still counts as shown
+        parked = getattr(self.app, "_quick", None)
 
         def walk(w):
             for c in w.winfo_children():
+                if c is parked:
+                    continue
                 if isinstance(c, Pressable) and c.command and c.winfo_ismapped() and self._on_screen(c):
                     res.append(c)
                 walk(c)
@@ -193,6 +197,7 @@ class KeyNav:
     def press(self):
         if self._valid() and self.focus.command:
             w = self.focus
+            w._x = 0                             # where a finger was before doesn't count (the X of a window card)
             self._press_sound()
             w.press_t = 1.0
             w.redraw()
