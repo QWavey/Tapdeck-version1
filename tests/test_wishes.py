@@ -538,7 +538,11 @@ class InstallWhatIsMissingTests(AppTests):
 
     def test_script_that_needs_programs(self):
         a = self.app
-        self.script().run()
+        page = self.script()
+        page.spec["runnable"] = False                              # (a copy from a USB stick)
+        page.run()
+        with mock.patch("tapdeck.scripts.allow"):
+            self.button("Allow and run", a.overlay).command()
         self.button("Install what is missing", a.overlay).command()
         req = self.page()
         self.assertEqual(([i.package for i in req.items], [w.name for w in req.unknown]), (["arp-scan"], ["no-such-thing"]))

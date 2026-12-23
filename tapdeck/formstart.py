@@ -53,7 +53,8 @@ class RunMixin:
                 self.toast(f"That did not work: {exc.strerror or exc}")
                 return
             spec["runnable"] = True
-            go()
+            if self.script_ready(spec, go, again):       # (it may lack a program as well)
+                go()
         if not spec["runnable"]:
             self.confirm("Allow it to run?", f"{os.path.basename(path)} is not marked as a program yet. Only allow scripts you know.",
                          "Allow and run", allow)
