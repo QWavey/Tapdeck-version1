@@ -113,6 +113,37 @@ class NoWindowTests(unittest.TestCase):
             self.assertIn(word, got[2])
 
 
+@unittest.skipUnless(os.name == "posix", "needs bash and Linux tools")
+class KeyTests(unittest.TestCase):
+    """The repair for Kali's signing key takes nothing but Kali's keys."""
+    KALI = "827C8569F2518CC677FECA1AED65462EC8D5E4C5"
+
+    def run_with(self, prints, loads=True):
+        import subprocess
+        from tapdeck.pages_conn import KEY_SCRIPT
+        with tempfile.TemporaryDirectory() as d:
+            listing = "".join(f"pub:-:4096:1:X:1:::-:::scESC::::::23::0:\nfpr:::::::::{f}:\nsub:-:4096:1:Y:1::::::e::::::23:\nfpr:::::::::SUB{n}:\n"
+                              for n, f in enumerate(prints))
+            for name, text in (("wget", 'while [ "$1" != -O ]; do shift; done; echo data > "$2"' if loads else "exit 4"),
+                               ("gpg", f"cat <<'X'\n{listing}X")):
+                with open(os.path.join(d, name), "w") as fh:
+                    fh.write("#!/bin/bash\n" + text + "\n")
+                os.chmod(os.path.join(d, name), 0o755)
+            target = os.path.join(d, "ring.gpg")
+            r = subprocess.run(["bash", "-c", KEY_SCRIPT], capture_output=True, text=True,
+                               env=dict(os.environ, PATH=d + ":" + os.environ["PATH"], TAPDECK_KEYRING=target))
+            return r.returncode, r.stdout, os.path.exists(target)
+
+    def test_only_known_keys(self):
+        self.assertEqual(self.run_with([self.KALI]), (0, "", True))
+        self.assertEqual(self.run_with([self.KALI, "44C6513A8E4FB3D30875F758ED444FF07D8D0BF6"]), (0, "", True))
+        for prints in (["A" * 40], [self.KALI, "A" * 40], []):
+            rc, said, there = self.run_with(prints)
+            self.assertEqual((rc, there), (1, False), prints)
+            self.assertIn("Nothing was changed", said)
+        self.assertEqual(self.run_with([self.KALI], loads=False)[::2], (1, False))
+
+
 @unittest.skipUnless(HAVE_TK, "needs Tk with a display")
 class WindowBugTests(unittest.TestCase):
     def setUp(self):
@@ -144,6 +175,25 @@ class WindowBugTests(unittest.TestCase):
                 return
             self.pump(0.05)
         self.fail("never: " + what)
+
+    def test_restart_key_leaves_the_lock_alone(self):
+        app = self.app
+        with mock.patch.object(app, "_restart") as again:
+            app.cover.lock_now()
+            self.pump(0.3)
+            for seq in ("<Control-Alt-r>",):
+                self.root.event_generate(seq)
+            again.assert_not_called()
+            app.cover.unlock()
+
+    def test_the_night_counts_for_the_password(self):
+        from tapdeck import cover
+        app = self.app
+        app.s.set("saver_lock", True)
+        app.cover.show_saver()
+        with mock.patch.object(cover, "awake_clock", lambda: app.cover.since + 8 * 3600):
+            self.assertTrue(app.cover.will_lock())
+        app.cover.wake()
 
     def test_a_row_drawn_too_early_keeps_its_height(self):
         from tapdeck.ui import Row

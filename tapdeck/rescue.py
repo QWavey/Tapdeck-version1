@@ -169,7 +169,11 @@ def restart_running(extra_args=None):
         signal.signal(signal.SIGHUP, signal.SIG_IGN)       # typed in a Tapdeck terminal: survive its end
     except (ValueError, OSError):
         pass
-    _end(_running_holder())
+    holder = _running_holder()
+    from .cover import lock_file
+    if holder and holder != os.getpid() and os.path.exists(lock_file()):
+        return                       # locked: the key must not take the lock away for a moment (one that hangs restarts itself)
+    _end(holder)
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     subprocess.Popen(restart_command(extra_args), cwd=here, start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

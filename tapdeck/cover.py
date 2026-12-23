@@ -18,6 +18,14 @@ CLOCK_SECONDS = 60          # the clock shows this long, then the screen turns o
 GRACE = 5                   # touched again right away: no password
 
 
+def awake_clock():
+    """Seconds, also those while the device was asleep (monotonic() stands still then: no password after a night)."""
+    try:
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    except (AttributeError, OSError):
+        return time.monotonic()
+
+
 def lock_file():
     return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or os.path.expanduser("~/.cache/tapdeck"), "tapdeck-locked")
 
@@ -214,14 +222,14 @@ class Cover:
         self.app._saver_on = True
         if self.win is not None:
             self.win.destroy()
-        self.mode, self.since = "saver", time.monotonic()
+        self.mode, self.since = "saver", awake_clock()
         self.win = f = self._frame("#000000")
         cv = tk.Canvas(f, bg="#000000", highlightthickness=0, bd=0, takefocus=1)
         cv.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.canvas, self.place_n = cv, 0
         cv.bind("<Configure>", lambda e: self._draw_clock(move=False))
         for w in (cv, f):                        # (f gets the taps on anything that opened under it)
-            w.bind("<ButtonRelease-1>", lambda e: self.wake() if not off or time.monotonic() - self.since > 0.6 else None)
+            w.bind("<ButtonRelease-1>", lambda e: self.wake() if not off or awake_clock() - self.since > 0.6 else None)
         if not self.locked and self.app.s["saver_lock"] and self.app.can_check_password():
             self._after("arm", GRACE * 1000, lambda: self._remember(True))     # a restart must not skip the password
         cv.bind("<KeyPress>", lambda e: (self.wake(), "break")[1])
@@ -266,7 +274,7 @@ class Cover:
             self.app.bg(lambda: self.app.screen.display_power(False))
 
     def will_lock(self):
-        return self.locked or (self.app.s["saver_lock"] and time.monotonic() - self.since > GRACE)
+        return self.locked or (self.app.s["saver_lock"] and awake_clock() - self.since > GRACE)
 
     def wake(self):
         """Touched (or the power button was pressed) while the saver was on."""

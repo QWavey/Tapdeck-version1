@@ -1553,7 +1553,7 @@ class Tapdeck(MainPages):
         when the window is frozen. A watchdog restarts a window that stopped responding."""
         for seq in ("<Control-Alt-r>", "<Control-Alt-R>"):
             try:
-                self.root.bind_all(seq, lambda e: self._restart(), add="+")
+                self.root.bind_all(seq, lambda e: None if self.cover.locked else self._restart(), add="+")
             except tk.TclError:
                 pass
         if self.preview or os.name != "posix":

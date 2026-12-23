@@ -198,7 +198,7 @@ class Asker:
                 answer(res)
                 app.root.after(120, self.next)
         self.now = (req, None)
-        self.show(req, run.title if run is not None else "A script", done)
+        self.show(req, "Script: " + run.title if run is not None else "A script", done)
         ov = app.overlay
         if ov is not None and self.now:
             self.now = (req, ov)

@@ -116,7 +116,7 @@ try_theme() {
     mkdir -p /var/lib/tapdeck/login-theme
     log=/var/lib/tapdeck/login-theme/try.log
     as=; id sddm >/dev/null 2>&1 && as="runuser -u sddm --"
-    $as env -i PATH=/usr/bin:/bin HOME=/tmp LANG=C.UTF-8 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    $as env -i PATH=/usr/bin:/bin HOME=/nonexistent QML_DISABLE_DISK_CACHE=1 LANG=C.UTF-8 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
         QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="default.debug=true" \
         timeout 20 "$G" --test-mode --theme "$1" > "$log" 2>&1 </dev/null &
     for _ in $(seq 80); do

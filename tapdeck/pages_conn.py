@@ -854,7 +854,7 @@ class BluetoothPage:
                 app.confirm(f"Code {code}", f"Does {name} show the same code? Confirm it there too.", "Yes, the same",
                             lambda: answer("yes"))
             elif kind == "accept":
-                app.confirm("Allow pairing?", f"{name} wants to pair with this device.", "Allow", lambda: answer("yes"))
+                app.confirm("Allow pairing?", f"A device nearby asks to pair. Allow it only when it is {name}.", "Allow", lambda: answer("yes"))
             elif kind == "show":
                 app.sheet(f"Code {code}", f"Type this code on {name}, then press Enter there.", [],
                           close_label="Cancel pairing")
@@ -913,14 +913,26 @@ class BluetoothPage:
 
 # ====================================================================== Update
 # its own folder (nobody else can put a file there), short time limits, and a reason when it fails
+# Only this file from Kali's own server, no mirror, and only when it holds nothing but Kali's keys: whoever gets a
+# key in here can install anything. (Fingerprints: https://www.kali.org/blog/new-kali-archive-signing-key/)
 KEY_SCRIPT = r"""d=$(mktemp -d) && cd "$d" || exit 1
 trap 'rm -rf "$d"' EXIT
-from=https://http.kali.org/kali/pool/main/k/kali-archive-keyring
-no() { echo "The key could not be downloaded. Check the internet connection and the clock, then try again."; exit 1; }
-deb=$(wget -q -T 20 -t 3 -O - "$from/" | grep -o 'kali-archive-keyring_[^"]*_all.deb' | sort -V | tail -n 1)
-[ -n "$deb" ] || no
-wget -q -T 20 -t 3 -O key.deb "$from/$deb" || no
-dpkg -i key.deb
+no() { echo "$1"; exit 1; }
+wget -q -T 20 -t 3 --max-redirect=0 -O key.gpg https://archive.kali.org/archive-keyring.gpg && [ -s key.gpg ] ||
+    no "The key could not be downloaded. Check the internet connection and the clock, then try again."
+known=" 827C8569F2518CC677FECA1AED65462EC8D5E4C5 44C6513A8E4FB3D30875F758ED444FF07D8D0BF6 "
+if command -v gpg >/dev/null 2>&1; then
+    found=$(GNUPGHOME="$d" gpg --batch --show-keys --with-colons key.gpg 2>/dev/null |
+        awk -F: '$1 == "pub" { main = 1 } $1 == "fpr" && main { print $10; main = 0 }')
+    [ -n "$found" ] || no "What was downloaded is not a key. Nothing was changed."
+    for f in $found; do
+        case $known in *" $f "*) ;; *) no "This is not a key of Kali that Tapdeck knows. Nothing was changed. Update Tapdeck first." ;; esac
+    done
+else
+    echo "603374c107a90a69d983dbcb4d31e0d6eedfc325  key.gpg" | sha1sum -c --status ||
+        no "This is not the key of Kali that Tapdeck knows. Nothing was changed. Update Tapdeck first."
+fi
+install -m 644 key.gpg "${TAPDECK_KEYRING:-/usr/share/keyrings/kali-archive-keyring.gpg}"
 """
 
 
