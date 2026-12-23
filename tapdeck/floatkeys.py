@@ -2,7 +2,8 @@
 
 While another program is in front, a small button waits at the right edge; it opens the keyboard, and the house
 on it leads back to Tapdeck. On PocketTerm OS that is the only way back by touch: with the keyboard switched off
-(or impossible) the button itself is the house. Both are
+(or impossible) the button itself is the house. So it is on KDE and XFCE with "Stay on top", where the panels are
+hidden (GNOME: the pill of Tapdeck's extension). Both are
 windows the window manager leaves alone (override-redirect), so a tap on them never takes the focus from the
 program below. The keys go there through XTEST, a part of X11 for exactly this (library: libxtst6)."""
 import ctypes
@@ -173,13 +174,21 @@ class FloatKeys:
                 self.keys = False                          # no libXtst
         return bool(self.keys)
 
+    def house(self):
+        """Is the button the way back when it does not open the keyboard? (Seen over programs on Wayland too: a
+        window without a frame stays above there.)"""
+        return self.app.ptos or bool(self.app.s["on_top"] and os.environ.get("DISPLAY") and
+                                     "GNOME" not in os.environ.get("XDG_CURRENT_DESKTOP", "").upper())
+
     def update(self):
         """The button is there only while another program is in front."""
         app = self.app
-        away = getattr(app, "_aside", False) or not getattr(app, "_focused", True)
+        aside = getattr(app, "_aside", False)
+        away = aside or not getattr(app, "_focused", True)
         kind = None
         if away and not app.cover.open() and not getattr(app, "_closing", False):
-            kind = "button" if self.wanted() and self.available() else "home" if app.ptos else None
+            # (on top, Tapdeck takes a lost focus back by itself: no house for that moment)
+            kind = "button" if self.wanted() and self.available() else "home" if app.ptos or aside and self.house() else None
         if kind is None:
             self._drop()
         elif self.win is None or not self.win.winfo_exists():

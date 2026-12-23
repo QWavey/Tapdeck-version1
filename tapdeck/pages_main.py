@@ -1188,7 +1188,7 @@ class MainPages(FormMixin, MissingMixin):
                 self.bg(osk.detect, osk_known)
         if self.float_keys.available():
             SwitchRow(f, p, "Keyboard over other programs", "a small button at the right edge opens Tapdeck's keyboard there. " + (
-                          "The house on it leads back here; off: the button itself is the house" if self.ptos else
+                          "The house on it leads back here; off: the button itself is the house" if self.float_keys.house() else
                           "The house on it leads back here"),
                       self.float_keys.wanted(), lambda v: (self.s.set("float_keys", "on" if v else "off"),
                                                            self.float_keys.update()),

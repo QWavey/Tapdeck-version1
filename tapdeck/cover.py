@@ -134,6 +134,7 @@ class Cover:
         self.was_aside = self.was_aside or bool(getattr(app, "_aside", False)) or (
             self.win is None and self.prompt is None and not app.s["on_top"] and not getattr(app, "_focused", True))
         app._aside = app._aside_cover = False    # the keys are for this now (was_aside remembers the app)
+        app.switch_keys()                        # (and no way past the lock screen with Alt+Tab)
         try:
             self.root.deiconify()
             self.root.attributes("-topmost", True)

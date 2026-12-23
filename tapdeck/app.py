@@ -205,7 +205,7 @@ class Tapdeck(MainPages):
             res = startup.follow_on_top(on, owner, full)
             if getattr(self, "guard", None):
                 with self._guard_lock:
-                    startup.follow_guarded(self.guard, on, full, res[0])
+                    startup.follow_guarded(self.guard, on, full, res[0], getattr(self, "_aside", False))
             return res
 
         def done(res):
@@ -222,6 +222,18 @@ class Tapdeck(MainPages):
                 self._desktop_bars()
         self.bg(work, done)
 
+    def switch_keys(self):
+        """XFCE with "Stay on top": Alt+Tab is off only while Tapdeck itself is in front, or you could be stuck in
+        an app. Called at every change; the last one that runs sees how it is then."""
+        from . import bars
+        if self.preview or not self.s["on_top"] or not getattr(self, "guard", None) or not bars.on_xfce():
+            return
+
+        def work():
+            with self._guard_lock:
+                self.startup.follow_guarded(self.guard, self.s["on_top"], True, "", getattr(self, "_aside", False))
+        self.bg(work)
+
     def step_aside(self):
         """An app was opened: let its window be seen (Tapdeck goes below until you come back)."""
         self._left = False                          # becomes True when the app takes the keyboard
@@ -235,8 +247,7 @@ class Tapdeck(MainPages):
             except tk.TclError:
                 pass
             return
-        self._aside_until = time.monotonic() + 2.0   # ignore focus blips while the app window opens
-        self._aside = True                          # don't pull focus back while that app is in use
+        self.switch_keys()
         try:
             self.root.attributes("-topmost", False)
             self.root.lower()
@@ -261,6 +272,7 @@ class Tapdeck(MainPages):
             was, self._aside = getattr(self, "_aside", False), False     # you came back to Tapdeck
             if was:
                 self._back_again()
+                self.switch_keys()
             self.float_keys.update()
         if self.s["on_top"] and time.monotonic() > getattr(self, "_aside_until", 0):
             try:
