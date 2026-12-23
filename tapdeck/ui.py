@@ -454,9 +454,14 @@ class Row(Pressable):
             room -= self.tk.call("font", "measure", self.small, self.right_text) + 10
         title = clip_text(self, self.title, self.font, room)
         if self.sub:
-            self.create_text(x, h * 0.38, text=title, anchor="w", fill=fg, font=self.font)
-            self.create_text(x, h * 0.70, text=self.sub, anchor="w", fill=mut, font=self.small,
-                             width=max(10, w - x - (56 if self.right_text else 40)))
+            # both lines as one block in the middle (at fixed places large text ran into each other)
+            t = self.create_text(x, 0, text=title, anchor="nw", fill=fg, font=self.font)
+            s = self.create_text(x, 0, text=self.sub, anchor="nw", fill=mut, font=self.small,
+                                 width=max(10, w - x - (56 if self.right_text else 40)))
+            (_, t0, _, t1), (_, s0, _, s1) = self.bbox(t), self.bbox(s)
+            top = (h - (t1 - t0) - (s1 - s0)) / 2
+            self.move(t, 0, top - t0)
+            self.move(s, 0, top + t1 - t0 - s0)
         else:
             self.create_text(x, h / 2, text=title, anchor="w", fill=fg, font=self.font)
         if self.right_text:

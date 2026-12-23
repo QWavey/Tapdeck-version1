@@ -575,7 +575,8 @@ class MainPages(FormMixin, MissingMixin):
         entry = tk.Entry(top, textvariable=var, font=self.f_title, bg=p["tile"], fg=p["fg"], insertbackground=p["acc"],
                          relief="flat", highlightthickness=2, highlightcolor=p["acc"], highlightbackground=p["line"])
         entry.pack(side="left", fill="x", expand=True, ipady=8)
-        state = {"kb": True, "files": None}
+        # (a first letter: you typed it on the real keyboard)
+        state = {"kb": not initial, "files": None}
         pending = {"job": None}
         results = ScrollArea(self.body, bg=p["bg"])
 
@@ -684,7 +685,8 @@ class MainPages(FormMixin, MissingMixin):
             kbtn.kind = "primary" if state["kb"] else "normal"
             kbtn.redraw()
 
-        kbtn = Button(top, p, "", icon="kbd", command=toggle_kb, kind="primary", font=self.f_bold, height=52, width=64)
+        kbtn = Button(top, p, "", icon="kbd", command=toggle_kb, kind="primary" if state["kb"] else "normal", font=self.f_bold,
+                      height=52, width=64)
         kbtn.pack(side="left", padx=(8, 0))
         results.pack(fill="both", expand=True, padx=10, pady=(4, 4))
 
