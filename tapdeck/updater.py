@@ -8,6 +8,7 @@ so nothing can stop and wait for input.
 A failed step is not an error yet: the script repairs what went wrong (half-installed packages, damaged
 downloads, full storage, file conflicts, a service that won't start, …) and tries again.
 """
+import glob
 import os
 import re
 import threading
@@ -168,6 +169,13 @@ only_stuck() {
 }
 """
 
+# Sets SCOPE, the words before a command that take it out of the desktop's own group of processes: logging out
+# ends everything in there, root's programs too. Tried out first, so that a systemd-run that does not work here
+# can't stop anything from starting. (missing.py uses it as well.)
+LEAVE_SESSION = r"""SD=${TAPDECK_SYSTEMD:-/run/systemd/system}     # (the variable is for the tests)
+SCOPE="systemd-run --scope --quiet --collect --slice=system.slice --"
+{ [ -d "$SD" ] && command -v systemd-run >/dev/null 2>&1 && $SCOPE true >/dev/null 2>&1 </dev/null; } || SCOPE="""
+
 # Runs INNER on its own, detached from Tapdeck: closing, freezing or restarting Tapdeck (or switching to
 # another app) can no longer stop dpkg halfway. Tapdeck only reads the log. A second start attaches to it.
 DETACH = r"""D=__DIR__
@@ -183,22 +191,18 @@ __INNER__
 TAPDECK_INNER_END
     echo "__KIND__" > "$D/kind"
     : > "$L"; chmod 644 "$L" "$D/kind"
-    KEEP= SD=${TAPDECK_SYSTEMD:-/run/systemd/system}     # (the variable is for the tests)
+__LEAVE_SESSION__
+    KEEP=
     [ -d "$SD" ] && command -v systemd-inhibit >/dev/null 2>&1 && \
         KEEP="systemd-inhibit --what=sleep:idle --who=Tapdeck --why=Updating --mode=block"
-    # Out of the desktop's own group of processes: logging out ends everything in there, root's programs too.
-    # Tried out first, so that a systemd-run that does not work here can't stop the update from starting.
-    SCOPE="systemd-run --scope --quiet --collect --slice=system.slice --"
-    [ -d "$SD" ] && command -v systemd-run >/dev/null 2>&1 && \
-        $SCOPE true >/dev/null 2>&1 </dev/null && KEEP="$SCOPE $KEEP"
-    TAPDECK_RUN_DIR="$D" setsid $KEEP bash "$D/tapdeck-run.sh" >> "$L" 2>&1 </dev/null &
+    TAPDECK_RUN_DIR="$D" setsid $SCOPE $KEEP bash "$D/tapdeck-run.sh" >> "$L" 2>&1 </dev/null &
     for _ in $(seq 150); do [ -s "$D/pid" ] || [ -s "$D/rc" ] && break; sleep 0.1; done
 fi
 P=$(cat "$D/pid" 2>/dev/null)
 if [ -n "$P" ]; then tail -s 0.3 -n +1 -f --pid="$P" "$L"; else cat "$L"; fi
 for _ in $(seq 30); do [ -s "$D/rc" ] && break; sleep 0.1; done
 exit "$(cat "$D/rc" 2>/dev/null || echo 1)"
-"""
+""".replace("__LEAVE_SESSION__", LEAVE_SESSION)
 
 
 def detached(inner, kind="update", run_dir=RUN_DIR):
@@ -243,18 +247,31 @@ exit 0
 """, "repair")
 
 
-def running(run_dir=RUN_DIR):
-    """The kind ('update', 'check', 'repair') of an update that is still running without Tapdeck, else None."""
+def _alive(pid_file):
+    """Is the script that wrote its number there still at work? (the number may belong to another program by now)"""
     try:
-        with open(os.path.join(run_dir, "pid"), encoding="ascii") as fh:
+        with open(pid_file, encoding="ascii") as fh:
             pid = int(fh.read().strip())
         with open(f"/proc/{pid}/cmdline", "rb") as fh:
-            if b"tapdeck" not in fh.read():
-                return None
+            return b"tapdeck" in fh.read()
+    except (OSError, ValueError):
+        return False
+
+
+def running(run_dir=RUN_DIR):
+    """The kind ('update', 'check', 'repair') of an update that is still running without Tapdeck, else None."""
+    if not _alive(os.path.join(run_dir, "pid")):
+        return None
+    try:
         with open(os.path.join(run_dir, "kind"), encoding="utf-8") as fh:
             return fh.read().strip() or "update"
-    except (OSError, ValueError):
+    except OSError:
         return None
+
+
+def installing(run_dir=RUN_DIR):
+    """Is an install of single programs (missing.SCRIPT) at work, also one from before Tapdeck was restarted?"""
+    return _alive(os.path.join(run_dir, "install.pid"))
 
 
 def follow(on_line, on_done, run_dir=RUN_DIR, stop=lambda: False):
@@ -359,8 +376,21 @@ def parse_upgradable(lines):
     return res
 
 
+def new_kernel(files="/lib/modules/*/modules.builtin", booted=None):
+    """Was a kernel installed since the device started? (By the time its files were put there. Not by its version:
+    a device can stay on an older kernel on purpose.)"""
+    try:
+        if booted is None:
+            booted = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
+        return any(os.stat(f).st_ctime > booted for f in glob.glob(files))
+    except (OSError, AttributeError):            # (AttributeError: Windows, for the tests)
+        return False
+
+
 def reboot_required():
-    return os.path.exists("/var/run/reboot-required")
+    # the file is written by other packages, and a plain Kali has none of them: look for a new kernel as well
+    return os.path.exists("/var/run/reboot-required") or new_kernel()
+
 
 SUMMARY_RE = re.compile(r"(\d+) upgraded, (\d+) newly installed, (\d+) to remove(?: and (\d+) not upgraded)?")
 

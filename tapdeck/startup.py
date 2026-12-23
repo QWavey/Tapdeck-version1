@@ -197,7 +197,8 @@ def _list_extension(key, listed):
 
 
 def leave_desktop():
-    """For uninstall.sh: the desktop gets its edge swipes and the key Ctrl+Alt+R back."""
+    """For uninstall.sh: the desktop gets its edge swipes, the key Ctrl+Alt+R and its own settings back."""
+    from .guard import Guard
     from .privileged import run_user
     from .rescue import GNOME_PATH
     from .settings import Settings
@@ -228,6 +229,9 @@ def leave_desktop():
     s = Settings()
     if s["rescue_key"]:
         s.set("rescue_key", "")         # the settings stay: a new install must set the key up again
+    # what a Tapdeck that lost its power could not put back (dock, screen saver, power button): no other comes
+    guard = Guard()
+    guard.give_back(list(guard._load().get("before") or {}))
 
 
 _follow_lock = threading.Lock()

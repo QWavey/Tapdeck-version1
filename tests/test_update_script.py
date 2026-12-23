@@ -325,11 +325,25 @@ class ParserTests(unittest.TestCase):
         self.assertAlmostEqual(j.finished, time.time(), delta=5)
 
 
+class RebootTests(unittest.TestCase):
+    def test_a_kernel_installed_since_the_start(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("6.12.34+rpt", "6.18.2+rpt"):
+                os.mkdir(f"{d}/{name}")
+                open(f"{d}/{name}/modules.builtin", "w").close()
+            os.utime(f"{d}/6.18.2+rpt/modules.builtin", (1, 1))      # dpkg keeps the package's own date
+            files = d + "/*/modules.builtin"
+            self.assertTrue(updater.new_kernel(files, time.time() - 60))
+            self.assertFalse(updater.new_kernel(files, time.time() + 60))
+        self.assertFalse(updater.new_kernel(files, 0), "no kernel there")
+
+
 class SyntaxTests(unittest.TestCase):
     @unittest.skipUnless(os.path.exists(BASH), "no bash")
     def test_bash_accepts_every_script(self):
+        from tapdeck.missing import install_script
         from tapdeck.pages_conn import KEY_SCRIPT
-        for script in (updater.SCRIPT, updater.CHECK_SCRIPT, updater.REPAIR_SCRIPT, KEY_SCRIPT,
+        for script in (install_script(["john"]), updater.SCRIPT, updater.CHECK_SCRIPT, updater.REPAIR_SCRIPT, KEY_SCRIPT,
                        updater.SCRIPT.split("<<'TAPDECK_INNER_END'\n", 1)[1].split("\nTAPDECK_INNER_END\n", 1)[0]):
             r = subprocess.run([BASH, "-n"], input=script.encode(), capture_output=True)
             self.assertEqual((r.returncode, r.stderr), (0, b""))

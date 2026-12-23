@@ -63,20 +63,24 @@ class Watcher:
                 # Kali's shell asks by itself whether to install it
                 asked = missing.plain(data)
                 wants = [w for w in wants if f"'{w.name}' not found, but can be installed" not in asked]
-            return packages.resolve(wants, shell=shell)
+            return (*packages.resolve(wants, shell=shell), set(packages.installed()))
         app.bg(work, self._found)
 
     def _found(self, res):
         app = self.app
-        if not isinstance(res, tuple) or len(res) != 2 or not res[0] or self.sess not in app.sessions:
+        if not isinstance(res, tuple) or not res[0] or self.sess not in app.sessions:       # (an error: False first)
             return
-        items, unknown = res
+        items, unknown, here = res
         names = frozenset(i.package for i in items)
         if names <= self.known:                      # at most one offer for the same names
             return
-        self.known |= names
         shell = self.command is None
+        if shell:                                    # its last lines still have the commands of before
+            items = [i for i in items if i.package not in self.known]
+        self.known |= names
         found = {} if shell else app.missing_found.setdefault(self.title, {})
+        for name in here & set(found):               # installed since then, in a terminal
+            del found[name]
         found.update((i.package, i) for i in items)
         sess = self.sess
         sess.missing = req = Request(self.title, items if shell else list(found.values()), unknown,
@@ -86,6 +90,8 @@ class Watcher:
                 "" if items[0].wanted == items[0].package else f" (package {items[0].package})")
         else:
             text = f"{self.title} misses {count(len(items), 'program')}: {short(items)}"
+            if app.run_offer(sess, req, text):       # its run screen says it itself
+                return
         app.notify(text, "Install", lambda: app.go("missing", req=req), seconds=6 if shell else 12)
         app._banner.offer = True
 
@@ -177,11 +183,15 @@ class MissingMixin:
         place = tk.Frame(box, bg=self.pal["bg"], height=1)
         place.pack(fill="x")
 
-        def known(extras):
-            if not isinstance(extras, list) or not place.winfo_exists():
+        def known(res):
+            if not isinstance(res, tuple) or res[0] is False or not place.winfo_exists():
                 return
+            if top.winfo_width() <= 1:              # not laid out yet: the place depends on the width
+                self.root.after(40, known, res)
+                return
+            extras, here = res
             items = {i.package: i for i in extras}
-            here = self.packages.fresh
+            here = here | self.packages.fresh
             items.update((k, i) for k, i in self.missing_found.get(app.name, {}).items() if k not in here)
             if not items:
                 return
@@ -201,7 +211,7 @@ class MissingMixin:
             else:
                 Row(place, self.pal, text, short(items), icon="toolbox", font=self.f_bold, small=self.f_small, height=60,
                     width=500, command=show).pack(fill="x", pady=(0, 8))
-        self.bg(lambda: self.packages.extras(app), known)
+        self.bg(lambda: (self.packages.extras(app), set(self.packages.installed())), known)
 
     def _missing_never(self, key, never):
         off = [x for x in self.s["missing_off"] if x != key]
@@ -293,7 +303,11 @@ class MissingMixin:
         log.pack(fill="both", expand=True, pady=(10, 0))
 
         def draw():
-            if not log.winfo_exists() or job.state != "running":
+            if not log.winfo_exists():
+                return
+            if job.state != "running":               # it ended under the quick panel or a dialog: when that is gone
+                if not self._missing_show(req):
+                    self.root.after(300, draw)
                 return
             text.configure(text=job.text[:70])
             bar.set(job.part or None)
@@ -319,7 +333,7 @@ class MissingMixin:
         if not chosen:
             self.toast("Tap what you want to install")
             return
-        if getattr(self, "_missing_job", None) and self._missing_job.state == "running" or self.update_running():
+        if self.update_running():
             self.toast("Something else is being installed. Try again when it is finished.")
             return
         script = missing.install_script(chosen)

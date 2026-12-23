@@ -195,6 +195,7 @@ class SheetTests(unittest.TestCase):
         self.errors = []
         self.root.report_callback_exception = lambda *a: self.errors.append(a[1])
         self.app = Tapdeck(self.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
+        self.app._hotplug = lambda *a: None                  # no demo banner: it would take the tap beside the sheet
         self.pump(0.3)
 
     def tearDown(self):
@@ -233,7 +234,7 @@ class SheetTests(unittest.TestCase):
 
     def key(self, keysym, shift=False, widget=None):
         """What the window's first look at every key does with it. True = nobody else gets it."""
-        return self.app._key_sound(NS(widget=widget or self.root, keysym=keysym, char="\r", state=int(shift))) == "break"
+        return self.app._key_sound(NS(widget=widget or self.root, keysym=keysym, char="\r", state=int(shift), time=0)) == "break"
 
     def drag(self, w, dy):
         w.event_generate("<ButtonPress-1>", x=20, y=60)
@@ -350,7 +351,7 @@ class SheetTests(unittest.TestCase):
         self.until(lambda: self.sheet and len(self.sheet.cards) == 3, "open")
         self.pump(0.1)
         self.assertIs(app.keynav.focus, self.sheet.cards["1"], "Enter goes to the app used last")
-        app._windows_key = time.monotonic()
+        app.keynav._held, app.keynav._up = ("Return", time.monotonic() - 0.6), None      # the first repeat comes late
         self.assertTrue(self.key("Return", shift=True), "held down: it repeats")
         self.assertIsNotNone(self.sheet)
         self.until(lambda: self.sheet.cards["2"].winfo_x() > 100, "laid out")
@@ -362,7 +363,7 @@ class SheetTests(unittest.TestCase):
         self.assertIsNone(app.overlay)
         # typing in a question goes on; switched off it is an ordinary Enter
         dialog = app.ask_text("Name", "Your name", on_submit=lambda t, d: None)
-        app._windows_key = 0
+        app.keynav._held = (None, 0.0)
         self.assertFalse(self.key("Return", shift=True, widget=dialog.entry))
         app.close_overlay()
         app.s.set("shift_enter", False)
@@ -383,7 +384,7 @@ class SheetTests(unittest.TestCase):
         self.open()
         app.cover.lock_now()
         self.assertIsNone(app.overlay, "the lock takes the screen")
-        app._windows_key = 0
+        app.keynav._held = (None, 0.0)
         self.key("Return", shift=True, widget=app.cover.entry)
         switcher.toggle(app)
         app.open_windows()

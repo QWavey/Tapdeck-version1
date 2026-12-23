@@ -1,6 +1,10 @@
 # Changelog
 
 ## 1.15.0
+- Added: Command forms ask one question at a time, with the answer already filled in. What you used before needs only one tap on Run.
+- Added: a coloured bar shows whether a program is running, done, failed or stopped, with a big Stop button. A banner and a sound tell you when it ends.
+- Added: Results keeps the output of your last 30 runs, without the passwords you filled in.
+- Added: your own scripts in the Tapdeck folder become forms, and can ask you things while they run (`tapdeck-ui`).
 - Added: everything that runs at a glance: swipe up from the bottom bar or press Shift+Enter, then tap to go there or X to close. On GNOME also from inside other apps (after the next login).
 - Added: when an app says that it needs other programs, Tapdeck offers to install them with one tap and starts the app again. An app's page shows which recommended extras are missing.
 - Added: Tapdeck runs on phones and other upright screens: full screen by itself, texts and keys that fit, and room for camera hole and round corners.
@@ -9,6 +13,14 @@
 - Added: a small volume bar for volume keys that no desktop catches.
 - Changed: Alt+Tab no longer switches away from Tapdeck (GNOME; XFCE in on-top mode).
 - Fixed: GNOME's dock no longer lies over Tapdeck, at once and also without "Stay on top".
+- Improved: every page was checked in pictures, at every text size: no cut or overlapping text, plain words, switches that can be seen when off.
+- Improved: search shows the best match first, and Open takes the first result in the list.
+- Improved: single packages and extras are installed safely in the background: closing Tapdeck or logging out no longer stops them halfway, and the power button asks first.
+- Improved: after a new kernel Tapdeck says that a restart is needed.
+- Fixed: the lock screen could be left on GNOME with a workspace key.
+- Fixed: arrow keys no longer reach the closed quick settings; sheets no longer flash before they slide in.
+- Fixed: the battery of a connected keyboard or mouse is no longer shown as the device's own.
+- Fixed: a second press of the power button while files are copied no longer leaves a window that can't be closed.
 
 ## 1.14.0
 New things you asked for, and two big bug hunts with about 220 bugs fixed.

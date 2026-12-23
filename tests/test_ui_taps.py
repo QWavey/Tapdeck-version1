@@ -165,6 +165,7 @@ class TapTests(unittest.TestCase):
         import os
         from tapdeck.ui import Button, Row
         app = self.app
+        app._hotplug_show = lambda *a: None         # the preview's USB stick would draw this page again
         big = os.path.join(app.files_backend.root, "many")
         os.makedirs(big, exist_ok=True)
         for i in range(120):
@@ -325,6 +326,7 @@ class TapTests(unittest.TestCase):
             if fn and not self.app.terminal_key(ev):
                 fn()
             self.pump(0.3)
+        self.pump(0.5)                      # laid out, also on a busy computer
         key("Down")
         f = self.app.keynav.focus
         self.assertIsInstance(f, Tile)

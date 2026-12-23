@@ -7,7 +7,7 @@ import tkinter as tk
 
 from .bt import picture
 from . import anim
-from .pages_conn import BluetoothPage, WifiPage, _short_bt, wifi_icon
+from .pages_conn import BluetoothPage, WifiPage, _short_bt, adapters, wifi_icon
 from .ui import Button, Pressable, ScrollArea, Segmented, Spinner, Switch, draw_icon, round_rect
 
 
@@ -17,7 +17,9 @@ class PopRow(Pressable):
     def __init__(self, master, pal, icon, title, sub, command, font, small, hot=False, right="", level=None, **kw):
         self.pal, self.icon, self.title, self.sub, self.font, self.small = pal, icon, title, sub, font, small
         self.hot, self.right, self.level = hot, right, level
-        super().__init__(master, command=command, height=52, width=300, bg=master["bg"], **kw)
+        line = lambda f: master.tk.call("font", "metrics", f, "-linespace")
+        super().__init__(master, command=command, height=max(52, line(font) + line(small) + 10), width=300,
+                         bg=master["bg"], **kw)
 
     def draw(self, pressed):
         from .quick import clip_text
@@ -25,7 +27,7 @@ class PopRow(Pressable):
         w, h = self.winfo_width(), self.winfo_height()
         base = anim.mix(p["tile"], p["acc"], 0.22) if self.hot else p["tile"]
         round_rect(self, 0, 2, w, h - 2, 12, fill=anim.mix(base, p["acc"], 0.6 * self.press_t), outline="")
-        col = p["acc"] if self.hot else p["mut"]
+        col = p["ink"] if self.hot else p["mut"]
         if self.level is None:
             draw_icon(self, self.icon, 12, (h - 26) / 2, 26, col)
         else:                                      # four signal bars
@@ -34,12 +36,14 @@ class PopRow(Pressable):
                 self.create_rectangle(x, top, x + 4, h / 2 + 11, outline="",
                                       fill=col if self.level > i * 25 else anim.mix(p["tile"], p["mut"], 0.35))
         rw = self.tk.call("font", "measure", self.small, self.right) + 16 if self.right else 8
-        self.create_text(54, h * 0.33, text=clip_text(self, self.title, self.font, w - 62 - rw), anchor="w",
+        a, b = (self.tk.call("font", "metrics", f, "-linespace") for f in (self.font, self.small))
+        top = (h - a - b) / 2                      # both lines as one block in the middle
+        self.create_text(54, top, text=clip_text(self, self.title, self.font, w - 62 - rw), anchor="nw",
                          fill=p["fg"], font=self.font)
-        self.create_text(54, h * 0.70, text=clip_text(self, self.sub, self.small, w - 62 - rw), anchor="w",
-                         fill=p["mut"], font=self.small)
+        self.create_text(54, top + a, text=clip_text(self, self.sub, self.small, w - 62 - rw), anchor="nw",
+                         fill=anim.mix(p["mut"], p["fg"], 0.7) if self.hot else p["mut"], font=self.small)
         if self.right:
-            self.create_text(w - 12, h / 2, text=self.right, anchor="e", fill=p["acc"], font=self.small)
+            self.create_text(w - 12, h / 2, text=self.right, anchor="e", fill=p["fg"] if self.hot else p["acc"], font=self.small)
 
 
 class _Popup:
@@ -56,7 +60,7 @@ class _Popup:
         head = tk.Frame(win, bg=p["bg"])
         head.pack(fill="x", padx=14, pady=(10, 6))
         cv = tk.Canvas(head, width=34, height=34, bg=p["bg"], highlightthickness=0)
-        draw_icon(cv, self.icon, 1, 1, 32, p["acc"])
+        draw_icon(cv, self.icon, 1, 1, 32, p["ink"])
         cv.pack(side="left", padx=(0, 10))
         tk.Label(head, text=self.title, bg=p["bg"], fg=p["fg"], font=app.f_title).pack(side="left")
         self.sw = Switch(head, p, False, self._power_switch, bg=p["bg"])
@@ -175,7 +179,7 @@ class WifiPopup(_Popup, WifiPage):
             self._note("Wi-Fi is off. Switch it on to see the networks near you.")
             return
         if len(st["wifi"]) > 1:
-            Segmented(f, p, [(w["name"], w["name"]) for w in st["wifi"]], self.iface, self._pick_iface,
+            Segmented(f, p, adapters(st["wifi"]), self.iface, self._pick_iface,
                       font=app.f_small, height=38).pack(fill="x", pady=(0, 4))
         if cur["mode"] == "monitor":
             self._note(f"{cur['name']} is in monitor mode. Turn it off under More settings to join a network.")
@@ -333,6 +337,10 @@ class BluetoothPopup(_Popup, BluetoothPage):
         app.bg(lambda: fn(*args), done)
 
     def _power_switch(self, on):
+        if (self.st or {}).get("service") is False:       # bluetoothctl would wait for it for a long time
+            self.sw.set(False)
+            self._start_service()
+            return
         self._act(self.app.bt.set_power, (on,), "Bluetooth on" if on else "Bluetooth off", switch=self.sw)
 
 

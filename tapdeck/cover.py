@@ -34,7 +34,7 @@ class BigChoice(Pressable):
         lit = "#d0433f" if self.danger else p["acc"]
         round_rect(self, 0, 0, w, h, 18, fill=anim.mix(p["tile2"], lit, self.press_t), outline="")
         fg = anim.mix(p["fg"], "#ffffff" if self.danger else p["on_acc"], self.press_t)
-        icon = anim.mix("#ef5d58" if self.danger else p["acc"], "#ffffff" if self.danger else p["on_acc"], self.press_t)
+        icon = anim.mix("#ef5d58" if self.danger else p["ink"], "#ffffff" if self.danger else p["on_acc"], self.press_t)
         draw_icon(self, self.icon, (w - 48) / 2, h * 0.18, 48, icon)
         self.create_text(w / 2, h * 0.76, text=self.text, fill=fg, font=self.font)
 
@@ -109,6 +109,11 @@ class Cover:
     def _come_front(self):
         """Over an app that is in front, too."""
         app = self.app
+        ov = app.overlay
+        if ov is not None and (hasattr(ov, "hide") or hasattr(ov, "under")):
+            # quick panel and floating windows hold the touch screen. (First: a text field gets the keyboard back
+            # from them, and that is remembered next.)
+            app.close_overlay(animate=False)
         try:
             last = self.root.nametowidget(self.root.tk.call("focus", "-lastfor", "."))
         except (tk.TclError, KeyError):
@@ -116,10 +121,10 @@ class Cover:
         if last is not None and last is not self.root and not any(
                 w is not None and str(last).startswith(str(w)) for w in (self.win, self.prompt)):
             self.before = last
-        ov = app.overlay
-        if ov is not None and (hasattr(ov, "hide") or hasattr(ov, "under")):
-            app.close_overlay(animate=False)     # quick panel and floating windows hold the touch screen
-        self.was_aside = self.was_aside or bool(getattr(app, "_aside", False))
+        # behind an app: one opened here, or one you went to with the desktop's own switching (without "on top"
+        # a window that has lost the keyboard is behind another one)
+        self.was_aside = self.was_aside or bool(getattr(app, "_aside", False)) or (
+            self.win is None and self.prompt is None and not app.s["on_top"] and not getattr(app, "_focused", True))
         try:
             self.root.deiconify()
             self.root.attributes("-topmost", True)
@@ -154,6 +159,19 @@ class Cover:
             self.root.lower()
         except tk.TclError:
             pass
+        if not self.app.preview:
+            self.app.bg(self.app.windows.listing, self._hand_over)
+
+    def _hand_over(self, res):
+        """The app in front gets the keyboard too: lowering a window does not move it there."""
+        app = self.app
+        if self.open() or not (getattr(app, "_aside", False) and app._aside_cover) or len(res) != 2 or res[0] is None:
+            return
+        there = next((w for w in res[0] if not w["minimized"]), None)
+        if there is None:
+            app.come_front()                     # it was closed meanwhile
+        else:
+            app.bg(lambda: app.windows.activate(there))
 
     def _frame(self, bg):
         f = tk.Frame(self.root, bg=bg)
@@ -275,7 +293,7 @@ class Cover:
             tk.Frame(f, bg=p["bar"], height=app.free_top()).pack()
         mid = tk.Frame(f, bg=p["bar"])
         mid.pack(fill="both", expand=True, padx=16)
-        self.clock = tk.Label(mid, text=time.strftime("%H:%M"), bg=p["bar"], fg=p["acc"], font=(app.f_title[0], -52, "bold"))
+        self.clock = tk.Label(mid, text=time.strftime("%H:%M"), bg=p["bar"], fg=p["ink"], font=(app.f_title[0], -52, "bold"))
         self.clock.pack(pady=(6, 0))
         tk.Label(mid, text=time.strftime("%A, %d %B").replace(" 0", " "), bg=p["bar"], fg=p["mut"], font=app.f_small).pack()
         Button(f, p, "Screen off", command=lambda: self.show_saver(off=True), font=app.f_small, height=42, width=104,
@@ -283,7 +301,7 @@ class Cover:
         who = tk.Frame(mid, bg=p["bar"])
         who.pack(pady=(8, 2))
         ic = tk.Canvas(who, width=30, height=30, bg=p["bar"], highlightthickness=0)
-        draw_icon(ic, "lock", 1, 0, 28, p["acc"])
+        draw_icon(ic, "lock", 1, 0, 28, p["ink"])
         ic.pack(side="left", padx=(0, 8))
         tk.Label(who, text=app.user_name(), bg=p["bar"], fg=p["fg"], font=app.f_bold).pack(side="left")
         row = tk.Frame(mid, bg=p["bar"])
@@ -420,10 +438,10 @@ class Cover:
         if self.mode in ("saver", "off"):
             self.wake()
             return
+        if self.prompt is not None:
+            return
         if getattr(self.app, "paste_busy", False) and self.app.s["power_button"] in ("poweroff", "reboot"):
             self.show_prompt()                   # files are being copied: ask first
-            return
-        if self.prompt is not None:
             return
         what = self.app.s["power_button"]
         if what in ("poweroff", "reboot", "sleep") and not (what != "sleep" and self.app.update_running()):
@@ -458,7 +476,7 @@ class Cover:
         head = tk.Frame(box, bg=p["tile"])
         head.pack(fill="x", pady=(0, 14))
         ic = tk.Canvas(head, width=38, height=38, bg=p["tile"], highlightthickness=0)
-        draw_icon(ic, "power", 2, 2, 34, p["acc"])
+        draw_icon(ic, "power", 2, 2, 34, p["ink"])
         ic.pack(side="left", padx=(0, 10))
         tk.Label(head, text="Power" if app.phone else "Power button was pressed", bg=p["tile"], fg=p["fg"],
                  font=app.f_title, anchor="w").pack(side="left")
@@ -480,13 +498,16 @@ class Cover:
                 row=0, column=i, sticky="ew", padx=(0 if i == 0 else 5, 0 if i == 2 else 5))
             row.columnconfigure(i, weight=1, uniform="c")
         if app.update_running() or getattr(app, "paste_busy", False):
-            tk.Label(box, text="A system update is running. Shutting down now can damage the system: wait until it is done."
+            tk.Label(box, text="Programs are being installed or updated. Shutting down now can damage the system: wait until "
+                               "it is done."
                      if app.update_running() else "Files are still being copied. Shutting down stops that.",
                      bg=p["tile"], fg="#f2a200", font=app.f_small, wraplength=app.wrap(540), justify="left", anchor="w").pack(
                          fill="x", pady=(10, 0))
         if not app.phone:                        # (there it asks every time: a short press does the usual thing)
             remember = CheckRow(box, p, "Remember my decision", app.f_body)
-            remember.pack(fill="x", pady=(12, 6))
+            remember.pack(fill="x", pady=(12, 0))
+            tk.Label(box, text="The button then does this at once. Change it in System → Power.", bg=p["tile"], fg=p["mut"],
+                     font=app.f_small, anchor="w", justify="left", wraplength=app.wrap(540)).pack(fill="x", pady=(0, 6))
         else:
             tk.Frame(box, bg=p["tile"], height=14).pack()
         Button(box, p, "Cancel", command=self.close_prompt, font=app.f_bold, height=56, width=400, bg=p["tile"]).pack(fill="x")

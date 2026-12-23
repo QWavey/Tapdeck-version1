@@ -52,7 +52,7 @@ tapdeck --windowed
 - [ ] Display → Advanced → Rotation **Left**: the picture turns and touch still hits the right place; wait 12 s without tapping **Keep**: it turns back by itself.
 - [ ] Files: open Downloads, rename a file, move it to the trash; the desktop's Trash shows it and can restore it.
 - [ ] Power → **Lock screen** locks; **Log out** logs out (after asking).
-- [ ] System → Startup → **Open Tapdeck after login**, then reboot: the login screen still asks for user and password; right after logging in, Tapdeck opens full screen.
+- [ ] System → Startup → **Start at login and stay on top**, then reboot: the login screen still asks for user and password; right after logging in, Tapdeck opens full screen.
 - [ ] With on-top mode: open an app from Tapdeck → its terminal is in front; close it → Tapdeck is back on top. Other windows (e.g. the desktop's own menu) stay behind Tapdeck until you open them from Tapdeck.
 - [ ] Swipe up from the bottom bar, or Shift+Enter: all open windows and terminal tabs. Tap one: it comes to the front and stays there. X closes it.
 - [ ] GNOME, after the next login: Shift+Enter or a swipe up on the gold pill inside an app opens the same list. Alt+Tab does nothing. No dock over Tapdeck, also with on-top mode off; close Tapdeck: dock and Alt+Tab are back.
@@ -68,7 +68,7 @@ tapdeck --windowed
 - [ ] The mouse pointer is invisible in full screen; a swipe that shows the panel is undone within ~2 s.
 - [ ] Battery icon and percent in the top-right corner (only if the system reports a battery).
 - [ ] First start after the update asks once about the system on-screen keyboard (y/n).
-- [ ] Power → Advanced → **Really power off (Pi 5)**, reboot once, then Power off: the device stays off until the power button.
+- [ ] Power → Advanced → **Really power off (Pi 5)**, reboot once, then Shut down: the device stays off until the power button.
 
 ## 8. New in 1.8 / 1.9
 - [ ] Plug in a USB stick, a USB Wi-Fi adapter, an SDR or a Flipper: a banner names it within ~2 s (Wi-Fi also says monitor mode yes/no); unplug: a "removed" banner.
@@ -100,7 +100,7 @@ tapdeck --windowed
 - [ ] Ctrl+Alt+R restarts Tapdeck (also when it hangs); quick settings → Restart Tapdeck asks first, then restarts.
 - [ ] Unplug / reset the keyboard: a notice "Keyboard disconnected … reset button" appears within ~4 s, with Check.
 - [ ] Files: hold a file → Copy → open USB-STICK → Paste here; a second paste gives "name (2)". Move removes the original.
-- [ ] Battery under 15 % (unplugged): one notice; under 5 %: notice with Power off.
+- [ ] Battery under 15 % (unplugged): one notice; under 5 %: notice with Shut down.
 - [ ] System → Check keys & sound: keys you type appear; Test sound shows which player works.
 - [ ] Terminal: hold on a word → it's marked, drag to extend, Copy.
 

@@ -246,7 +246,7 @@ class ViewerPage:
         self.hit_i = -1
         lab = getattr(self, "find_lbl", None)
         if lab is None:
-            lab = self.find_lbl = tk.Label(self.box, bg=p["bg"], fg=p["acc"], font=self.app.f_small, anchor="w")
+            lab = self.find_lbl = tk.Label(self.box, bg=p["bg"], fg=p["ink"], font=self.app.f_small, anchor="w")
         if q:
             n = f"{len(self.hits)}{'+' if len(self.hits) >= MAX_HITS else ''}"
             lab.configure(text=f"Find “{q}”: {n} found" + (" · Enter = next" if self.hits else "")

@@ -46,10 +46,12 @@ class Tapdeck(MainPages):
         self.toast_job = None
         self.overlay = None
         self.update_job = None
+        self.pkg_installs = None  # Update → Packages (pages_pkgs.Installs)
         self._page_token = None
         self.apps, self.cats = [], []
         self.sessions, self.term_cur = [], 0      # Tapdeck terminal sessions
         self.form_state = {}     # command forms being filled in (pages_form.py)
+        self.runs = []           # what was started from forms, newest last (pages_run.py)
         self._setup_backends()
         root.title(APP_NAME + (" (preview)" if self.preview else ""))
         root.minsize(480, 360)
@@ -97,6 +99,7 @@ class Tapdeck(MainPages):
         self._start_hotplug()
         self._start_rescue()
         self._start_cover()
+        self.start_ui_server()
         root.after(1500, self.restore_rotation)
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
         self.go("home", reset=True)
@@ -232,7 +235,8 @@ class Tapdeck(MainPages):
         if wait > 0 and e is not None and aside and left:
             # a blip while the app opens, or you went straight back: whoever has the focus then, counts
             self.root.after(int(wait * 1000) + 50, lambda: self._has_focus() and self._regain_top())
-        if self.s["on_top"] and aside and not left and -18 < wait <= 0 and not typed:
+        if self.s["on_top"] and aside and not left and -18 < wait <= 0 and not typed and \
+                getattr(self, "_aside_cover", False) is not True:
             return              # the app's window is not there yet: a tap meanwhile must not cover it
         if time.monotonic() > getattr(self, "_aside_until", 0):
             was, self._aside = getattr(self, "_aside", False), False     # you came back to Tapdeck
@@ -265,6 +269,8 @@ class Tapdeck(MainPages):
             self.come_front()
             if getattr(self.overlay, "switcher", None) is None:
                 switcher.toggle(self, keys=True)
+            else:
+                self.overlay.switcher.fetch()
 
     def _has_focus(self):
         try:
@@ -564,7 +570,7 @@ class Tapdeck(MainPages):
         self._battery_check(snap.get("battery"), snap.get("charging"))
 
     def _battery_check(self, pct, charging):
-        """Warn once at 15 % and once at 5 % (with Power off), again only after it was charged."""
+        """Warn once at 15 % and once at 5 % (with Shut down), again only after it was charged."""
         if pct is None:
             return
         warned = getattr(self, "_bat_warned", set())
@@ -575,7 +581,7 @@ class Tapdeck(MainPages):
         if pct <= 5 and 5 not in warned:
             warned.update((5, 15))
             self.notify(f"Battery {pct} %: the {self.device} will switch off soon. Save your work or plug it in.",
-                        "Power off", lambda: self.go("sys_power"), seconds=15)
+                        "Shut down", lambda: self.go("sys_power"), seconds=15)
         elif pct <= 15 and 15 not in warned:
             warned.add(15)
             self.notify(f"Battery low: {pct} %. Plug in the charger soon.", seconds=8)
@@ -605,6 +611,8 @@ class Tapdeck(MainPages):
         job = self.update_job
         if job and job.state == "running":
             parts.append(f"updating {int(job.progress * 100)}%")
+        if self.runs_going():
+            parts.append(f"{len(self.runs_going())} running")
         if st.get("ssid"):
             ssid = len(parts)
             parts.append(st["ssid"])
@@ -636,7 +644,7 @@ class Tapdeck(MainPages):
             parts.pop(ssid if ssid is not None else 0)
             ssid = None
         c.create_text(right, y, text="   ".join(parts), anchor="e", fill=p["mut"], font=self.f_status)
-        c.create_line(w - 20, y - 3, w - 15, y + 2, w - 10, y - 3, fill=p["acc"], width=2, capstyle="round", joinstyle="round")
+        c.create_line(w - 20, y - 3, w - 15, y + 2, w - 10, y - 3, fill=p["ink"], width=2, capstyle="round", joinstyle="round")
         if self.s["show_clock"] and not getattr(self, "_clock_job", None):
             self._clock_job = self.root.after(15000, self._clock)
 
@@ -668,6 +676,7 @@ class Tapdeck(MainPages):
         if not self.preview and os.name == "posix":
             from . import rescue
             rescue.remove_pid()
+        self.stop_runs()
         for s in list(getattr(self, "sessions", [])):
             try:
                 if self.s["term_logs"] and hasattr(s, "full_text") and hasattr(self, "_save_term_log"):
@@ -740,6 +749,7 @@ class Tapdeck(MainPages):
         # every page lies in a frame of its own size, so that one can be cut off without the page noticing
         clip = tk.Frame(self.stage, bg=self.pal["bg"])
         clip.place(x=0, y=0, relwidth=1, relheight=1)
+        clip.lower()                    # not over the old page while it is built (a big photo takes a moment)
         new = tk.Frame(clip, bg=self.pal["bg"])
         new.place(x=0, y=0, relwidth=1, relheight=1)
         self.body = new
@@ -748,7 +758,7 @@ class Tapdeck(MainPages):
         self.sliding_in = bool(old is not None and direction and anim.ENABLED)   # heavy pages wait for it
         getattr(self, "page_" + page)(**kw)
         nav_active = {"home": "home", "search": "search", "system": "sys", "terminal": "term"}.get(
-            page, "sys" if page.startswith("sys_") or page == "setup" else None)
+            page, "sys" if page.startswith("sys_") or page in ("setup", "diag", "display") else None)
         self._build_nav(nav_active)
         if old is None or not direction or not anim.ENABLED:
             if old is not None:
@@ -807,6 +817,9 @@ class Tapdeck(MainPages):
             if cancel:
                 cancel()
             return
+        page = getattr(self, "current_page", None)
+        if hasattr(page, "on_back") and page.on_back():
+            return                               # a guided form went one question back
         if len(self.stack) > 1:
             self.stack.pop()
             page, kw = self.stack[-1]
@@ -829,10 +842,11 @@ class Tapdeck(MainPages):
     def terminal_key(self, e):
         """On the Terminal page every key belongs to the shell, even when the keyboard focus
         slipped to the window itself. Returns True when the key was sent there."""
-        if self.overlay is not None or self.cover.open() or not self.stack or self.stack[-1][0] != "terminal":
+        if self.overlay is not None or self.cover.open() or not self.stack or \
+                self.stack[-1][0] not in ("terminal", "run"):
             return False
         page = getattr(self, "current_page", None)
-        if page is None or not hasattr(page, "_key") or isinstance(e.widget, (tk.Entry, tk.Text)):
+        if page is None or not hasattr(page, "_key") or getattr(page, "over", False) or isinstance(e.widget, (tk.Entry, tk.Text)):
             return False
         try:
             if e.widget is getattr(page, "canvas", None):
@@ -860,7 +874,7 @@ class Tapdeck(MainPages):
             return "break"
         if isinstance(e.widget, (tk.Entry, tk.Text)) or self.overlay or self.cover.open():
             return
-        if getattr(self, "_aside", False) or (self.stack and self.stack[-1][0] in ("terminal", "viewer", "diag")):
+        if getattr(self, "_aside", False) or (self.stack and self.stack[-1][0] in ("terminal", "run", "viewer", "diag")):
             return        # keys meant for an app you opened (or the terminal page) never start a search
         if e.char and e.char.isprintable() and e.char.strip() and not (e.state & 0x4):
             if not self.stack or self.stack[-1][0] != "search":
@@ -1005,14 +1019,19 @@ class Tapdeck(MainPages):
         self.overlay = win
         self.overlay_cancel = None
         win.bind("<ButtonPress-1>", lambda e: self.close_layer() if e.widget is win and not (
-            0 <= e.x < win.winfo_width() and 0 <= e.y < win.winfo_height()) else None)
+            0 <= e.x < win.winfo_width() and 0 <= e.y < win.winfo_height()) and not self.on_banner(e) else None)
+        win.bind("<ButtonRelease-1>", lambda e: self.banner_tap(e) if e.widget is win else None)
 
         def grab():
             try:
-                if win.winfo_exists() and self.overlay is win and not self.cover.open():
-                    win.grab_set()
+                if not win.winfo_exists() or self.overlay is not win or self.cover.open():
+                    return
             except tk.TclError:
-                pass
+                return                           # Tapdeck is closing
+            try:
+                win.grab_set()
+            except tk.TclError:
+                self.root.after(100, grab)       # not visible yet, and the finger that opened it is still down
         win.after_idle(grab)
         self.cover.hold()
         return win
@@ -1102,7 +1121,16 @@ class Tapdeck(MainPages):
         if picture:
             tk.Label(head, image=picture, bg=p["tile"]).pack(side="left", padx=(0, 10))
         tk.Label(head, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(side="left", fill="x")
-        if sub:
+        if isinstance(sub, list):                # pairs, as two columns
+            grid = tk.Frame(box, bg=p["tile"])
+            grid.pack(fill="x", pady=(0, 8))
+            grid.columnconfigure(1, weight=1)
+            left = max(tkfont.Font(root=self.root, font=self.f_body).measure(a) for a, _ in sub) + 16
+            for i, (a, b) in enumerate(sub):
+                tk.Label(grid, text=a, bg=p["tile"], fg=p["fg"], font=self.f_body, anchor="w").grid(row=i, column=0, sticky="nw")
+                tk.Label(grid, text=b, bg=p["tile"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
+                         wraplength=self.wrap(600) - left).grid(row=i, column=1, sticky="ew", padx=(16, 0))
+        elif sub:
             tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small if (actions and "\n" not in sub) else self.f_body, anchor="w",
                      justify="left", wraplength=self.wrap(600)).pack(fill="x", pady=(0, 8))
         if len(actions) > (8 if self.tall() else 4):
@@ -1627,11 +1655,33 @@ class Tapdeck(MainPages):
         self.root.after(int(seconds * 1000), lambda: b.winfo_exists() and anim.Animation(
             b, 200, lambda t: b.winfo_exists() and b.place_configure(y=top - (80 + top) * t), done=b.destroy))
 
+    def on_banner(self, e):
+        b = getattr(self, "_banner", None)
+        return b is not None and bool(b.winfo_exists()) and (
+            0 <= e.x_root - b.winfo_rootx() < b.winfo_width() and 0 <= e.y_root - b.winfo_rooty() < b.winfo_height())
+
+    def banner_tap(self, e):
+        """The quick panel and the floating windows get every tap, also one on a banner above them: pass it on."""
+        if not self.on_banner(e):
+            return
+        w = self.root.winfo_containing(e.x_root, e.y_root)
+        if isinstance(w, Pressable) and str(w).startswith(str(self._banner)) and w.command:
+            w.command()
+        else:
+            self._banner.destroy()
+
     def whats_new(self, since, title=None):
         """After an update: a short list of what changed. Tap anywhere or Got it to close."""
         from . import __version__, whatsnew
-        items = whatsnew.notes_since(since, __version__)
-        if not items or self.overlay is not None:
+        if self.overlay is not None:
+            return
+        f = tkfont.Font(root=self.root, font=self.f_body)
+        for n in range(10, 2, -1):               # as many as fit: the sheet does not scroll
+            items = whatsnew.notes_since(since, __version__, limit=n)
+            lines = sum(-(-f.measure("• " + i) // 560) for i in items)
+            if lines * f.metrics("linespace") <= self.root.winfo_height() - 160:
+                break
+        if not items:
             return
         self.sheet(title or f"Updated to Tapdeck {__version__}", "\n".join("• " + i for i in items), [], close_label="Got it")
         ov = self.overlay
@@ -1670,6 +1720,8 @@ class Tapdeck(MainPages):
             return "break"
         if switcher.on_key(self, e):
             return "break"
+        if getattr(self, "_aside", False) and getattr(self, "_aside_cover", False):
+            return "break"                       # meant for the app in front, not for the shell hidden behind it
         from . import sound
         now = time.monotonic()
         last, t = getattr(self, "_key_heard", (None, 0.0))
@@ -1756,7 +1808,8 @@ class Tapdeck(MainPages):
             self._auto_installing = False
             if isinstance(res, str):
                 self._auto_installed = tag
-                self.notify(f"Tapdeck {tag} is installed. Restart to use it.", "Restart", self._restart, seconds=20)
+                self.notify(f"Tapdeck {tag} is installed. Restart to use it.", "Restart",
+                            lambda: self._unless_copying("Restart Tapdeck", "Restart", self._restart), seconds=20)
             else:
                 self.notify(f"Tapdeck {tag} could not be installed automatically", "Update",
                             lambda: self.go("update"))
@@ -1780,17 +1833,30 @@ class Tapdeck(MainPages):
 
     def _needs_reboot(self):
         """After an update that only works after a restart: ask, or (Advanced) do it by itself."""
+        def ask():
+            self._confirm_power("Restart", "reboot")
         if not self.s["upd_reboot"]:
-            self.notify("The update is done. A restart is needed to finish it.", "Restart", lambda: self._power("reboot"), seconds=20)
+            self.notify("The update is done. A restart is needed to finish it.", "Restart", ask, seconds=20)
             return
         left = {"n": 30}
+
+        def waits_for():
+            return "copy" if getattr(self, "paste_busy", False) else "install" if self.update_running() else ""
         self.confirm("Restarting in 30 s", "The update needs a restart. Unsaved work in other apps is lost.", "Restart now",
-                     lambda: self._power("reboot"))
+                     lambda: ask() if waits_for() else self._power("reboot"))
         ov = self.overlay
         title = next(w for w in ov.winfo_children()[-1].winfo_children() if isinstance(w, tk.Label))
 
         def tick():
             if self.overlay is not ov:                    # Cancel, or something else came up: not now
+                return
+            wait = waits_for()
+            # behind another app nobody sees this: the 30 seconds to say no begin when you are back. (Not is_away():
+            # that is also the screen saver with nothing behind it, and an update at night does restart.)
+            if wait or getattr(self, "_aside", False) or self.cover.was_aside or not self._focused:
+                left["n"] = 30
+                title.configure(text=f"Restarting when the {wait} is done" if wait else "Restarting in 30 s")
+                self.root.after(1000, tick)
                 return
             left["n"] -= 1
             if left["n"] <= 0:
@@ -1929,9 +1995,9 @@ class TextDialog:
         self.var = tk.StringVar(value=initial)
         self.secret = secret
         self.entry = tk.Entry(row, textvariable=self.var, font=app.f_title, bg=p["tile"], fg=p["fg"],
-                              insertbackground=p["acc"], relief="flat", highlightthickness=2,
+                              insertbackground=p["acc"], relief="flat", bd=8, highlightthickness=2,
                               highlightcolor=p["acc"], highlightbackground=p["line"], show="•" if secret else "")
-        self.entry.pack(side="left", fill="x", expand=True, ipady=6)
+        self.entry.pack(side="left", fill="x", expand=True)
         if secret:
             self.eye = Button(row, p, "Show", command=self.toggle_show, font=app.f_small, height=48, width=80, bg=p["bar"])
             self.eye.pack(side="left", padx=(6, 0))
@@ -1940,7 +2006,8 @@ class TextDialog:
         self.kb = Keyboard(ov, p, self.key, font=app.f_bold, small=app.f_small, key_h=app.key_h(42),
                            enter_label=ok_label)
         self.kb.pack(side="bottom", fill="x")
-        self.entry.bind("<Return>", lambda e: self.submit())
+        for seq in ("<Return>", "<KP_Enter>"):       # ("break": the same key must not press a button behind it too)
+            self.entry.bind(seq, lambda e: (self.submit(), "break")[1])
         self.entry.bind("<Escape>", lambda e: (self.cancel(), "break")[1])
         self.entry.focus_set()
         self.entry.icursor("end")

@@ -122,7 +122,9 @@ class QuickPanel(tk.Frame):
         self._t = {"bright": 0.0, "vol": 0.0}
         self._running, self._waiting = set(), {}
         self._build()
+        self._acts = dict.fromkeys(self.READERS, 0)       # what you changed since: an older reading is not shown
         self.bind("<ButtonPress-1>", self._outside)
+        self.bind("<ButtonRelease-1>", lambda e: app.banner_tap(e) if e.widget is self else None)
         self.place(x=0, relwidth=1)
         self._park()
         self._show_known()
@@ -140,7 +142,7 @@ class QuickPanel(tk.Frame):
         self.date.pack(side="left")
         gear = Pressable(head, command=lambda: self._leave(lambda: app.go("system")), width=44, height=40, bg=bg)
         gear.pal = p
-        gear.draw = lambda pr: draw_icon(gear, "gear", 9, 7, 26, anim.mix(p["mut"], p["acc"], gear.press_t))
+        gear.draw = lambda pr: draw_icon(gear, "gear", 9, 7, 26, anim.mix(p["mut"], p["ink"], gear.press_t))
         gear.pack(side="right")
         self.info = tk.Label(head, bg=bg, fg=p["mut"], font=app.f_small)
         self.info.pack(side="right", padx=(0, 6))
@@ -166,8 +168,8 @@ class QuickPanel(tk.Frame):
         sc = tk.Frame(self.box, bg=bg)
         sc.pack(fill="x", pady=(10, 0))
         tiles = [("update", "Update", lambda: app.go("update")), ("term", "Terminal", app.open_terminal),
-                 ("image", "Display", lambda: app.go("display")), ("camera", "Capture", None),
-                 ("refresh", "Restart", self._ask_restart), ("power", "Power", lambda: app.go("sys_power"))]
+                 ("image", "Display", lambda: app.go("display")), ("camera", "Screenshot", None),
+                 ("refresh", "Reload", self._ask_restart), ("power", "Power", lambda: app.go("sys_power"))]
         for i, (icon, label, fn) in enumerate(tiles):
             cmd = self._capture if fn is None else (lambda fn=fn: self._leave(fn))
             QuickTile(sc, p, icon, label, cmd, font=app.f_nav, width=60, height=64 + more).grid(
@@ -185,6 +187,12 @@ class QuickPanel(tk.Frame):
         self.box.bind("<Configure>", lambda e: self._grown())
         tk.Misc.tkraise(foot)
 
+        def all_in(w):
+            for c in w.winfo_children():
+                yield c
+                yield from all_in(c)
+        self.taps = [w for w in all_in(self.box) if isinstance(w, Pressable)]
+
     def _slider_row(self, icon, on_change, on_icon):
         p = self.pal
         r = tk.Frame(self.box, bg=p["tile"])
@@ -192,7 +200,7 @@ class QuickPanel(tk.Frame):
         r.pack(fill="x", pady=(8 + gap if icon == "sys" else 2 + gap, 0))
         b = Pressable(r, command=on_icon, width=44, height=44, bg=p["tile"])
         b.pal, b.icon, b.hot = p, icon, False
-        b.draw = lambda pr: draw_icon(b, b.icon, 6, 7, 30, p["acc"] if b.hot else p["mut"])
+        b.draw = lambda pr: draw_icon(b, b.icon, 6, 7, 30, p["ink"] if b.hot else p["mut"])
         b.pack(side="left")
         pct = tk.Label(r, text="", bg=p["tile"], fg=p["mut"], font=self.app.f_small, width=5, anchor="e")
         pct.pack(side="right")
@@ -233,7 +241,7 @@ class QuickPanel(tk.Frame):
 
     def _grown(self):
         """The performance row arrived while the panel is open."""
-        if self.state == "open" and self.h != self._height():
+        if self.state == "open" and self.app.overlay is self and self.h != self._height():
             self.h = self._height()
             self._put(0)
             self._cover_rest()
@@ -260,6 +268,8 @@ class QuickPanel(tk.Frame):
 
     def open(self):
         self.begin()
+        for w in self.taps:             # the second tap of a double tap on the status bar is not for what comes there
+            w.armed_at = time.monotonic() + 0.4
         self._glide(0, 240)
 
     def follow(self, dy):
@@ -311,6 +321,7 @@ class QuickPanel(tk.Frame):
             pass
         if Pressable.gestures:
             Pressable.gestures.sheet = self
+        self._grown()                    # (something arrived while the window lay over it)
 
     def _closed(self):
         self.state = "hidden"
@@ -354,7 +365,7 @@ class QuickPanel(tk.Frame):
         self._glide(target, max(90, min(240, abs(target - self.y) / max(abs(velocity), 1.3))))
 
     def _outside(self, e):
-        if e.widget is self and self.state == "open" and not (0 <= e.y < self.winfo_height()):
+        if e.widget is self and self.state == "open" and not (0 <= e.y < self.winfo_height()) and not self.app.on_banner(e):
             self.close()
 
     def _leave(self, fn):
@@ -391,9 +402,12 @@ class QuickPanel(tk.Frame):
     def refresh(self, *keys):
         """Read the real state in the background, each part on its own: quick ones show up first."""
         for k in keys or self.READERS:
-            self.app.bg(lambda k=k: self.READERS[k](self.app), self.when_still(lambda res, k=k: self._got(k, res)))
+            self.app.bg(lambda k=k: self.READERS[k](self.app),
+                        self.when_still(lambda res, k=k, act=self._acts[k]: self._got(k, res, act)))
 
-    def _got(self, key, res):
+    def _got(self, key, res, act=None):
+        if act is not None and act != self._acts[key]:
+            return                       # read before your last tap
         self.known[key] = res if isinstance(res, dict) else {}      # (a tuple is an error from app.bg)
         self._show(key)
 
@@ -473,6 +487,7 @@ class QuickPanel(tk.Frame):
 
     def _failed(self, key, msg, fallback):
         """Say it, and show the real state again."""
+        self._acts[key] += 1
         self.app.toast(((msg or "").strip() or fallback)[-90:])
         self.refresh(key)
 
@@ -482,6 +497,7 @@ class QuickPanel(tk.Frame):
         if not d.get("mode") or self._throttled("bright", final):
             return
         d["value"] = v
+        self._acts["screen"] += 1
         app = self.app
 
         def done(res):
@@ -499,6 +515,7 @@ class QuickPanel(tk.Frame):
         if not d.get("tool") or self._throttled("vol", final):
             return
         d["volume"] = v
+        self._acts["audio"] += 1
         app = self.app
 
         def done(r):          # a short chime at the new volume lets you hear how loud it is
@@ -514,6 +531,7 @@ class QuickPanel(tk.Frame):
         if not d.get("tool"):
             return
         d["muted"] = not d.get("muted")
+        self._acts["audio"] += 1
         self._show_mute(d["muted"])
         self.app.bg(lambda: self.app.audio.set_muted(d["tool"], d["muted"]),
                     lambda r: None if r[0] else self._failed("audio", r[1], "Could not switch the sound"))
@@ -525,8 +543,10 @@ class QuickPanel(tk.Frame):
             app.toast("Preview: mode " + name)
             return
         d["mode"] = mode
+        self._acts["perf"] += 1
 
         def done(res):
+            self._acts["perf"] += 1
             ok, msg, script = res
             if not ok and script:
                 app.as_root("change the performance mode", script,
@@ -547,8 +567,10 @@ class QuickPanel(tk.Frame):
             return
         target = not tile.on
         tile.set_busy("turning on…" if target else "turning off…")
+        self._acts[key] += 1
 
         def done(res):
+            self._acts[key] += 1
             ok, out, needs_root = res
             if not ok and needs_root:
                 app.as_root(reason, script(target), lambda rc, o: self.refresh(key), on_cancel=lambda: self.refresh(key))
@@ -582,7 +604,7 @@ class QuickPanel(tk.Frame):
     def _ask_restart(self):
         app = self.app
         app.confirm("Restart Tapdeck?", "Use this when Tapdeck is slow or stuck (also: Ctrl+Alt+R). "
-                    "Programs in Tapdeck terminal tabs are closed.", "Restart", app._restart)
+                    "Programs running in Tapdeck's terminal tabs will be closed.", "Restart", app._restart)
 
 
 def panel(app):

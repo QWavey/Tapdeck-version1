@@ -18,7 +18,7 @@ TIMES = os.path.join(tempfile.gettempdir(), "tapdeck-test-times.json")
 
 
 def units(parts):
-    """Test classes; the methods of the big UI file one by one."""
+    """Test classes; the methods of the slow UI classes one by one."""
     out = []
     for path in sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.py"))):
         mod = "tests." + os.path.basename(path)[:-3]
@@ -28,7 +28,8 @@ def units(parts):
         for c in [n for n in tree.body if isinstance(n, ast.ClassDef)]:
             tests = [f.name for f in c.body if isinstance(f, ast.FunctionDef) and f.name.startswith("test")]
             if tests:
-                out += [f"{mod}.{c.name}.{t}" for t in tests] if single else [f"{mod}.{c.name}"]
+                alone = single or c.name in ("CoverTests", "WindowTests", "GuideTests", "TogetherTests", "SheetTests")
+                out += [f"{mod}.{c.name}.{t}" for t in tests] if alone else [f"{mod}.{c.name}"]
     return [u for u in out if not parts or any(p in u for p in parts)]
 
 
@@ -44,6 +45,7 @@ def run(unit):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")      # Windows: not every character of a report can be printed
     ap = argparse.ArgumentParser()
     ap.add_argument("-j", type=int, default=max(2, min(10, (os.cpu_count() or 2) // 2)))
     ap.add_argument("-x", default="", help="leave out tests whose name contains this")
@@ -57,7 +59,9 @@ def main():
     todo = sorted([u for u in units(a.parts) if not a.x or a.x not in u], key=lambda u: -times.get(u, 5))
     t0, ran, skipped, bad = time.time(), 0, 0, []
     with concurrent.futures.ThreadPoolExecutor(a.j) as ex:
-        for unit, rc, out, took in ex.map(run, todo):
+        # (as they end: a failure shows up at once, not after the slowest one)
+        for job in concurrent.futures.as_completed([ex.submit(run, u) for u in todo]):
+            unit, rc, out, took = job.result()
             times[unit] = round(took, 1)
             ran += sum(int(n) for n in re.findall(r"^Ran (\d+) test", out, re.M))
             skipped += sum(int(n) for n in re.findall(r"skipped=(\d+)", out))

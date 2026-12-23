@@ -37,7 +37,7 @@ MAIN_CATEGORIES = {
 # e.g. "06-wireless-attacks". Those become tiles with a readable label.
 NUMBERED = re.compile(r"^(\d\d)-([a-z0-9-]+)$")
 NUMBERED_ICONS = {
-    "01": "net", "02": "shield", "03": "web", "04": "db", "05": "key",
+    "01": "info", "02": "shield", "03": "web", "04": "db", "05": "key",
     "06": "wifi", "07": "code", "08": "bolt", "09": "sniff", "10": "door",
     "11": "search", "12": "doc", "13": "person", "14": "chip",
 }

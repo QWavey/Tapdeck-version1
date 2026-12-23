@@ -94,16 +94,21 @@ ICONS = {
 
 # Wi-Fi by strength, with a small lock when it needs a password: wifi1 … wifi3, wifi1_lock … wifi3_lock
 for _n in (1, 2, 3):
-    _arcs = [("a", 18, 33, r, 48, 84) for r in (8, 17, 26)[:_n]] + [("d", 18, 33, 2.4)]
+    # ("A" = an arc that is not reached: drawn faintly, so that a weak network still looks like Wi-Fi)
+    _arcs = [("a" if i < _n else "A", 18, 33, r, 48, 84) for i, r in enumerate((8, 17, 26))] + [("d", 18, 33, 2.4)]
     ICONS[f"wifi{_n}"] = _arcs
     ICONS[f"wifi{_n}_lock"] = _arcs + [("r", 28, 27, 10, 8), ("a", 33, 27, 3.4, 0, 180)]
 
 
-def draw_icon(cv, key, x, y, size, color, width=None):
-    s = size / 40.0
+def draw_icon(cv, key, x, y, size, color, width=None, dim=None):
+    """dim: colour of the parts that are only hinted at (missing Wi-Fi bars); None leaves them out."""
+    full, s = color, size / 40.0
     w = width or max(2, round(3 * s))
     for p in ICONS.get(key, ICONS["tool"]):
         kind, v = p[0], p[1:]
+        if kind == "A" and dim is None:
+            continue
+        kind, color = ("a", dim) if kind == "A" else (kind, full)
         if kind == "l":
             pts = [x + v[i] * s if i % 2 == 0 else y + v[i] * s for i in range(len(v))]
             cv.create_line(*pts, fill=color, width=w, capstyle="round", joinstyle="round")
@@ -447,16 +452,25 @@ class Row(Pressable):
             self.create_image(x + isz / 2, h / 2, image=self.picture)
             x += isz + 14
         elif self.icon:
-            draw_icon(self, self.icon, x, (h - isz) / 2, isz, p["on_acc"] if (self.hot or pressed) else p["acc"])
+            col = p["on_acc"] if (self.hot or pressed) else p["acc"]
+            draw_icon(self, self.icon, x, (h - isz) / 2, isz, col, dim=anim.mix(fill, col, 0.3))
             x += isz + 14
         room = w - x - (40 if self.chevron else 14)
         if self.right_text and self.small:
             room -= self.tk.call("font", "measure", self.small, self.right_text) + 10
         title = clip_text(self, self.title, self.font, room)
         if self.sub:
-            self.create_text(x, h * 0.38, text=title, anchor="w", fill=fg, font=self.font)
-            self.create_text(x, h * 0.70, text=self.sub, anchor="w", fill=mut, font=self.small,
-                             width=max(10, w - x - (56 if self.right_text else 40)))
+            # both lines as one block in the middle (at fixed places large text ran into each other)
+            t = self.create_text(x, 0, text=title, anchor="nw", fill=fg, font=self.font)
+            s = self.create_text(x, 0, text=self.sub, anchor="nw", fill=mut, font=self.small,
+                                 width=max(10, w - x - (56 if self.right_text else 40)))
+            (_, t0, _, t1), (_, s0, _, s1) = self.bbox(t), self.bbox(s)
+            need = (t1 - t0) + (s1 - s0) + 12
+            if need > int(self["height"]):       # a text of two lines, or large letters: the row grows (drawn again then)
+                self.configure(height=need)
+            top = (h - (t1 - t0) - (s1 - s0)) / 2
+            self.move(t, 0, top - t0)
+            self.move(s, 0, top + t1 - t0 - s0)
         else:
             self.create_text(x, h / 2, text=title, anchor="w", fill=fg, font=self.font)
         if self.right_text:
@@ -480,7 +494,10 @@ class Button(Pressable):
         else:
             fill, fg = (p["acc"] if pressed else p["tile2"]), (p["on_acc"] if pressed else p["fg"])
         round_rect(self, 0, 0, w, h, 14, fill=fill, outline="")
-        if self.icon:
+        if self.icon and not self.text:
+            isz = min(h * 0.55, w * 0.6)
+            draw_icon(self, self.icon, (w - isz) / 2, (h - isz) / 2, isz, fg)
+        elif self.icon:
             isz = h * 0.42
             self.create_text(w / 2 + isz * 0.4, h / 2, text=self.text, fill=fg, font=self.font)
             tw = self.tk.call("font", "measure", self.font, self.text) if self.font else len(self.text) * 9
@@ -505,7 +522,7 @@ class NavButton(Pressable):
         w, h = self.winfo_width(), self.winfo_height()
         if pressed:
             round_rect(self, 6, 6, w - 6, h - 6, 14, fill=p["tile2"], outline="")
-        col = p["acc"] if (self.active or pressed) else p["mut"]
+        col = p["ink"] if (self.active or pressed) else p["mut"]
         isz = min(34, h * 0.44)
         draw_icon(self, self.draw_as, (w - isz) / 2, h * 0.14, isz, col)
         self.create_text(w / 2, h * 0.80, text=self.label, fill=col, font=self.font)
@@ -667,20 +684,24 @@ class Switch(Pressable):
     def draw(self, pressed):
         p = self.pal
         w, h = self.winfo_width(), self.winfo_height()
-        track_off = p["line"] if p["line"] != p["fg"] else "#555555"
-        track = anim.mix(track_off, p["acc"], self.pos)
+        track = anim.mix(switch_off(p), p["acc"], self.pos)
         if self.disabled:
-            track = anim.mix(track, p["bg"], 0.55)
+            track = anim.mix(self["bg"], track, 0.6)
         pad = 4
         round_rect(self, 0, 0, w, h, h / 2, fill=track, outline="")
         d = h - 2 * pad
         x = pad + (w - 2 * pad - d) * self.pos
-        knob = "#ffffff"
+        knob = anim.mix(p["mut"], self["bg"], 0.35) if self.disabled else "#ffffff"
         if self.busy:
             k = (math.sin(getattr(self, "_phase", 0) / 2.5) + 1) / 2
             knob = anim.mix("#ffffff", "#9a9ea5", k)
         grow = 2 * self.press_t
         self.create_oval(x - grow, pad - grow / 2, x + d + grow, pad + d + grow / 2, fill=knob, outline="")
+
+
+def switch_off(p):
+    """The track of a switch that is off: to be seen on every theme, also in daylight."""
+    return anim.mix(p["line"], p["mut"], 0.3) if p["line"] != p["fg"] else "#555555"
 
 
 class SwitchRow(tk.Frame):
@@ -964,7 +985,7 @@ class Expander(tk.Frame):
         pts = []
         for dx, dy in ((-r * .5, -r), (r * .5, 0), (-r * .5, r)):
             pts += [cx + dx * math.cos(a) - dy * math.sin(a), cy + dx * math.sin(a) + dy * math.cos(a)]
-        c.create_line(*pts, fill=p["acc"], width=3, capstyle="round", joinstyle="round")
+        c.create_line(*pts, fill=p["ink"], width=3, capstyle="round", joinstyle="round")
 
     def _body_grew(self, e=None):
         """Content that arrives later (e.g. read in the background) makes the open drawer taller."""

@@ -57,13 +57,17 @@ def _wave(t, kind):
         return _note(784, t, 0.0, 42) * 0.5 + _note(523, t, 0.05, 34) * 0.55
     if kind == "mod":       # shift, ctrl, tab, esc, symbols: light
         return _sin(1300, t) * math.exp(-t * 300) * 0.4 + _sin(520, t) * math.exp(-t * 170) * 0.35
+    if kind == "done":      # a run ended well: three soft notes up
+        return (_note(523, t, 0.0, 14) + _note(659, t, 0.11, 13) + _note(784, t, 0.22, 9)) * 0.42
+    if kind == "fail":      # it failed: two lower notes down, clearly another shape
+        return (_note(330, t, 0.0, 12) + _note(233, t, 0.17, 9)) * 0.6
     tick = _sin(2600, t) * math.exp(-t * 260)
     return tick + _sin(420, t) * math.exp(-t * 120) * 0.45
 
 
 KEYS = tuple(f"key{i}" for i in range(5))
 LENGTH = {"tap": 0.028, "nav": 0.018, "level": 0.16, "space": 0.05, "back": 0.055, "enter": 0.105, "caps_on": 0.13,
-          "caps_off": 0.13, "mod": 0.026, **{k: 0.038 for k in KEYS}}
+          "caps_off": 0.13, "mod": 0.026, "done": 0.62, "fail": 0.55, **{k: 0.038 for k in KEYS}}
 TYPING = set(KEYS) | {"space", "back", "enter", "caps_on", "caps_off", "mod"}
 VOLUME = {"low": 0.18, "medium": 0.35, "high": 0.6}
 

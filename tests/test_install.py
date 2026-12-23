@@ -74,6 +74,7 @@ class InstallTests(unittest.TestCase):
         self.assertIn("SUCCESS", self.out)
         self.assertTrue(os.path.isfile(self.auto), "a first install starts Tapdeck after login")
         self.assertIn("python3 -m tapdeck", self.text(self.home + "/.local/bin/tapdeck"))
+        self.assertIn('python3 -m tapdeck.uicli "$@"', self.text(self.home + "/.local/bin/tapdeck-ui"))
         for part in ("tapdeck/app.py", "CHANGELOG.md", "data/sddm-tapdeck", "data/lightdm-tapdeck", "data/plymouth-tapdeck",
                      "data/gnome-tapdeck-kiosk/extension.js"):
             self.assertTrue(os.path.exists(f"{self.app}/{part}"), part)
@@ -81,6 +82,15 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(self.sh("uninstall.sh"), 0, self.out)
         for path in (self.app, self.auto, self.home + "/.local/bin/tapdeck", self.home + "/Desktop/tapdeck.desktop"):
             self.assertFalse(os.path.exists(path), path)
+
+    def test_uninstall_keeps_own_scripts_and_results(self):
+        self.write(self.app + "/scripts/mine.sh", "echo mine")
+        self.write(self.app + "/results/index.json", "[]")
+        self.write(self.app + "/tapdeck/__init__.py", "")
+        self.assertEqual(self.sh("uninstall.sh"), 0, self.out)
+        self.assertEqual(sorted(os.listdir(self.app)), ["results", "scripts"])
+        self.assertEqual(self.sh("uninstall.sh", "--purge"), 0, self.out)
+        self.assertFalse(os.path.exists(self.app))
 
     def test_update_keeps_start_after_login_off(self):
         self.old_version()

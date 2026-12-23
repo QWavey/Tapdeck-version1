@@ -67,6 +67,8 @@ DEFAULTS = {
     "github_token": "",        # only needed while the repository is private and gh is not logged in
     "forms": [],               # saved command forms: {"name", "tool", "sub", "values", "root", "cwd"}
     "form_last": {},           # program -> the values its form had when it ran last (never passwords)
+    "form_mode": {},           # program -> "all": its form opens with all options (else step by step)
+    "form_favs": [],           # own scripts among the favourites (their paths)
     "app_opts": {},            # app id -> {"root": bool, "hold": "auto"|"wait", "args": str}
 }
 
@@ -97,6 +99,20 @@ def text_on(color):
     r, g, b = (int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
     lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
     return "#141414" if lum > 0.55 else "#ffffff"
+
+
+def brightness(color):
+    """0 (black) to 1 (white), the way eyes see it (WCAG)."""
+    c = color.lstrip("#")
+    parts = [int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    r, g, b = (v / 12.92 if v <= 0.04 else ((v + 0.055) / 1.055) ** 2.4 for v in parts)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    """1 (the same) to 21 (black on white); text needs about 3 to 4.5."""
+    lo, hi = sorted((brightness(a), brightness(b)))
+    return (hi + 0.05) / (lo + 0.05)
 
 
 def shade(color, factor):
@@ -141,7 +157,7 @@ class Settings:
     # not preferences but notes about what Tapdeck changed or showed, and things you made yourself (forms,
     # saved commands): "Reset all settings" keeps them
     KEEP = ("osk_disabled", "osk_asked", "kiosk", "rescue_key", "seen_version", "update_seen", "last_update",
-            "forms", "form_last", "snippets", "github_token")
+            "forms", "form_last", "form_mode", "form_favs", "snippets", "github_token")
 
     def reset(self):
         self.data = dict(DEFAULTS, **{k: self.data[k] for k in self.KEEP})
@@ -172,4 +188,8 @@ class Settings:
         p["acc"] = ACCENTS[self.data["accent"]]
         p["on_acc"] = text_on(p["acc"])
         p["acc_dn"] = shade(p["acc"], 0.8)
+        # the accent as the colour of text and thin icons: dark enough to read on a light theme
+        p["ink"] = p["acc"]
+        while contrast(p["ink"], p["bar"]) < 3.1 and brightness(p["bg"]) > 0.5:
+            p["ink"] = shade(p["ink"], 0.94)
         return p

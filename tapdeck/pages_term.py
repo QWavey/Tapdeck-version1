@@ -2,6 +2,7 @@
 key row (Esc, Tab, Ctrl, Alt, arrows) and the on-screen keyboard. Physical keys go straight in."""
 import re
 import sys
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 
@@ -36,6 +37,8 @@ def colour(value, default):
 
 
 class TerminalPage:
+    sets_size = True                             # new sessions start at the size of this page (the run page: no)
+    _early = False
     _y0, _moved = None, True                     # no finger down yet (it can still rest there from the page before)
 
     def __init__(self, app):
@@ -43,6 +46,7 @@ class TerminalPage:
         p = app.pal
         self.ctrl = self.alt = False
         self.kb_on = False
+        self._armed = time.monotonic() + 0.4     # a tab was closed: the second tap of a double tap is not for this one
         self.token = object()
         app._page_token = self.token
         size = app.s["term_font"]
@@ -68,7 +72,7 @@ class TerminalPage:
         self._grab_keys()
         for s in app.sessions:
             s.hold_view(False)                   # a marking ends with the page it was made on
-        if not app.sessions:
+        if self.session() is None:
             app.term_new("Shell", None, show=False)
         self._tabs()
         self._loop()
@@ -105,17 +109,19 @@ class TerminalPage:
             elif getattr(s, "is_root", False) and not title.startswith("# "):
                 title = "# " + title            # running as root
             Button(self.top, p, title, kind="primary" if i == a.term_cur else "normal", font=a.f_small,
-                   height=36, width=92, bg=CHROME, command=lambda i=i: self._switch(i),
-                   on_long=lambda s=s: self._tab_menu(s)).pack(side="left", padx=(4, 0), pady=3)
-        Button(self.top, p, "+", font=a.f_bold, height=36, width=40, bg=CHROME,
+                   height=40, width=92, bg=CHROME, command=lambda i=i: self._switch(i),
+                   on_long=lambda s=s: self._tab_menu(s)).pack(side="left", padx=(4, 0), pady=1)
+        Button(self.top, p, "+", font=a.f_bold, height=40, width=40, bg=CHROME,
                command=self._new_tab).pack(side="left", padx=4)
-        Button(self.top, p, "⋯", font=a.f_bold, height=36, width=44, bg=CHROME, command=self._more).pack(side="right", padx=(0, 4))
-        Button(self.top, p, "Kill", kind="danger", font=a.f_small, height=36, width=52, bg=CHROME,
+        Button(self.top, p, "⋯", font=a.f_bold, height=40, width=44, bg=CHROME, command=self._more).pack(side="right", padx=4)
+        Button(self.top, p, "Kill", kind="danger", font=a.f_small, height=40, width=52, bg=CHROME,
                command=self._kill).pack(side="right", padx=(4, 0))
-        Button(self.top, p, "Root", font=a.f_small, height=36, width=56, bg=CHROME,
+        Button(self.top, p, "Root", font=a.f_small, height=40, width=56, bg=CHROME,
                command=self._elevate).pack(side="right", padx=(4, 0))
-        Button(self.top, p, "", icon="kbd", kind="primary" if self.kb_on else "normal", font=a.f_bold, height=36,
-               width=50, bg=CHROME, command=self._toggle_kb).pack(side="right", padx=4)
+        Button(self.top, p, "", icon="kbd", kind="primary" if self.kb_on else "normal", font=a.f_bold, height=40,
+               width=50, bg=CHROME, command=self._toggle_kb).pack(side="right", padx=(4, 0))
+        for w in self.top.winfo_children():
+            w.armed_at = self._armed             # (the row moves on a tap: the second one of a double tap is not meant)
 
     def _new_tab(self):
         a = self.app
@@ -169,6 +175,7 @@ class TerminalPage:
         if s:
             s.dirty = True
         self._fit()
+        self._armed = time.monotonic() + 0.4
         self._tabs()
         self._grab_keys()
 
@@ -182,8 +189,13 @@ class TerminalPage:
                  ("Save output to a file", "normal", self._save),
                  ("Saved commands", "normal", self._snippets),
                  ("Bigger text", "normal", lambda: self._font(+2)), ("Smaller text", "normal", lambda: self._font(-2))]
-        if getattr(s, "missing", None):          # the offer whose banner is gone
-            acts.append(("Install what it misses", "normal", lambda: a.go("missing", req=s.missing)))
+        req = getattr(s, "missing", None)        # the offer whose banner is gone
+        if req and req.items:                    # (what is installed is taken out of them)
+            def offer():
+                if req.job and req.job.state == "done":
+                    req.job = None               # a part of them is there: choose from the rest
+                a.go("missing", req=req)
+            acts.append(("Install what it misses", "normal", offer))
         if s is not None:
             acts.append(("Close this session" if s.alive else "Remove this tab", "danger", lambda: a.term_close(s)))
         a.sheet("Terminal", "Apps from the menu open here. ⋯ → desktop terminal opens a normal one.", acts)
@@ -422,6 +434,7 @@ class TerminalPage:
     def _press(self, e):
         self._y0, self._ystart, self._moved, self._acc = e.y, e.y, False, 0
         self._xstart = e.x
+        self._early = time.monotonic() < self._armed
         # force: also takes the keyboard back from the desktop if it moved there (a tap on the
         # terminal means "I want to type here")
         try:
@@ -612,7 +625,7 @@ class TerminalPage:
             self._sel = None                        # a tap clears the marking
             self._show_mark()
         s = self.session()
-        if not self._moved and s is not None and not s.alive:
+        if not self._moved and s is not None and not s.alive and not self._early:
             self._ended_tap(e)
 
     def _ended_tap(self, e):
@@ -633,9 +646,10 @@ class TerminalPage:
             if size != (s.cols, s.rows) and getattr(self, "_sel", None):
                 self._sel = None                 # rows moved (keyboard opened/closed): drop the marking
                 self._show_mark()
-            if not self.kb_on:
+            if not self.kb_on and self.sets_size:
                 self.app._term_size = size      # new sessions start at this size
             s.resize(*size)
+            s.dirty = True                       # the bar of a finished one is placed by the size of the page
 
     def _loop(self):
         if self.app._page_token is not self.token or not self.canvas.winfo_exists():
@@ -751,9 +765,13 @@ class TerminalPage:
             c.create_text(c.winfo_width() - 8, 6, text="scrolled back · drag down", anchor="ne",
                           fill=self.app.pal["acc"], font=self.app.f_small, tags="overlay")
         if not s.alive:
-            w, h = c.winfo_width(), c.winfo_height()
-            c.create_rectangle(0, h - 56, w, h, fill=CHROME, outline="", tags="overlay")
-            msg = "finished" if s.exit_code == 0 else "ended" if s.exit_code is None else f"ended (exit {s.exit_code})"
-            c.create_text(12, h - 28, text=f"{s.title} {msg}", anchor="w", fill=TFG, font=self.app.f_bold, tags="overlay")
-            c.create_text(w * 0.62, h - 28, text="Restart", fill="#4d9bff", font=self.app.f_bold, tags="overlay")
-            c.create_text(w * 0.86, h - 28, text="Close", fill="#4d9bff", font=self.app.f_bold, tags="overlay")
+            self._ended_bar(s)
+
+    def _ended_bar(self, s):
+        """What is shown at the bottom once the program has ended."""
+        c, w, h = self.canvas, self.canvas.winfo_width(), self.canvas.winfo_height()
+        c.create_rectangle(0, h - 56, w, h, fill=CHROME, outline="", tags="overlay")
+        msg = "finished" if s.exit_code == 0 else "ended" if s.exit_code is None else f"ended (exit {s.exit_code})"
+        c.create_text(12, h - 28, text=f"{s.title} {msg}", anchor="w", fill=TFG, font=self.app.f_bold, tags="overlay")
+        c.create_text(w * 0.62, h - 28, text="Restart", fill="#4d9bff", font=self.app.f_bold, tags="overlay")
+        c.create_text(w * 0.86, h - 28, text="Close", fill="#4d9bff", font=self.app.f_bold, tags="overlay")

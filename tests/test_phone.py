@@ -212,13 +212,42 @@ class WidthTests(Phone):
                 self.pump(0.7)
                 self.assertEqual(self.cut_off(self.app.body), [])
 
+    def test_nor_in_the_command_forms(self):
+        from tapdeck.pages_guide import Chip
+        a = self.app
+        for view in ("favs", "last", "scripts", "results"):
+            with self.subTest(view):
+                a.go("formlist", view=view, reset=True, direction=0)
+                self.pump(0.4)
+                self.assertEqual(self.cut_off(a.body), [])
+        a.open_form("ping")
+        page = a.current_page
+        self.wait(lambda: page.view == "ask")
+        self.assertEqual(self.cut_off(a.body), [])
+        page.set(page.current()["id"], "a-long-name-of-a-computer.somewhere.example.com")
+        page.move("card")
+        self.wait(lambda: page.next_btn.winfo_ismapped() and page.next_btn.winfo_width() > 1)
+        self.assertEqual(self.cut_off(a.body), [])
+        for chip in [c for c in self.all(a.body) if isinstance(c, Chip)]:
+            self.assertLessEqual(chip.winfo_rootx() - self.root.winfo_rootx() + chip.wide, 540, chip.title)
+        page.run()
+        self.pump(0.5)
+        run = a.runs[-1]
+        self.assertEqual(a.stack[-1][0], "run")
+        self.assertEqual(self.cut_off(a.body), [])
+        a.stop_run(run)
+        a.go("home", reset=True, direction=0)
+
     def test_nor_in_the_dialogs(self):
+        from tapdeck.numberpad import NumberPad
         a, long = self.app, "A long sentence that says what happens now and what does not happen, twice over. " * 2
         a.go("home", reset=True, direction=0)
         for name, show in (("confirm", lambda: a.confirm("Really power off on shutdown, or better not?", long, "Yes", int)),
                            ("sheet", lambda: a.sheet("Title", long, [])),
                            ("ask", lambda: a.ask_text("Password needed", "Your sudo password, to go on", int, secret=True)),
-                           ("qr", lambda: a.show_qr("Join Wi-Fi", "WIFI:T:WPA;S:Home;P:sample-text;;", (long,)))):
+                           ("qr", lambda: a.show_qr("Join Wi-Fi", "WIFI:T:WPA;S:Home;P:sample-text;;", (long,))),
+                           ("shortcuts", a.show_shortcuts),
+                           ("number", lambda: NumberPad(a, "How many?", long, int))):
             with self.subTest(name):
                 show()
                 self.pump(0.4)

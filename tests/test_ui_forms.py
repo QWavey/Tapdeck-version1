@@ -11,14 +11,23 @@ from tapdeck import cliform  # noqa: E402
 
 @unittest.skipUnless(base.HAVE_TK, "needs Tk with a display")
 class FormBase(unittest.TestCase):
-    setUp, pump, find, tap, _all = (getattr(base.TapTests, n) for n in ("setUp", "pump", "find", "tap", "_all"))
+    pump, find, tap, _all = (getattr(base.TapTests, n) for n in ("pump", "find", "tap", "_all"))
+    MODE = "all"                                    # these tests are about the full form; the guided one: test_ui_guide.py
+
+    def setUp(self):
+        base.TapTests.setUp(self)
+        self.app.form_mode = lambda tool: self.MODE
 
     def tearDown(self):
         self.assertEqual(self.errors, [])
         base.TapTests.tearDown(self)
 
     def open(self, *a, **k):
-        self.app.open_form(*a, **k)
+        # inside the main loop, as a tap does it: on a slow computer the worker's answer is lost otherwise
+        opened = []
+        self.app.root.after(0, lambda: (self.app.open_form(*a, **k), opened.append(1)))
+        while not opened and not self.errors:
+            self.pump(0.05)
         return self.ready()
 
     def ready(self):
@@ -121,7 +130,7 @@ class FormTests(FormBase):
         pg.set("repo", "https://example.com/x.git")
         pg.save()
         self.type_in("My notes")
-        app.go("forms", direction=0)
+        app.go("formlist", view="favs", direction=0)
         self.pump(0.3)
         self.tap(self.find(Row, lambda r: r.title == "My notes"))
         self.ready()
@@ -251,6 +260,36 @@ class FormFixTests(FormBase):
         self.pump(0.3)
         self.assertEqual(app.current_page.st["cwd"], app.files_backend.root)
 
+    def test_a_space_is_a_value(self):
+        self.made_from("Usage: cut [OPTION]... [FILE]...\n\n  -d, --delimiter=DELIM  use DELIM\n  -n, --lines=NUM  how many\n")
+        pg = self.open("cut")
+        pg.ask_value("-d", pg.fields["-d"][1], "Delimiter")
+        self.type_in(" ")
+        self.assertEqual((pg.command(), pg.fields["-d"][0].value), ("cut -d ' '", "' '"))
+        pg.ask_value("-n", pg.fields["-n"][1], "Lines", keyboard=True)
+        self.type_in(" ")
+        self.assertEqual(pg.command(), "cut -d ' '", "but not for a number")
+
+    def test_subcommand_without_help_runs_the_subcommand(self):
+        app, ran = self.app, []
+        app.cli.load = lambda name, sub=(), fresh=False: cliform.make(name, sub, {"text": "", "short": "", "why": "nothing"})
+        app.term_new = lambda title, cmd, **k: ran.append(cmd)
+        pg = self.open("tool", ["update"])
+        self.assertEqual(pg.command(), "tool update")
+        pg.run()
+        self.assertEqual(ran, ["tool update"])
+
+    def test_emptied_form_is_a_new_one(self):
+        app, given = self.app, {}
+        app.s.set("forms", [{"name": "tar", "tool": "tar", "sub": [], "values": {}}])
+        pg = self.open("tar")
+        pg.st["saved_as"] = "tar"
+        pg.clear()
+        app.ask_text = lambda title, prompt, done, **k: given.update(k)
+        pg.save()
+        self.assertEqual(given["initial"], "tar 2")
+        self.assertIn("already", given["validate"]("tar"))
+
     def test_words_keep_their_quotes(self):
         self.made_from("Usage: nice [OPTION] [COMMAND [ARG]...]\n\n  -n, --adjustment=N   add N\n")
         pg = self.open("nice")
@@ -267,7 +306,7 @@ class FormFixTests(FormBase):
         app.toast = lambda text, *a, **k: said.append(text)
         pg.save()
         self.type_in("my git")
-        self.assertEqual(said, ["Saved in My forms: my git"], "no password was left out")
+        self.assertEqual(said, ["Saved in Favourites: my git"], "no password was left out")
         pg = self.open("git", saved="my git")
         self.assertEqual(pg.command(), "git status")
         # the suggested name never replaces another form
@@ -319,8 +358,12 @@ class FormFixTests(FormBase):
         app.go("forms", direction=0)
         self.pump(0.5)
         page = app.current_page
+        for _ in range(100):                        # laid out, also on a busy computer
+            if page.rows()[0].winfo_ismapped():
+                break
+            self.pump(0.1)
         page.mark(1)
-        self.assertEqual(page.marked().title, "my scan")
+        self.assertEqual(page.marked().label, "Favourites")
         page.mark(-1)
         self.assertIsNone(page.marked())
         for k in "scxan":

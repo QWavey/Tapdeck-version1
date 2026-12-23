@@ -65,7 +65,7 @@ class VolumeBar:
                                  highlightbackground=p["line"])
         c = self.box
         c.delete("all")
-        draw_icon(c, "mute" if muted else "speaker", 12, 12, 30, p["mut"] if muted else p["acc"])
+        draw_icon(c, "mute" if muted else "speaker", 12, 12, 30, p["mut"] if muted else p["ink"])
         round_rect(c, 54, 22, 236, 32, 5, fill=p["tile2"], outline="")
         if volume > 0:
             round_rect(c, 54, 22, 54 + max(10, 182 * volume), 32, 5, fill=p["mut"] if muted else p["acc"], outline="")
