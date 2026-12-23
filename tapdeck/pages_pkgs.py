@@ -72,7 +72,7 @@ class PackageRow(Pressable):
         cut = changed_part(self.old, self.new)
         self.create_text(x, y, text=self.new[:cut], anchor="w", fill=p["fg"], font=a.f_small)
         self.create_text(x + measure(self.new[:cut]), y, text=clip_text(self, self.new[cut:], a.f_small, w - x - measure(self.new[:cut]) - 8),
-                         anchor="w", fill=p["acc"], font=a.f_small)
+                         anchor="w", fill=p["ink"], font=a.f_small)
 
 
 class Installs:

@@ -572,7 +572,7 @@ class Tapdeck(MainPages):
             parts.pop(ssid if ssid is not None else 0)
             ssid = None
         c.create_text(right, 16, text="   ".join(parts), anchor="e", fill=p["mut"], font=self.f_status)
-        c.create_line(w - 20, 13, w - 15, 18, w - 10, 13, fill=p["acc"], width=2, capstyle="round", joinstyle="round")
+        c.create_line(w - 20, 13, w - 15, 18, w - 10, 13, fill=p["ink"], width=2, capstyle="round", joinstyle="round")
         if self.s["show_clock"] and not getattr(self, "_clock_job", None):
             self._clock_job = self.root.after(15000, self._clock)
 

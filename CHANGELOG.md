@@ -1,6 +1,10 @@
 # Changelog
 
 ## 1.15.0
+- Added: Command forms ask one question at a time, with the answer already filled in. What you used before needs only one tap on Run.
+- Added: a coloured bar shows whether a program is running, done, failed or stopped, with a big Stop button. A banner and a sound tell you when it ends.
+- Added: Results keeps the output of your last 30 runs, without the passwords you filled in.
+- Added: your own scripts in the Tapdeck folder become forms, and can ask you things while they run (`tapdeck-ui`).
 - Added: everything that runs at a glance: swipe up from the bottom bar or press Shift+Enter, then tap to go there or X to close. On GNOME also from inside other apps (after the next login).
 - Added: when an app says that it needs other programs, Tapdeck offers to install them with one tap and starts the app again. An app's page shows which recommended extras are missing.
 - Changed: Alt+Tab no longer switches away from Tapdeck (GNOME; XFCE in on-top mode).

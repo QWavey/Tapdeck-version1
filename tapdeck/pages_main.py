@@ -30,7 +30,7 @@ class SysTile(Pressable):
         p, w, h = self.pal, self.winfo_width(), self.winfo_height()
         round_rect(self, 0, 0, w, h, 16, fill=anim.mix(p["tile"], p["acc"], self.press_t), outline="")
         dark = self.press_t > 0.5
-        draw_icon(self, self.icon, (w - 34) / 2, h * 0.13, 34, p["on_acc"] if dark else p["acc"])
+        draw_icon(self, self.icon, (w - 34) / 2, h * 0.13, 34, p["on_acc"] if dark else p["ink"])
         self.create_text(w / 2, h * 0.75, text=self.label, width=w - 8, justify="center", font=self.font,
                          fill=p["on_acc"] if dark else p["fg"])
 
@@ -69,7 +69,7 @@ class MainPages(FormMixin, MissingMixin):
             for app in apps[state["i"]:end]:
                 if app.letter != state["last"]:
                     state["last"] = app.letter
-                    tk.Label(parent, text=app.letter, bg=self.pal["bg"], fg=self.pal["acc"], font=self.f_bold,
+                    tk.Label(parent, text=app.letter, bg=self.pal["bg"], fg=self.pal["ink"], font=self.f_bold,
                              anchor="w").pack(fill="x", padx=6, pady=(8, 0))
                 self.app_row(parent, app)
             state["i"] = end
@@ -452,7 +452,7 @@ class MainPages(FormMixin, MissingMixin):
         box = area.inner
         top = tk.Canvas(box, height=56, bg=p["bg"], highlightthickness=0)
         top.pack(fill="x")
-        draw_icon(top, "term", 0, 8, 40, p["acc"])
+        draw_icon(top, "term", 0, 8, 40, p["ink"])
 
         def picture(img):
             top.delete("all")

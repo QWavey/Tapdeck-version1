@@ -142,7 +142,7 @@ class QuickPanel(tk.Frame):
         self.date.pack(side="left")
         gear = Pressable(head, command=lambda: self._leave(lambda: app.go("system")), width=44, height=40, bg=bg)
         gear.pal = p
-        gear.draw = lambda pr: draw_icon(gear, "gear", 9, 7, 26, anim.mix(p["mut"], p["acc"], gear.press_t))
+        gear.draw = lambda pr: draw_icon(gear, "gear", 9, 7, 26, anim.mix(p["mut"], p["ink"], gear.press_t))
         gear.pack(side="right")
         self.info = tk.Label(head, bg=bg, fg=p["mut"], font=app.f_small)
         self.info.pack(side="right", padx=(0, 6))
@@ -198,7 +198,7 @@ class QuickPanel(tk.Frame):
         r.pack(fill="x", pady=(8 if icon == "sys" else 2, 0))
         b = Pressable(r, command=on_icon, width=44, height=44, bg=p["tile"])
         b.pal, b.icon, b.hot = p, icon, False
-        b.draw = lambda pr: draw_icon(b, b.icon, 6, 7, 30, p["acc"] if b.hot else p["mut"])
+        b.draw = lambda pr: draw_icon(b, b.icon, 6, 7, 30, p["ink"] if b.hot else p["mut"])
         b.pack(side="left")
         pct = tk.Label(r, text="", bg=p["tile"], fg=p["mut"], font=self.app.f_small, width=5, anchor="e")
         pct.pack(side="right")

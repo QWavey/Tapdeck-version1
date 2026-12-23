@@ -34,7 +34,7 @@ class BigChoice(Pressable):
         lit = "#d0433f" if self.danger else p["acc"]
         round_rect(self, 0, 0, w, h, 18, fill=anim.mix(p["tile2"], lit, self.press_t), outline="")
         fg = anim.mix(p["fg"], "#ffffff" if self.danger else p["on_acc"], self.press_t)
-        icon = anim.mix("#ef5d58" if self.danger else p["acc"], "#ffffff" if self.danger else p["on_acc"], self.press_t)
+        icon = anim.mix("#ef5d58" if self.danger else p["ink"], "#ffffff" if self.danger else p["on_acc"], self.press_t)
         draw_icon(self, self.icon, (w - 48) / 2, h * 0.18, 48, icon)
         self.create_text(w / 2, h * 0.76, text=self.text, fill=fg, font=self.font)
 
@@ -289,7 +289,7 @@ class Cover:
         self.win = f = self._frame(p["bar"])
         mid = tk.Frame(f, bg=p["bar"])
         mid.pack(fill="both", expand=True, padx=16)
-        self.clock = tk.Label(mid, text=time.strftime("%H:%M"), bg=p["bar"], fg=p["acc"], font=(app.f_title[0], -52, "bold"))
+        self.clock = tk.Label(mid, text=time.strftime("%H:%M"), bg=p["bar"], fg=p["ink"], font=(app.f_title[0], -52, "bold"))
         self.clock.pack(pady=(6, 0))
         tk.Label(mid, text=time.strftime("%A, %d %B").replace(" 0", " "), bg=p["bar"], fg=p["mut"], font=app.f_small).pack()
         Button(f, p, "Screen off", command=lambda: self.show_saver(off=True), font=app.f_small, height=42, width=104,
@@ -297,7 +297,7 @@ class Cover:
         who = tk.Frame(mid, bg=p["bar"])
         who.pack(pady=(8, 2))
         ic = tk.Canvas(who, width=30, height=30, bg=p["bar"], highlightthickness=0)
-        draw_icon(ic, "lock", 1, 0, 28, p["acc"])
+        draw_icon(ic, "lock", 1, 0, 28, p["ink"])
         ic.pack(side="left", padx=(0, 8))
         tk.Label(who, text=app.user_name(), bg=p["bar"], fg=p["fg"], font=app.f_bold).pack(side="left")
         row = tk.Frame(mid, bg=p["bar"])
@@ -453,7 +453,7 @@ class Cover:
         head = tk.Frame(box, bg=p["tile"])
         head.pack(fill="x", pady=(0, 14))
         ic = tk.Canvas(head, width=38, height=38, bg=p["tile"], highlightthickness=0)
-        draw_icon(ic, "power", 2, 2, 34, p["acc"])
+        draw_icon(ic, "power", 2, 2, 34, p["ink"])
         ic.pack(side="left", padx=(0, 10))
         tk.Label(head, text="Power button was pressed", bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w").pack(side="left")
         row = tk.Frame(box, bg=p["tile"])

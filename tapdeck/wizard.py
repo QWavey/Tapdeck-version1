@@ -33,7 +33,7 @@ def run(app, i=0):
                                     "app to favourite it. If Tapdeck ever hangs, press Ctrl+Alt+R: it restarts."),
     }[key]
     cv = tk.Canvas(head, width=52, height=52, bg=p["tile"], highlightthickness=0)
-    draw_icon(cv, icon, 2, 2, 48, p["acc"])
+    draw_icon(cv, icon, 2, 2, 48, p["ink"])
     cv.pack(side="left", padx=(0, 12))
     tk.Label(head, text=title, bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w").pack(side="left", fill="x")
     tk.Label(box, text=text, bg=p["tile"], fg=p["mut"], font=app.f_body, anchor="w", justify="left",

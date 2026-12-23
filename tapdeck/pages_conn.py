@@ -26,7 +26,7 @@ def _card(app, parent, icon, title, lines, color=None):
     c.pack(fill="x", pady=(0, 6))
     cv = tk.Canvas(c, width=52, height=52, bg=p["tile"], highlightthickness=0)
     cv.pack(side="left", anchor="n", padx=(0, 12))
-    draw_icon(cv, icon, 4, 4, 44, color or p["acc"])
+    draw_icon(cv, icon, 4, 4, 44, color or p["ink"])
     col = tk.Frame(c, bg=p["tile"])
     col.pack(side="left", fill="x", expand=True)
     tk.Label(col, text=title, bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w", justify="left",
@@ -139,7 +139,7 @@ class WifiPage:
         mon = cur["mode"] == "monitor"
         hs_on = bool((st.get("hotspot") or {}).get("active"))
         if hs_on and not mon:
-            title, color = f"Hotspot \"{st['hotspot']['ssid']}\" is on", p["acc"]
+            title, color = f"Hotspot \"{st['hotspot']['ssid']}\" is on", p["ink"]
         elif st["radio"] is False:
             title, color = "Wi-Fi is off", p["mut"]
         elif mon:

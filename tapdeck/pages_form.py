@@ -10,7 +10,7 @@ from .keynav import type_into
 from .numberpad import NumberPad
 from .pages_files import held_backspace
 from .pages_run import RunMixin
-from .ui import Button, Expander, Keyboard, Pressable, Row, ScrollArea, Segmented, Spinner, SwitchRow, draw_icon, \
+from .ui import Button, Expander, Keyboard, Pressable, Row, ScrollArea, Segmented, Spinner, SwitchRow, draw_icon, switch_off, \
     round_rect
 from . import anim
 
@@ -88,12 +88,12 @@ class Field(Pressable):
         if self.switch:
             on = bool(self.value)
             x, t = w - 78, h / 2 - 18
-            round_rect(self, x, t, x + 64, t + 36, 18, fill=p["acc"] if on else p["line"], outline="")
+            round_rect(self, x, t, x + 64, t + 36, 18, fill=p["acc"] if on else switch_off(p), outline="")
             self.create_oval(x + (32 if on else 4), t + 4, x + (60 if on else 32), t + 32, fill="#ffffff", outline="")
             return
         text = self.value or ("needed" if self.needed else "")
         self.create_text(w - 34, h / 2, text=cut(text, a.f_small, right - 40), anchor="e", font=a.f_small,
-                         fill=WARN if self.needed and not self.value else p["acc"])
+                         fill=WARN if self.needed and not self.value else p["ink"])
         draw_icon(self, "chev", w - 29, (h - 18) / 2, 18, p["mut"])
 
 
@@ -254,7 +254,7 @@ class FormPage:
             b.pack(side="left", padx=(6, 0))
         if not listing:
             self.footer()
-        self.filter_lbl = tk.Label(self.body, text="", bg=p["bg"], fg=p["acc"], font=app.f_bold, anchor="w")
+        self.filter_lbl = tk.Label(self.body, text="", bg=p["bg"], fg=p["ink"], font=app.f_bold, anchor="w")
         self.area = app.scroll()
         if listing:
             self.fill_subs()
@@ -809,17 +809,18 @@ class FormsPage:
     def __init__(self, app):
         self.app, self.names = app, None
         p = app.pal
-        top = tk.Frame(app.body, bg=p["bg"])
-        top.pack(fill="x", padx=12, pady=(10, 4))
+        self.head = app.header("Command forms")       # (makes room while the on-screen keyboard is open)
+        top = self.top = tk.Frame(app.body, bg=p["bg"])
+        top.pack(fill="x", padx=12, pady=(4, 4))
         self.var = tk.StringVar()
         self.entry = tk.Entry(top, textvariable=self.var, font=app.f_title, bg=p["tile"], fg=p["fg"], insertbackground=p["acc"],
-                              relief="flat", highlightthickness=2, highlightcolor=p["acc"], highlightbackground=p["line"])
-        self.entry.pack(side="left", fill="x", expand=True, ipady=8)
+                              relief="flat", bd=8, highlightthickness=2, highlightcolor=p["acc"], highlightbackground=p["line"])
+        self.entry.pack(side="left", fill="x", expand=True)
         self.hint = tk.Label(self.entry, text="Type a program: tar, curl, ping …", bg=p["tile"], fg=p["mut"], font=app.f_body)
         self.hint.bind("<ButtonRelease-1>", lambda e: (self.entry.focus_set(), None if self.kb.winfo_ismapped() else self.toggle_kb()))
         self.kb_btn = Button(top, p, "", icon="kbd", command=self.toggle_kb, font=app.f_bold, height=52, width=64)
-        self.kb_btn.pack(side="left", padx=(8, 0))
-        self.kb = Keyboard(app.body, p, self.key, font=app.f_bold, small=app.f_small, key_h=40, enter_label="Open")
+        self.kb_btn.pack(side="left", fill="y", padx=(8, 0))
+        self.kb = Keyboard(app.body, p, self.key, font=app.f_bold, small=app.f_small, key_h=36, enter_label="Open")
         self.area = app.scroll()
         self.job = None
         self.scripts = app.own_scripts()
@@ -844,6 +845,7 @@ class FormsPage:
     def toggle_kb(self):
         on = not self.kb.winfo_ismapped()
         self.kb.pack(side="bottom", fill="x", before=self.area) if on else self.kb.pack_forget()
+        self.head.pack_forget() if on else self.head.pack(fill="x", padx=14, pady=(10, 4), before=self.top)
         self.kb_btn.kind = "primary" if on else "normal"
         self.kb_btn.redraw()
 
@@ -988,7 +990,7 @@ class BigEntry(Pressable):
     def draw(self, pressed):
         p, a, w, h, k = self.pal, self.app, self.winfo_width(), self.winfo_height(), self.press_t
         round_rect(self, 0, 0, w, h, 16, fill=anim.mix(p["tile"], p["tile2"], k), outline=p["acc"] if k > 0.5 else "", width=2)
-        draw_icon(self, self.icon, 18, (h - 36) / 2, 36, p["acc"])
+        draw_icon(self, self.icon, 18, (h - 36) / 2, 36, p["ink"])
         self.create_text(70, h * 0.36, text=self.label, anchor="w", fill=p["fg"], font=a.f_tile)
         self.create_text(70, h * 0.68, text=cut(self.sub, a.f_small, w - 84), anchor="w", fill=p["mut"], font=a.f_small)
 

@@ -85,7 +85,7 @@ class Card(Pressable):
         if self.picture:
             self.create_image(16 + PICTURE / 2, h / 2, image=self.picture)
         else:
-            draw_icon(self, self.icon, 18, (h - 40) / 2, 40, p["mut"] if self.closing else p["acc"])
+            draw_icon(self, self.icon, 18, (h - 40) / 2, 40, p["mut"] if self.closing else p["ink"])
         x, room = 28 + PICTURE, w - 28 - PICTURE - CLOSE
         self.create_text(x, h * 0.27, text=clip_text(self, self.title, self.font, room), anchor="w", fill=fg, font=self.font)
         self.create_text(x, h * 0.44, text=two_lines(self, self.sub, self.small, room), anchor="nw", fill=mut, font=self.small)
@@ -114,14 +114,14 @@ class Switcher:
         self.cards, self.order, self.empty, self.spin = {}, [], None, None
         grip = tk.Canvas(win, height=20, width=10, bg=p["bg"], highlightthickness=0)
         grip.pack(fill="x")
-        grip.bind("<Configure>", lambda e: (grip.delete("all"), grip.create_line(0, 1, e.width, 1, fill=p["acc"], width=2), round_rect(
+        grip.bind("<Configure>", lambda e: (grip.delete("all"), grip.create_line(0, 1, e.width, 1, fill=p["ink"], width=2), round_rect(
             grip, e.width / 2 - 28, 9, e.width / 2 + 28, 14, 3, fill=p["mut"], outline="")))
         # (the finger that just swiped the sheet up can be lifted here)
         grip.bind("<ButtonRelease-1>", lambda e: None if Pressable.gestures and Pressable.gestures.was_drag() else self.close())
         head = tk.Frame(win, bg=p["bg"])
         head.pack(fill="x", padx=14, pady=(2, 8))
         cv = tk.Canvas(head, width=34, height=34, bg=p["bg"], highlightthickness=0)
-        draw_icon(cv, "windows", 1, 1, 32, p["acc"])
+        draw_icon(cv, "windows", 1, 1, 32, p["ink"])
         cv.pack(side="left", padx=(0, 10))
         tk.Label(head, text="Running", bg=p["bg"], fg=p["fg"], font=app.f_title).pack(side="left")
         Button(head, p, "Done", kind="primary", font=app.f_bold, height=46, width=96, command=self.close).pack(side="right")

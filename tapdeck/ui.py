@@ -522,7 +522,7 @@ class NavButton(Pressable):
         w, h = self.winfo_width(), self.winfo_height()
         if pressed:
             round_rect(self, 6, 6, w - 6, h - 6, 14, fill=p["tile2"], outline="")
-        col = p["acc"] if (self.active or pressed) else p["mut"]
+        col = p["ink"] if (self.active or pressed) else p["mut"]
         isz = min(34, h * 0.44)
         draw_icon(self, self.draw_as, (w - isz) / 2, h * 0.14, isz, col)
         self.create_text(w / 2, h * 0.80, text=self.label, fill=col, font=self.font)
@@ -985,7 +985,7 @@ class Expander(tk.Frame):
         pts = []
         for dx, dy in ((-r * .5, -r), (r * .5, 0), (-r * .5, r)):
             pts += [cx + dx * math.cos(a) - dy * math.sin(a), cy + dx * math.sin(a) + dy * math.cos(a)]
-        c.create_line(*pts, fill=p["acc"], width=3, capstyle="round", joinstyle="round")
+        c.create_line(*pts, fill=p["ink"], width=3, capstyle="round", joinstyle="round")
 
     def _body_grew(self, e=None):
         """Content that arrives later (e.g. read in the background) makes the open drawer taller."""

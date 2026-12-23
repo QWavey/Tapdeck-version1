@@ -9,7 +9,7 @@ import tkinter as tk
 
 from . import anim, cliform, scripts
 from .pages_form import WARN, FormPage, cut, describe, naming, wrap
-from .ui import Button, Pressable, ScrollArea, draw_icon, round_rect
+from .ui import Button, Pressable, ScrollArea, draw_icon, round_rect, switch_off
 
 COMMON = 3                 # optional settings that are asked; more of the usual ones wait on the card
 OFFERED = 8                # settings on the card that are not used yet
@@ -116,7 +116,7 @@ class ValueBox(Pressable):
         edge = {"needed": WARN, "set": p["acc"]}.get(self.state, p["line"])
         round_rect(self, 2, 2, w - 2, h - 2, 16, fill=anim.mix(p["tile"], p["tile2"], k), outline=edge, width=2)
         strong = self.state == "set"
-        draw_icon(self, self.icon, 20, (h - 38) / 2, 38, p["acc"] if strong else p["mut"])
+        draw_icon(self, self.icon, 20, (h - 38) / 2, 38, p["ink"] if strong else p["mut"])
         room = w - 96 - (96 if self.switch is not None else 0)
         font, small = a.f_title, a.f_small
         lines = wrap(self.text, font, room, 2)
@@ -132,7 +132,7 @@ class ValueBox(Pressable):
                              fill=WARN if self.state == "needed" else p["mut"])
         if self.switch is not None:
             x, t = w - 104, h / 2 - 22
-            round_rect(self, x, t, x + 80, t + 44, 22, fill=p["acc"] if self.switch else p["line"], outline="")
+            round_rect(self, x, t, x + 80, t + 44, 22, fill=p["acc"] if self.switch else switch_off(p), outline="")
             self.create_oval(x + (40 if self.switch else 4), t + 4, x + (76 if self.switch else 40), t + 40, fill="#ffffff", outline="")
 
 
@@ -158,7 +158,7 @@ class Chip(Pressable):
         self.create_text(self.PAD, h / 2, text=self.name, anchor="w", font=a.f_small, fill=p["mut"] if self.value or self.state == "off" else p["fg"])
         if self.value:
             self.create_text(self.PAD + self.split + 8, h / 2, text=self.value, anchor="w", font=a.f_bold,
-                             fill=WARN if self.state == "needed" else p["acc"])
+                             fill=WARN if self.state == "needed" else p["ink"])
 
 
 class GuidePage(FormPage):

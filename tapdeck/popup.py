@@ -27,7 +27,7 @@ class PopRow(Pressable):
         w, h = self.winfo_width(), self.winfo_height()
         base = anim.mix(p["tile"], p["acc"], 0.22) if self.hot else p["tile"]
         round_rect(self, 0, 2, w, h - 2, 12, fill=anim.mix(base, p["acc"], 0.6 * self.press_t), outline="")
-        col = p["acc"] if self.hot else p["mut"]
+        col = p["ink"] if self.hot else p["mut"]
         if self.level is None:
             draw_icon(self, self.icon, 12, (h - 26) / 2, 26, col)
         else:                                      # four signal bars
@@ -60,7 +60,7 @@ class _Popup:
         head = tk.Frame(win, bg=p["bg"])
         head.pack(fill="x", padx=14, pady=(10, 6))
         cv = tk.Canvas(head, width=34, height=34, bg=p["bg"], highlightthickness=0)
-        draw_icon(cv, self.icon, 1, 1, 32, p["acc"])
+        draw_icon(cv, self.icon, 1, 1, 32, p["ink"])
         cv.pack(side="left", padx=(0, 10))
         tk.Label(head, text=self.title, bg=p["bg"], fg=p["fg"], font=app.f_title).pack(side="left")
         self.sw = Switch(head, p, False, self._power_switch, bg=p["bg"])

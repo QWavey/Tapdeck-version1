@@ -80,7 +80,7 @@ class FilesPage:
             Button(bar, p, "Cancel", font=app.f_small, height=46, width=110,
                    command=lambda: (setattr(app, "file_clip", None), app.refresh())).pack(side="left", padx=(6, 0))
         self.filter = ""
-        self.filter_lbl = tk.Label(app.body, text="", bg=p["bg"], fg=p["acc"], font=app.f_bold, anchor="w")
+        self.filter_lbl = tk.Label(app.body, text="", bg=p["bg"], fg=p["ink"], font=app.f_bold, anchor="w")
         self.area = app.scroll()
         self.render()
         if not pick:                             # what a copy left here when Tapdeck was killed (can be gigabytes)
@@ -103,7 +103,7 @@ class FilesPage:
             Button(bar, p, label, command=fn, kind="primary" if main else "normal", font=app.f_small, height=44,
                    width=100).pack(side="left", expand=True, fill="x", padx=(0 if i == 0 else 4, 0))
         tk.Label(app.body, text=f"Choose for “{pick['title']}”" + (": open a folder, then tap This folder" if
-                 pick["want"] == "folder" else ": tap a file, or This folder"), bg=p["bg"], fg=p["acc"], font=app.f_small,
+                 pick["want"] == "folder" else ": tap a file, or This folder"), bg=p["bg"], fg=p["ink"], font=app.f_small,
                  anchor="w").pack(fill="x", padx=14)
 
     def _take(self, e):
