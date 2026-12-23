@@ -927,7 +927,7 @@ class FormsPage:
         self.show_hint()
         if self.job:
             self.app.root.after_cancel(self.job)
-        self.job = self.app.root.after(140, self.render)        # wait for a pause in typing
+        self.job = self.app.root.after(80, self.render)        # wait for a pause in typing
 
     def open_first(self):
         text = self.var.get().strip()

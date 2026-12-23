@@ -54,34 +54,46 @@ class MainPages(FormMixin, MissingMixin):
         tk.Label(parent, text=title, bg=self.pal["bg"], fg=self.pal["mut"], font=self.f_small, anchor="w").pack(
             fill="x", padx=4, pady=(12, 4))
 
-    FIRST_ROWS = 14      # built right away: a screenful and a bit (on a tall screen more)
-    BATCH_ROWS = 24      # then added in batches so long lists don't freeze the screen
+    FIRST_ROWS = 12      # built right away: a screenful and a bit (on a tall screen more)
+    BATCH_ROWS = 8       # then added in batches so long lists don't freeze the screen
+
+    def in_batches(self, parent, items, build, name=None, first=FIRST_ROWS, done=None):
+        """build(item) for the first screenful at once and for the rest in small batches after the page has slid
+        in; done() after the last one. It ends when the page goes, or when `parent` is filled anew.
+        name(item): the text on its control. The one that Back returns to is there when it gets its mark."""
+        token = parent.batch = object()
+        first = max(first, self.root.winfo_height() // 64 + 2)
+        until = next((i + 1 for i, x in enumerate(items) if name(x) == self.came_from), 0) if self.came_from and name else 0
+
+        def more(i, end):
+            if not parent.winfo_exists() or parent.batch is not token or \
+                    Pressable.leaving and str(parent).startswith(Pressable.leaving + "."):
+                return
+            for x in items[i:end]:
+                build(x)
+            if end < len(items):
+                self.root.after(15, more, end, end + self.BATCH_ROWS)
+            elif done:
+                done()
+        for x in items[:first]:
+            build(x)
+        if first < len(items):
+            rest = lambda: more(first, max(until, first + self.BATCH_ROWS))
+            self.after_slide.append(rest) if self.sliding_in else self.root.after(15, rest)
+        elif done:
+            done()
 
     def letter_rows(self, parent, apps):
-        """A–Z list with a letter header before each new letter. Builds the first screenful
-        at once and the rest in small batches after the page has slid in."""
-        token = object()
-        self._rows_token = token
-        state = {"i": 0, "last": None}
+        """A–Z list with a letter header before each new letter."""
+        last = [None]
 
-        def build(n):
-            end = min(len(apps), state["i"] + n)
-            for app in apps[state["i"]:end]:
-                if app.letter != state["last"]:
-                    state["last"] = app.letter
-                    tk.Label(parent, text=app.letter, bg=self.pal["bg"], fg=self.pal["ink"], font=self.f_bold,
-                             anchor="w").pack(fill="x", padx=6, pady=(8, 0))
-                self.app_row(parent, app)
-            state["i"] = end
-
-        def more():
-            if self._rows_token is not token or not parent.winfo_exists() or state["i"] >= len(apps):
-                return
-            build(self.BATCH_ROWS)
-            self.root.after(15, more)
-        build(max(self.FIRST_ROWS, self.root.winfo_height() // 64 + 2))
-        if state["i"] < len(apps):
-            self.root.after(260, more)   # after the slide animation
+        def build(app):
+            if app.letter != last[0]:
+                last[0] = app.letter
+                tk.Label(parent, text=app.letter, bg=self.pal["bg"], fg=self.pal["ink"], font=self.f_bold,
+                         anchor="w").pack(fill="x", padx=6, pady=(8, 0))
+            self.app_row(parent, app)
+        self.in_batches(parent, apps, build, lambda app: app.name)
 
     def app_row(self, parent, app, sub=None):
         fav = app.id in self.s["favourites"]
@@ -358,10 +370,14 @@ class MainPages(FormMixin, MissingMixin):
         tiles = self._ordered(tiles)
         self._home_labels = [t[1] for t in tiles]
         tile_h = 170 if cols <= 3 else 140
-        for i, (icon, label, sub, cmd) in enumerate(tiles):
+
+        def build(tile):
+            i, (icon, label, sub, cmd) = tile
             t = Tile(grid, p, icon, label, sub, command=cmd, hot=(i == 0), font=self.f_tile, small=self.f_small,
                      width=180, height=tile_h, on_long=lambda l=label: self._tile_menu(l))
             t.grid(row=i // cols, column=i % cols, sticky="nsew", padx=4, pady=4)
+        self.in_batches(grid, list(enumerate(tiles)), build, lambda t: t[1][1],
+                        first=max(12, cols * (self.root.winfo_height() // (tile_h + 8) + 2)))
         for c in range(cols):
             grid.columnconfigure(c, weight=1, uniform="tile")
         if not self.apps:
@@ -602,8 +618,9 @@ class MainPages(FormMixin, MissingMixin):
             if isinstance(idx, list):
                 state["files"] = idx
                 # only added below what you see: scroll position and marked row stay
-                # (while a redraw is pending the rows are from an older text: it adds the files itself)
-                if results.inner.winfo_exists() and not pending["job"]:
+                # (while a redraw is pending the rows are from an older text: it adds the files itself, as do
+                # rows that are not all there yet)
+                if results.inner.winfo_exists() and not pending["job"] and state["full"]:
                     show_files(files_mod.find_names(idx, var.get()))
         self.bg(lambda: files_mod.index_names(self.files_backend.home()), indexed)
 
@@ -615,8 +632,9 @@ class MainPages(FormMixin, MissingMixin):
                 w.destroy()
             found = catalog.search(self.apps, var.get())
             acts = self.search_actions(var.get())
-            hits = files_mod.find_names(state["files"] or [], var.get())
-            state["none"] = None
+            index = state["files"]
+            hits = files_mod.find_names(index or [], var.get())
+            state["none"], state["full"] = None, False
             if acts:
                 for a in acts:
                     Row(results.inner, p, a[1], a[2], icon=a[3], font=self.f_bold, small=self.f_small,
@@ -630,12 +648,16 @@ class MainPages(FormMixin, MissingMixin):
             elif not found and not acts and not hits:
                 state["none"] = tk.Label(results.inner, text="No match.", bg=p["bg"], fg=p["mut"], font=self.f_body)
                 state["none"].pack(pady=12)
-            for a in found[:20]:
-                self.app_row(results.inner, a)
-            if len(found) > 20:
-                tk.Label(results.inner, text=f"{len(found) - 20} more: keep typing to narrow it down", bg=p["bg"],
-                         fg=p["mut"], font=self.f_small).pack(pady=6)
-            show_files(hits)
+
+            def end():
+                if len(found) > 20:
+                    tk.Label(results.inner, text=f"{len(found) - 20} more: keep typing to narrow it down", bg=p["bg"],
+                             fg=p["mut"], font=self.f_small).pack(pady=6)
+                state["full"] = True
+                # (the file index can have arrived between two batches)
+                show_files(hits if state["files"] is index else files_mod.find_names(state["files"], var.get()))
+            self.in_batches(results.inner, found[:20], lambda a: self.app_row(results.inner, a), lambda a: a.name, first=8,
+                            done=end)
             results.scroll_top()
 
         def show_files(hits):
@@ -735,7 +757,7 @@ class MainPages(FormMixin, MissingMixin):
         def render_soon(*_):
             if pending["job"]:
                 self.root.after_cancel(pending["job"])
-            pending["job"] = self.root.after(140, render)   # wait for a pause in typing
+            pending["job"] = self.root.after(80, render)   # wait for a pause in typing
         var.trace_add("write", render_soon)
         render()
         entry.focus_set()

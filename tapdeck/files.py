@@ -9,6 +9,7 @@ only when they are complete; the original of a move is deleted last.
 import atexit
 import datetime
 import errno
+import functools
 import itertools
 import os
 import re
@@ -39,6 +40,12 @@ def home():
     return os.path.expanduser("~")
 
 
+@functools.lru_cache(maxsize=None)
+def _xdg_dir(key):
+    """(A program of its own: too slow for every folder that is opened.)"""
+    return subprocess.run(["xdg-user-dir", key], capture_output=True, text=True, timeout=3).stdout.strip()
+
+
 def places():
     """[(label, path)] that exist: home, XDG folders, removable drives."""
     res = [("Home", home())]
@@ -46,7 +53,7 @@ def places():
         path = None
         if shutil.which("xdg-user-dir"):
             try:
-                path = subprocess.run(["xdg-user-dir", key], capture_output=True, text=True, timeout=3).stdout.strip()
+                path = _xdg_dir(key)
             except (OSError, subprocess.TimeoutExpired):
                 path = None
         path = path or os.path.join(home(), label)

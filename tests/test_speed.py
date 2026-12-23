@@ -1,0 +1,169 @@
+"""What was made faster still has to do the same: lists that are built in batches, the filter in Files, the app menu
+that is read ahead."""
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tests import test_ui_taps as base  # noqa: E402
+from tapdeck import catalog, files  # noqa: E402
+
+
+def tool(i, name=None):
+    return catalog.App(id=f"t{i}", name=name or f"tool {i:03d}", comment="", exec_line="x", terminal=True,
+                       categories=["01-info"], path="x", icon="")
+
+
+class ReadOnceTests(unittest.TestCase):
+    def test_section_names(self):
+        asked = []
+        with mock.patch.object(catalog, "directory_name", lambda key, dirs=None: asked.append(key) or "Info"):
+            cats = catalog.build_categories([tool(i) for i in range(5)])
+        self.assertEqual((asked, cats[0].label, len(cats[0].apps)), (["01-info"], "Info", 5))
+
+    def test_xdg_folders(self):
+        files._xdg_dir.cache_clear()
+        self.addCleanup(files._xdg_dir.cache_clear)
+        with mock.patch.object(files.shutil, "which", lambda n: "/usr/bin/" + n), \
+                mock.patch.object(files.subprocess, "run", return_value=mock.Mock(stdout="/nowhere\n")) as run:
+            files.places()
+            files.places()
+        self.assertEqual(run.call_count, 3)
+
+
+@unittest.skipUnless(base.HAVE_TK, "needs Tk with a display")
+class BatchTests(unittest.TestCase):
+    setUp0, pump, find, _all = (getattr(base.TapTests, n) for n in ("setUp", "pump", "find", "_all"))
+
+    def setUp(self):
+        self.setUp0()
+        self.app._hotplug_show = lambda *a: None         # the preview's USB stick would draw Files again
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [])
+        base.TapTests.tearDown(self)
+
+    def until(self, cond):
+        for _ in range(100):
+            if cond():
+                return
+            self.pump(0.05)
+        self.fail("did not happen")
+
+    def rows(self, start=""):
+        from tapdeck.ui import Row
+        return [w.title for w in self._all(self.app.body) if isinstance(w, Row) and w.title.startswith(start)]
+
+    def folder(self, n):
+        path = os.path.join(self.app.files_backend.root, "many")
+        os.makedirs(path)
+        for i in range(n):
+            open(os.path.join(path, f"scan-{i:03d}.txt"), "w").close()
+        return path
+
+    def test_home_is_complete(self):
+        from tapdeck.ui import Tile
+        app = self.app
+        app.cats = [catalog.Category(f"c{i}", f"Section {i}", "tool", [tool(1), tool(2)]) for i in range(20)]
+        app.go("home", direction=0)
+        tiles = lambda: [w for w in self._all(app.body) if isinstance(w, Tile)]  # noqa: E731
+        self.assertLess(len(tiles()), len(app._home_labels))
+        self.until(lambda: len(tiles()) == len(app._home_labels))
+        self.assertEqual([t.label for t in tiles()], app._home_labels)
+
+    def test_the_rest_waits_for_the_slide_and_ends_with_the_page(self):
+        app = self.app
+        app.apps = [tool(i) for i in range(100)]
+        app.go("all")
+        first = len(self.rows("tool"))
+        self.assertLess(first, 20)
+        self.assertIsNotNone(app._slide)
+        self.assertEqual(len(app.after_slide), 1)
+        during, add = [], app.app_row
+        app.app_row = lambda *a: (during.append(app._slide), add(*a))
+        self.until(lambda: len(self.rows("tool")) == 100)
+        self.assertEqual(set(during), {None}, "not while the page slides in")
+        del app.app_row
+        app.go("home", direction=0)
+        app.go("all", direction=0)
+        built = []
+        with mock.patch.object(app, "app_row", lambda *a: built.append(a)):
+            app.go("system", direction=0)
+            self.pump(0.3)
+        self.assertEqual(built, [])
+        app.go("all", direction=0)
+        self.until(lambda: self.rows("tool") == [a.name for a in app.apps])
+
+    def test_back_marks_a_far_row_again(self):
+        app = self.app
+        app.apps = [tool(i) for i in range(100)]
+        app.go("all", direction=0)
+        self.until(lambda: len(self.rows("tool")) == 100)
+        row = next(w for w in self._all(app.body) if getattr(w, "title", "") == "tool 083")
+        app.keynav._set(row, sound=False)
+        app.keynav.press()
+        self.until(lambda: app.stack[-1][0] == "app" and app._slide is None)
+        app.back()
+        self.until(lambda: getattr(app.keynav.focus, "title", "") == "tool 083")
+        area = app.keynav._area(app.keynav.focus)
+        self.root.update()
+        y = app.keynav.focus.winfo_rooty() - area.winfo_rooty()
+        self.assertTrue(0 <= y < area.winfo_height(), "scrolled to it")
+
+    def test_files_show_more_and_what_is_below(self):
+        from tapdeck.ui import Button, Expander
+        app = self.app
+        app.go("files", path=self.folder(320), direction=0)
+        page = app.current_page
+        self.assertIsNone(page._drawer, "nothing below the rows that would move away")
+        self.until(lambda: page._drawer is not None)
+        self.assertEqual(len(self.rows("scan-")), 80)
+        page._drawer.toggle(animate=False)
+        self.find(Button, lambda b: b.text == "Show 220 more")._fire()
+        self.assertFalse(page._drawer.winfo_manager())
+        self.until(lambda: page._drawer.winfo_manager())
+        self.assertEqual(self.rows("scan-"), [f"scan-{i:03d}.txt" for i in range(300)])
+        last = page.area.inner.pack_slaves()
+        self.assertTrue(last[-2].cget("text").startswith("Showing the first 300 of 320"))
+        self.assertIsInstance(last[-1], Expander)
+        self.assertTrue(last[-1].is_open, "it stays as it was")
+
+    def test_filter_reads_the_folder_once(self):
+        app = self.app
+        path = self.folder(120)
+        app.go("files", path=path, direction=0)
+        page, real = app.current_page, app.files_backend.list_dir
+        key = lambda ks, ch="": type("E", (), {"widget": app.root, "keysym": ks, "char": ch, "state": 0})()  # noqa: E731
+        with mock.patch.object(app.files_backend, "list_dir", side_effect=real) as read:
+            for ch in "11":                              # (while the first rows are still being added)
+                page.handle_key(key(ch, ch))
+            self.until(lambda: page._drawer is not None)
+            self.assertEqual(self.rows("scan-"), [f"scan-{n}.txt" for n in ("011", *range(110, 120))])
+            page.handle_key(key("Escape"))
+            self.until(lambda: page._drawer is not None)
+            self.assertEqual(len(self.rows("scan-")), 80)
+            self.assertEqual(read.call_count, 0)
+            open(os.path.join(path, "scan-new.txt"), "w").close()
+            page.handle_key(key("n", "n"))
+            page.handle_key(key("e", "e"))
+            page.handle_key(key("w", "w"))
+            self.assertEqual(self.rows("scan-"), [])
+            page.render()                                # something was copied here
+            self.assertEqual((self.rows("scan-"), read.call_count), (["scan-new.txt"], 1))
+
+    def test_short_tap_is_seen(self):
+        from tapdeck.ui import Button
+        app, seen = self.app, []
+        b = Button(app.nav, app.pal, "x", command=lambda: seen.append(b.itemcget(1, "fill")), width=60, height=40)
+        b.place(x=0, y=0)
+        self.root.update()
+        b.event_generate("<ButtonPress-1>", x=5, y=5)
+        b.event_generate("<ButtonRelease-1>", x=5, y=5)
+        lit = b.itemcget("all", "fill"), app.pal["acc"]
+        self.until(lambda: seen)
+        self.assertEqual(*lit)
+
+
+if __name__ == "__main__":
+    unittest.main()

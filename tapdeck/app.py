@@ -43,6 +43,7 @@ class Tapdeck(MainPages):
         ProgressBar.is_away = self.is_away        # what moves rests while nobody can see it
         self.stack = []          # navigation history: list of (page_name, kwargs)
         self._back_hint = {}     # stack index -> where the tile you tapped there was
+        self.came_from = None    # its name, while Back builds the page
         self.status = {}
         self.toast_job = None
         self.overlay = None
@@ -781,6 +782,7 @@ class Tapdeck(MainPages):
             Pressable.leaving = None
             slide_old()
             self._slide = None
+        self.after_slide = []           # what in_batches puts off until the page stands still
         old = self.body
         # every page lies in a frame of its own size, so that one can be cut off without the page noticing
         clip = tk.Frame(self.stage, bg=self.pal["bg"])
@@ -795,6 +797,7 @@ class Tapdeck(MainPages):
         try:
             getattr(self, "page_" + page)(**kw)
         except Exception:                # a page with a bug: the one before comes back
+            self.sliding_in = False
             if old is not None and old.winfo_exists() and self.body is new:
                 clip.destroy()
                 self.body, self.stack = old, before
@@ -838,8 +841,10 @@ class Tapdeck(MainPages):
                 new.place_configure(relwidth=1, relheight=1, width=0, height=0)
 
         def done():
-            self._slide = None
+            self._slide, self.sliding_in = None, False
             end()
+            for fn in self.after_slide:
+                fn()
         Pressable.leaving = str(old)          # its buttons don't act any more (a double tap)
         self._slide = (anim.Animation(new, SLIDE_MS, step, done=lambda: (done(), self.repaint()),
                                       ease=anim.ease_out), end)
@@ -868,15 +873,24 @@ class Tapdeck(MainPages):
         if len(self.stack) > 1:
             self.stack.pop()
             page, kw = self.stack[-1]
-            self.go(page, push=False, direction=-1, **kw)
             hint = self._back_hint.pop(len(self.stack) - 1, None)
+            self.came_from = hint and hint[2]                    # (in_batches: this one is needed soon)
+            self.go(page, push=False, direction=-1, **kw)
+            self.came_from = None
             for k in [k for k in self._back_hint if k >= len(self.stack)]:
                 self._back_hint.pop(k, None)
             if hint and getattr(self, "keynav", None):
                 # mark the tile you came from, once the page has slid in (unless you moved on meanwhile)
                 depth = len(self.stack)
-                self.root.after(SLIDE_MS + 40, lambda: self.overlay is None and len(self.stack) == depth
-                                and self.keynav.focus_near(*hint))
+
+                def mark():
+                    if self.overlay is None and len(self.stack) == depth:
+                        self.root.update_idletasks()         # (a long list was only just built that far)
+                        self.keynav.focus_near(*hint)
+                if self.sliding_in:
+                    self.after_slide.append(lambda: self.root.after(40, mark))
+                else:
+                    self.root.after(SLIDE_MS + 40, mark)
         elif self.stack and self.stack[-1][0] != "home":
             self.go("home", reset=True, direction=-1)
 
