@@ -75,7 +75,7 @@ class _Popup:
                command=app.close_layer).pack(side="left")
         self.area = ScrollArea(win, p["bg"])
         self.area.pack(fill="both", expand=True, padx=12)
-        win.place(relx=0.5, rely=0.5, anchor="center", relwidth=0.9, relheight=0.86)
+        win.place(relx=0.5, rely=0.5, anchor="center", relwidth=0.9, relheight=0.6 if app.tall() else 0.86)
         anim.Animation(win, 170, lambda t: win.winfo_exists() and win.place_configure(rely=0.5 + 0.12 * (1 - t)))
 
     def alive(self):

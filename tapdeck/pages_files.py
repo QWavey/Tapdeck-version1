@@ -150,7 +150,7 @@ class FilesPage:
         self.find_btn.kind = "primary" if text else "normal"
         self.find_btn.redraw()
         if self.filter:
-            self.filter_lbl.configure(text=f"Filter: {self.filter}   (tap here or press Esc to end)")
+            self.filter_lbl.configure(text=f"Filter: {self.filter}   (tap here{'' if self.app.phone else ' or press Esc'} to end)")
             if not self.filter_lbl.winfo_ismapped():
                 self.filter_lbl.pack(fill="x", padx=14, before=self.area)
         else:
