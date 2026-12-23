@@ -306,6 +306,91 @@ class RealOffTests(AppTests):
         self.assertEqual((self.did, a.overlay), (["poweroff"] * 2, None))
 
 
+@unittest.skipUnless(os.name == "posix", "needs a POSIX shell")
+class WatchTests(unittest.TestCase):
+    """The terminal tab that follows the log of a running update."""
+    LOG = ("@@STEP 1 4 Refreshing package lists\n@@TRY 1\ndlstatus:1:50.0:Retrieving file 1\nHit:1 http://kali\n"
+           "@@HEAL Repairing dependencies\n@@TRY 2\n@@DONE\n")
+    SHOWN = "== Refreshing package lists ==\nHit:1 http://kali\n-- repairing: Repairing dependencies\n-- trying again (2 of 4)\n"
+
+    def test_follows_and_ends_with_it(self):
+        import subprocess
+        from tapdeck import updater
+        with tempfile.TemporaryDirectory() as t:
+            t += "/it's here"
+            os.mkdir(t)
+            with open(t + "/update.log", "w") as fh:
+                fh.write(self.LOG)
+            update = subprocess.Popen(["sleep", "60"])
+            with open(t + "/pid", "w") as fh:
+                fh.write(f"{update.pid}\n")
+            tab = subprocess.Popen(["bash", "-c", updater.watch_command(t)], stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual("".join(tab.stdout.readline() for _ in range(4)), self.SHOWN)
+                with open(t + "/update.log", "a") as fh:
+                    fh.write("Setting up curl\n")
+                self.assertEqual(tab.stdout.readline(), "Setting up curl\n", "live")
+            finally:
+                update.kill()
+                update.wait()
+            self.assertEqual(tab.communicate(timeout=20)[0], "-- it has ended\n")
+            # opened a moment too late
+            os.remove(t + "/pid")
+            with open(t + "/rc", "w") as fh:
+                fh.write("0\n")
+            out = subprocess.run(["bash", "-c", updater.watch_command(t)], capture_output=True, text=True, timeout=20)
+            self.assertEqual(out.stdout, self.SHOWN + "Setting up curl\n-- it has ended\n", out.stderr)
+
+    def test_root_is_seen_from_outside(self):
+        from tapdeck import term
+        s = term.Session("x", "sleep 20", cwd="/")
+        try:
+            time.sleep(0.5)
+            self.assertEqual(s.root_in_front(), os.geteuid() == 0)
+        finally:
+            s.kill()
+
+
+class TabTests(AppTests):
+    def tabs(self):
+        return {w.text: w.pal["acc"] for w in self.app.current_page.top.winfo_children() if getattr(w, "on_long", None)}
+
+    def close_all(self):
+        while self.app.sessions:
+            s = self.app.sessions[0]
+            s.command = "x"                                        # (a shell that ends closes its tab itself)
+            self.app.term_close(s)
+
+    def test_root_is_green_in_the_tab(self):
+        from tapdeck.pages_term import ROOT
+        a = self.app
+        self.addCleanup(self.close_all)
+        a.term_new("nmap", "sudo nmap -h")
+        a.term_new("Shell", None)
+        self.pump(0.3)
+        self.assertEqual(self.tabs(), {"# nmap": ROOT, "Shell": a.pal["acc"]})
+        a.sessions[1].root_in_front = lambda: True                 # sudo was typed there
+        self.wait(lambda: self.tabs().get("# Shell") == ROOT)
+        a.sessions[1].root_in_front = lambda: False
+        self.wait(lambda: "Shell" in self.tabs())
+
+    def test_watch_an_update(self):
+        from tapdeck.updater import UpdateJob
+        a = self.app
+        self.addCleanup(self.close_all)
+        self.addCleanup(setattr, a, "update_job", None)
+        a.update_job = UpdateJob()
+        a.go("update", direction=0)
+        self.button("Watch in terminal").command()
+        self.assertEqual((a.stack[-1][0], len(a.sessions)), ("terminal", 1))
+        self.assertIn("update.log", a.sessions[0].command)
+        a.back()
+        self.button("Watch in terminal").command()
+        self.assertEqual((a.stack[-1][0], len(a.sessions)), ("terminal", 1), "the same tab again")
+        a.term_close(a.sessions[0])
+        self.assertEqual(a.update_job.state, "running")
+
+
 class RealOffSettingTests(AppTests):
     def test_goes_on_when_it_does_not_work(self):
         a, then = self.app, mock.Mock()

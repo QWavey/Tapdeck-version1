@@ -44,7 +44,7 @@ Tapdeck also runs on phones and other upright screens (made for *PocketTerm OS*:
 - **Power button**: press it and Tapdeck asks **Shut down / Sleep / Reboot**, with **Remember my decision** (System → Power changes it later). While the screen is off it only wakes it. The installer adds a small udev rule so the person at the screen may read that button; the desktop's own "powers off in 60 seconds" window comes back when Tapdeck is closed.
 - **Screen saver and lock screen**: a big clock that moves every minute, then the screen turns off (System → Display: after 2–30 minutes or never, with or without password). **Power → Lock screen** always asks for your login password. It keeps other people off the device in daily life; it is no protection against someone who can restart it.
 - The desktop's own **on-screen keyboard** can be turned off (wizard, or Look & feel) and back on.
-- **Power → Advanced → Really power off (Pi 5)**: if Shut down only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown.
+- **Power → Advanced → Really power off (Pi 5)**: if Shut down only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown. The first **Shut down** on a Pi 5 asks once whether to do that; it shuts down whatever you answer.
 - **Low battery**: a notice at 15 %, and at 5 % one with a Shut down button (again after charging).
 - **Missed a notice?** System → **Notices** lists the last ones with their times.
 - **Stuck?** Quick settings → **Reload** (restarts Tapdeck), or Ctrl+Alt+R. Only one Tapdeck runs at a time. **System → Check keys & sound** shows whether key presses arrive, which keyboards the system sees, and tests the sound players.
@@ -86,7 +86,7 @@ Power **on/off** switch (unblocks rfkill if needed), the connected device, paire
 **Advanced**: **visible to others** (discoverable), **accept pairing requests**, and rename the adapter.
 
 ### Update tile
-One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt autoremove -y && apt clean` in the background with a progress bar (step 1–4 and percent from apt itself), the current package, a **Show details** log, and a summary at the end ("12 packages upgraded, 2 removed"). You can leave the page; the status bar shows "updating 45%". Configuration-file questions keep your current file, so nothing can hang waiting for input.
+One button runs `apt update && apt full-upgrade -y && apt autoremove -y && apt clean` in the background with a progress bar (step 1–4 and percent from apt itself), the current package, a **Show details** log, **Watch in terminal** (a Tapdeck terminal tab that shows it live; closing the tab stops nothing), and a summary at the end ("12 packages upgraded, 2 removed"). You can leave the page; the status bar shows "updating 45%". Configuration-file questions keep your current file, so nothing can hang waiting for input.
 - **Packages**: every package with a newer version, installed → new, with its own **Install** button; search in it, tap one for its description and size.
 - The page lists the commands behind **Update now** in order: `sudo apt update`, `sudo apt full-upgrade -y`, `sudo apt autoremove -y`, `sudo apt clean`, and a reboot only when the update needs one (it asks; **Advanced → Reboot by itself when needed** does it after 30 seconds). `dist-upgrade` is the same as `full-upgrade`, so it runs once.
 - Offline? The page says **No internet connection** and offers Open Wi-Fi.

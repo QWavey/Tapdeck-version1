@@ -1063,8 +1063,12 @@ class UpdatePage:
             self.detail = tk.Label(self.box, text="", bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w",
                                    justify="left", wraplength=app.wrap(600))
             self.detail.pack(fill="x")
-            Button(self.box, p, "Hide details" if self.show_log else "Show details", font=app.f_bold, height=52,
-                   width=200, command=self.toggle_log).pack(fill="x", pady=(8, 0))
+            row = tk.Frame(self.box, bg=p["bg"])
+            row.pack(fill="x", pady=(8, 0))
+            Button(row, p, "Hide details" if self.show_log else "Show details", font=app.f_bold, height=52,
+                   width=200, command=self.toggle_log).pack(side="left", expand=True, fill="x", padx=(0, 6))
+            Button(row, p, "Watch in terminal", icon="term", font=app.f_bold, height=52, width=200,
+                   command=self.watch).pack(side="left", expand=True, fill="x")
         if self.show_log and job is not None:
             self.log = tk.Text(self.box, bg=p["bar"], fg=p["fg"], font=("DejaVu Sans Mono", app.f_small[1]),
                                relief="flat", height=9, wrap="char", highlightthickness=0)
@@ -1321,6 +1325,18 @@ class UpdatePage:
     def toggle_log(self):
         self.show_log = not self.show_log
         self.render()
+
+    WATCH = "System update"
+
+    def watch(self):
+        """The same log live in a terminal tab. The update itself runs on its own: closing the tab stops nothing."""
+        app = self.app
+        there = next((s for s in app.sessions if s.alive and s.title == self.WATCH), None)
+        if there is None:
+            app.term_new(self.WATCH, updater.watch_command(), force=True)
+        else:
+            app.term_cur = app.sessions.index(there)
+            app.go("terminal")
 
     def start(self, kind="update"):
         app = self.app
