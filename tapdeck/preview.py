@@ -175,9 +175,19 @@ class PreviewBt:
         self.powered = on
         return True, "", False
 
-    def pair(self, mac):
+    def pair(self, mac, ask=None):
         time.sleep(2)
         d = self._find(mac)
+        if ask and d["name"] == "Phone":           # phones compare a code
+            said = []
+            ask("confirm", "123456", said.append)
+            for _ in range(200):
+                if said:
+                    break
+                time.sleep(0.1)
+            ask(None, "", None)
+            if said != ["yes"]:
+                return False, "Pairing cancelled", False
         d["paired"] = d["connected"] = True
         return True, "", False
 

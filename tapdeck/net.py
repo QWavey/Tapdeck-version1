@@ -2,10 +2,12 @@
 
 All functions block, so the UI calls them from worker threads. Each returns plain data.
 """
+import os
 import re
 import shutil
+import subprocess
 
-from .privileged import looks_like_auth_error, run_user
+from .privileged import PARSE_ENV, looks_like_auth_error, run_user
 
 IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
 
@@ -28,10 +30,27 @@ def split_terse(line):
     return out
 
 
-def last_line(text):
-    """The value line of a one-value command; sudo or locale warnings can come before it."""
-    lines = [l for l in (text or "").splitlines() if l.strip()]
-    return lines[-1].strip() if lines else ""
+def last_line(text, strip=True):
+    """The value line of a one-value command; sudo or locale warnings can come before it.
+    strip=False keeps spaces around it (they can belong to a password)."""
+    lines = [l for l in (text or "").splitlines() if (l.strip() if strip else l)]
+    if not lines:
+        return ""
+    return lines[-1].strip() if strip else lines[-1]
+
+
+def read_nm(argv, timeout=20):
+    """An nmcli call that reads something: (rc, exactly what it printed), or the error text when it failed.
+    Warnings are left out: after an update of NetworkManager every nmcli call prints one until the reboot.
+    Spaces stay, they can belong to a name or password."""
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, errors="replace",
+                           encoding="utf-8", env=dict(os.environ, **PARSE_ENV))
+    except subprocess.TimeoutExpired:
+        return 124, f"{argv[0]} timed out"
+    except OSError as exc:
+        return 127, str(exc)
+    return r.returncode, r.stdout if r.returncode == 0 else (r.stdout + r.stderr).strip()
 
 
 def have_nm():
@@ -102,10 +121,10 @@ def status():
     iw = _iw_dev()
     nm_devs = {}
     if st["nm"]:
-        rc, out = run_user(["nmcli", "radio", "wifi"])
+        rc, out = read_nm(["nmcli", "radio", "wifi"])
         if rc == 0:
             st["radio"] = out.strip() == "enabled"
-        rc, out = run_user(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
+        rc, out = read_nm(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
         for line in out.splitlines() if rc == 0 else []:
             f = split_terse(line)
             if len(f) >= 4:
@@ -145,7 +164,7 @@ def scan(iface=None, rescan=True, known=True):
             "--rescan", "yes" if rescan else "no"]
     if iface:
         argv += ["ifname", iface]
-    rc, out = run_user(argv, timeout=30)
+    rc, out = read_nm(argv, timeout=30)
     nets = {}
     for line in out.splitlines() if rc == 0 else []:
         f = split_terse(line)
@@ -170,14 +189,15 @@ def scan(iface=None, rescan=True, known=True):
 def profiles_by_ssid():
     """{ssid: [profile names]} for saved Wi-Fi profiles (the own hotspot excluded). The profile name often
     equals the SSID, but not always ("MyNet 1"), so the SSID is read from each profile."""
-    rc, out = run_user(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"])
+    rc, out = read_nm(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"])
     profiles = {}
     for line in out.splitlines() if rc == 0 else []:
         f = split_terse(line)
         if len(f) >= 2 and f[1] in ("802-11-wireless", "wifi") and f[0] != HOTSPOT:
-            rc2, ssid = run_user(["nmcli", "--escape", "no", "-g", "802-11-wireless.ssid", "connection", "show",
-                                  "id", f[0]], timeout=8)
-            profiles.setdefault(ssid.strip() if rc2 == 0 and ssid.strip() else f[0], []).append(f[0])
+            rc2, ssid = read_nm(["nmcli", "--escape", "no", "-g", "802-11-wireless.ssid", "connection", "show",
+                                 "id", f[0]], timeout=8)
+            ssid = ssid.rstrip("\r\n")
+            profiles.setdefault(ssid if rc2 == 0 and ssid.strip() else f[0], []).append(f[0])
     return profiles
 
 
@@ -189,12 +209,12 @@ def saved_profiles():
 def profile_info(name):
     """{"ssid", "security"} of a saved profile, or None when it can't be read. security is NetworkManager's
     key-mgmt: "" = open, "wpa-psk", "sae", "wpa-eap", ... No secrets are read, so this needs no sudo."""
-    rc, out = run_user(["nmcli", "--escape", "no", "-g", "802-11-wireless.ssid,802-11-wireless-security.key-mgmt",
-                        "connection", "show", "id", name])
+    rc, out = read_nm(["nmcli", "--escape", "no", "-g", "802-11-wireless.ssid,802-11-wireless-security.key-mgmt",
+                       "connection", "show", "id", name])
     if rc != 0 or not out.strip():
         return None
-    vals = [v.strip() for v in out.splitlines()] + [""]       # an open network has no second line
-    return {"ssid": vals[0], "security": vals[1]}
+    vals = out.splitlines() + [""]       # an open network has no second line
+    return {"ssid": vals[0], "security": vals[1].strip()}
 
 
 # ------------------------------------------------------------ actions -> (ok, message, needs_root)
@@ -203,7 +223,7 @@ def connectivity():
     "none" or None when it can't tell."""
     if not shutil.which("nmcli"):
         return None
-    rc, out = run_user(["nmcli", "networking", "connectivity", "check"], timeout=20)
+    rc, out = read_nm(["nmcli", "networking", "connectivity", "check"], timeout=20)
     word = out.strip().splitlines()[-1].strip().lower() if rc == 0 and out.strip() else ""
     return word if word in ("full", "portal", "limited", "none") else None
 
@@ -251,6 +271,33 @@ def up_argv(profile, iface=None):
     return ["nmcli", "connection", "up", "id", profile] + (["ifname", iface] if iface else [])
 
 
+# nmcli has two texts for "this profile belongs to another adapter"; both contain this
+OTHER_ADAPTER = "interface name"
+
+
+def _free_argv(profile):
+    return modify_argv(profile, {"connection.interface-name": ""})
+
+
+def up(profile, iface=None):
+    """Start a saved profile on this adapter. NetworkManager ties a profile to the adapter it was made on:
+    only when it fails because of that, free it and try again (a tie made on purpose stays)."""
+    res = _act(up_argv(profile, iface), timeout=60)
+    if res[0] or not iface or OTHER_ADAPTER not in res[1].lower():
+        return res
+    free = _act(_free_argv(profile))
+    return _act(up_argv(profile, iface), timeout=60) if free[0] else free
+
+
+def up_script(profile, iface=None):
+    """up() for the retry as root."""
+    start, free = nm_cli_argv(up_argv(profile, iface)), nm_cli_argv(_free_argv(profile))
+    if not iface:
+        return start
+    return (f'{{ out=$({start} 2>&1); rc=$?; case "$out" in *"{OTHER_ADAPTER}"*) '
+            f'{free} && out=$({start} 2>&1); rc=$?;; esac; printf \'%s\\n\' "$out"; (exit $rc); }}')
+
+
 def connect(ssid, password=None, iface=None, hidden=False, profile=None):
     """Join a network. profile: the saved profile to use; a password given with it replaces the saved one."""
     if not profile and not password:
@@ -260,7 +307,7 @@ def connect(ssid, password=None, iface=None, hidden=False, profile=None):
             res = _act(modify_argv(profile, {"802-11-wireless-security.psk": password}))
             if not res[0]:
                 return res
-        res = _act(up_argv(profile, iface), timeout=60)
+        res = up(profile, iface)
         if not res[0] and "secrets" in res[1].lower() and "eap" in (profile_info(profile) or {}).get("security", ""):
             return False, NEEDS_USER, False          # don't let the caller ask for a Wi-Fi password
         return res
@@ -336,7 +383,6 @@ def iface_details(iface):
             d["mac"] = fh.read().strip()
     except OSError:
         pass
-    import os
     link = f"/sys/class/net/{iface}/device/driver"
     if os.path.islink(link):
         d["driver"] = os.path.basename(os.readlink(link))
@@ -354,7 +400,7 @@ CONN_FIELDS = ["connection.autoconnect", "802-11-wireless.cloned-mac-address", "
 
 
 def connection_settings(name):
-    rc, out = run_user(["nmcli", "--escape", "no", "-g", ",".join(CONN_FIELDS), "connection", "show", "id", name])
+    rc, out = read_nm(["nmcli", "--escape", "no", "-g", ",".join(CONN_FIELDS), "connection", "show", "id", name])
     if rc != 0:
         return None
     vals = out.splitlines()
@@ -378,19 +424,20 @@ def modify(name, props, reapply=True):
 
 
 def saved_password(name):
-    rc, out = run_user(["nmcli", "--escape", "no", "-s", "-g", "802-11-wireless-security.psk", "connection", "show",
-                        "id", name])
-    if rc == 0 and out.strip():
-        return True, last_line(out), False
+    rc, out = read_nm(["nmcli", "--escape", "no", "-s", "-g", "802-11-wireless-security.psk", "connection", "show",
+                       "id", name])
+    out = out.rstrip("\r\n")
+    if rc == 0 and out:
+        return True, out, False
     return False, out or "no saved password", looks_like_auth_error(out) or rc == 0
 
 
 def hotspot_state():
     """{"exists": bool, "active": bool, "ssid": str|None}"""
-    rc, out = run_user(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"])
+    rc, out = read_nm(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"])
     active = rc == 0 and HOTSPOT in out.splitlines()
-    rc2, ssid = run_user(["nmcli", "--escape", "no", "-g", "802-11-wireless.ssid", "connection", "show", "id", HOTSPOT])
-    return {"exists": rc2 == 0, "active": active, "ssid": last_line(ssid) if rc2 == 0 else None}
+    rc2, ssid = read_nm(["nmcli", "--escape", "no", "-g", "802-11-wireless.ssid", "connection", "show", "id", HOTSPOT])
+    return {"exists": rc2 == 0, "active": active, "ssid": ssid.rstrip("\r\n") if rc2 == 0 else None}
 
 
 def hotspot_argv(iface, ssid, password):
@@ -399,8 +446,10 @@ def hotspot_argv(iface, ssid, password):
 
 
 def hotspot_change_argv(ssid, password):
-    # no fixed adapter in the profile: "up ... ifname" says which one
+    # no fixed adapter in the profile: "up ... ifname" says which one. "shared" gives the phones their
+    # addresses: set again in case it was changed. The password stays last (hotspot_script needs that)
     return modify_argv(HOTSPOT, {"802-11-wireless.ssid": ssid, "connection.interface-name": "",
+                                 "ipv4.method": "shared", "ipv4.addresses": "", "ipv4.gateway": "", "ipv4.dns": "",
                                  "802-11-wireless-security.psk": password})
 
 
@@ -412,20 +461,20 @@ def hotspot_on(iface, ssid=None, password=None):
         res = _act(hotspot_change_argv(ssid, password))
         if not res[0]:
             return res
-    return _act(up_argv(HOTSPOT, iface), timeout=60)
+    return up(HOTSPOT, iface)
 
 
 def hotspot_script(iface, ssid=None):
     """hotspot_on() as a root script. With an ssid it reads the new password from stdin."""
     import shlex
     line = lambda argv: " ".join(shlex.quote(a) for a in argv)
-    up = line(up_argv(HOTSPOT, iface))
+    start = up_script(HOTSPOT, iface)
     if not ssid:
-        return up
+        return start
     # the password comes last in both commands
     return ("IFS= read -r PW\n"
             f"if nmcli connection show id {HOTSPOT} >/dev/null 2>&1; then\n"
-            f"  {line(hotspot_change_argv(ssid, '')[:-1])} \"$PW\" && {up}\n"
+            f"  {line(hotspot_change_argv(ssid, '')[:-1])} \"$PW\" && {start}\n"
             "else\n"
             f"  {line(hotspot_argv(iface, ssid, '')[:-1])} \"$PW\"\n"
             "fi")
@@ -448,7 +497,7 @@ def hotspot_off():
 
 def saved_networks():
     """[{"name", "autoconnect", "active"}] for saved Wi-Fi profiles (the hotspot excluded)."""
-    rc, out = run_user(["nmcli", "-t", "-f", "NAME,TYPE,AUTOCONNECT,ACTIVE", "connection", "show"])
+    rc, out = read_nm(["nmcli", "-t", "-f", "NAME,TYPE,AUTOCONNECT,ACTIVE", "connection", "show"])
     res = []
     for line in out.splitlines() if rc == 0 else []:
         f = split_terse(line)

@@ -20,15 +20,22 @@ class QuickToggle(Pressable):
     def __init__(self, master, pal, icon, label, on_tap, on_more, font=None, small=None, **kw):
         self.pal, self.icon, self.label, self.font, self.small = pal, icon, label, font, small
         self.on, self.sub, self.busy, self.known = False, "", False, True
-        self._x = 0
-        # where the finger was counts only for a real tap: Enter on the marked tile always switches
-        super().__init__(master, command=lambda: on_more() if Pressable.last_tap is self and
-                         self._x > self.winfo_width() - ARROW else on_tap(),
-                         on_long=on_more, bg=kw.pop("bg", master["bg"]), **kw)
+        self._arrow = False
+
+        def tapped():
+            arrow, self._arrow = self._arrow, False
+            (on_more if arrow else on_tap)()
+        super().__init__(master, command=tapped, on_long=on_more, bg=kw.pop("bg", master["bg"]), **kw)
 
     def _down(self, e):
         self._x = e.x
         super()._down(e)
+
+    def _up(self, e):
+        """Only a finger's tap can hit the arrow, and it counts once: Enter on the marked tile always switches."""
+        Pressable.last_tap = None
+        super()._up(e)
+        self._arrow = Pressable.last_tap is self and self._x > self.winfo_width() - ARROW
 
     def set(self, on, sub, known=True):
         changed = (on, sub, known, False) != (self.on, self.sub, self.known, self.busy)
@@ -408,7 +415,8 @@ class QuickPanel(tk.Frame):
                 on = bool(d.get("powered"))
                 name = next((x["name"] for x in d.get("connected", [])), None)
                 self.bt.set(on, (name or ("on" if on else "off")) if d.get("controller") else
-                            ("no adapter" if d.get("available") else "not available"), bool(d.get("controller")))
+                            ("service is off" if d.get("service") is False else
+                             "no adapter" if d.get("available") else "not available"), bool(d.get("controller")))
         elif key == "audio":
             d = d or {}
             self._set_slider(self.vol, bool(d.get("tool")), d.get("volume") or 0.0)

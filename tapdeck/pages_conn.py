@@ -317,7 +317,9 @@ class WifiPage:
         if "802.1X" in n["security"]:
             self.app.toast(netmod.NEEDS_USER)
             return
-        self.app.ask_text(f"Password for {n['ssid']}", "Wi-Fi password", secret=True, ok_label="Connect",
+        # said in the dialog: it would cover a message at the bottom
+        self.app.ask_text(f"Password for {n['ssid']}", "Wrong password. Type it again" if n.get("wrong") else
+                          "Wi-Fi password", secret=True, ok_label="Connect",
                           on_submit=lambda pw, dlg: (dlg.close(), self._do_connect(n["ssid"], pw, hidden, profile)),
                           on_cancel=self._come_back,
                           validate=lambda pw: None if len(pw) >= 8 or len(pw) in (5, 13) else
@@ -329,7 +331,7 @@ class WifiPage:
         app.toast(f"Connecting to {ssid}…")
         line = lambda argv: " ".join(shlex.quote(a) for a in argv)
         if profile:
-            script = line(netmod.up_argv(profile, self.iface))
+            script = netmod.up_script(profile, self.iface)
             if pw:
                 change = netmod.modify_argv(profile, {"802-11-wireless-security.psk": ""})[:-1]
                 script = f'IFS= read -r PW; {line(change)} "$PW" && {script}'
@@ -343,8 +345,8 @@ class WifiPage:
             ok, out, needs_root = res
             # wrong password, or a saved network whose password changed: ask for the (new) password
             if not ok and not needs_root and ("secrets" in out.lower() or "password" in out.lower()):
-                app.toast("Wrong password")
-                self._connect({"ssid": ssid, "known": False, "security": "WPA", "profiles": [profile]}, hidden)
+                self._connect({"ssid": ssid, "known": False, "security": "WPA", "profiles": [profile],
+                               "wrong": True}, hidden)
                 return
             if not ok and needs_root:
                 app.as_root("join a Wi-Fi network", script,
@@ -447,8 +449,9 @@ class WifiPage:
                 ip_sub = f"Static {conn['ipv4.addresses']} · gw {conn['ipv4.gateway'] or '–'} · dns {conn['ipv4.dns'] or '–'}"
             else:
                 ip_sub = "Automatic (DHCP)" + (f" · dns {conn['ipv4.dns']}" if conn["ipv4.dns"] else "")
-            Row(holder, p, "IP settings", ip_sub, icon="net", font=app.f_bold, small=app.f_small,
-                command=lambda: self._ip_settings(name, conn), height=62, width=500).pack(fill="x")
+            if name != netmod.HOTSPOT:        # the hotspot gives out addresses itself: DHCP or a fixed one breaks it
+                Row(holder, p, "IP settings", ip_sub, icon="net", font=app.f_bold, small=app.f_small,
+                    command=lambda: self._ip_settings(name, conn), height=62, width=500).pack(fill="x")
             Row(holder, p, "Show saved password", "reads it from NetworkManager", icon="key", font=app.f_bold,
                 small=app.f_small, command=lambda: self._show_pw(name), height=62, width=500).pack(fill="x")
         app._section(holder, "Saved networks")
@@ -532,11 +535,11 @@ class WifiPage:
                 return
             ok, out, needs_root = secret
             if ok or not needs_root:
-                show_secured(ssid, out.strip() if ok else "")
+                show_secured(ssid, out if ok else "")
             else:
                 script = f"nmcli --escape no -s -g 802-11-wireless-security.psk connection show id 2>/dev/null {shlex.quote(conn_name)}"
                 app.as_root("read the Wi-Fi password for the QR code", script,
-                            lambda rc, o: show_secured(ssid, netmod.last_line(o) if rc == 0 else ""))
+                            lambda rc, o: show_secured(ssid, netmod.last_line(o, strip=False) if rc == 0 else ""))
         app.bg(work, got)
 
     def _set_country(self, current):
@@ -634,7 +637,7 @@ class WifiPage:
             elif needs_root:
                 script = f"nmcli --escape no -s -g 802-11-wireless-security.psk connection show id 2>/dev/null {shlex.quote(name)}"
                 app.as_root("read the saved Wi-Fi password", script,
-                            lambda rc, o: app.sheet(name, f"Password: {netmod.last_line(o)}" if rc == 0 and o.strip()
+                            lambda rc, o: app.sheet(name, f"Password: {netmod.last_line(o, strip=False)}" if rc == 0 and o.strip()
                                                     else "No password saved (open network?)", [], close_label="Close"))
             else:
                 app.toast(_short(out))
@@ -695,6 +698,11 @@ class BluetoothPage:
         st = self.st
         if not st["available"]:
             _card(app, f, "info", "Bluetooth tools missing", ["Install them: sudo apt install bluez"], p["mut"])
+            return
+        if st.get("service") is False:
+            _card(app, f, "info", "The Bluetooth service is not running", ["It was stopped, or it is not set to start."], p["mut"])
+            Button(f, p, "Start it", icon="bt", kind="primary", font=app.f_bold, height=60, width=400,
+                   command=self._start_service).pack(fill="x", pady=(8, 0))
             return
         if not st["controller"]:
             _card(app, f, "info", "No Bluetooth adapter", ["No controller was found (or it is blocked)."], p["mut"])
@@ -773,13 +781,74 @@ class BluetoothPage:
                 on = args[0]
                 script = ("rfkill unblock bluetooth; " if on else "") + f"bluetoothctl power {'on' if on else 'off'}"
                 app.as_root("change Bluetooth power", script,
-                            lambda rc, o: (app.toast(ok_msg if rc == 0 else _short(o)), self.alive() and self.load()),
+                            lambda rc, o: (app.toast(ok_msg if rc == 0 else _short_bt(o)), self.alive() and self.load()),
                             on_cancel=lambda: self.alive() and self.load())
                 return
-            app.toast(ok_msg if ok else _short(out))
+            app.toast(ok_msg if ok else _short_bt(out))
             if self.alive():
                 self.load()
         app.bg(lambda: fn(*args), done)
+
+    def _start_service(self):
+        app = self.app
+
+        def done(rc, out):
+            app.toast("Bluetooth service started" if rc == 0 else _short_bt(out))
+            app.root.after(2000, self._look_again)          # it needs a moment to find the adapter
+        app.as_root("start the Bluetooth service", "systemctl enable --now bluetooth", done, on_cancel=self._look_again)
+
+    def _look_again(self):
+        if self.alive():
+            self.load()
+
+    def _pair(self, d):
+        self.app.toast(f"Pairing with {d['name']}…")
+        self._act(self.app.bt.pair, (d["mac"], self._pair_questions(d["name"])), f"Paired with {d['name']}")
+
+    def _pair_questions(self, name):
+        """The `ask` for bt.pair (which see): shows a pairing code or asks for it. Any way to close the
+        window without an answer (Cancel, Back, a tap beside it) cancels the pairing."""
+        app, shown = self.app, []
+
+        def show(kind, code, reply):
+            if shown and app.overlay is shown.pop():
+                app.close_overlay()                         # answered on the other device, or a new question
+            if kind is None:
+                return
+            answered = []
+
+            def answer(text):
+                if not answered:
+                    answered.append(True)
+                    reply(text)
+                    if text is not None:
+                        app.toast(f"Pairing with {name}…")
+
+            def gone(e):
+                if e.widget is ov:
+                    try:
+                        app.root.after_idle(answer, None)   # after the button's own answer
+                    except tk.TclError:
+                        pass                                # Tapdeck is closing
+            if kind == "confirm":
+                app.confirm(f"Code {code}", f"Does {name} show the same code? Confirm it there too.", "Yes, the same",
+                            lambda: answer("yes"))
+            elif kind == "accept":
+                app.confirm("Allow pairing?", f"{name} wants to pair with this device.", "Allow", lambda: answer("yes"))
+            elif kind == "show":
+                app.sheet(f"Code {code}", f"Type this code on {name}, then press Enter there.", [],
+                          close_label="Cancel pairing")
+            else:
+                digits = kind == "passkey"
+                app.ask_text(f"Code for {name}", "The number the device shows" if digits else
+                             "The device's PIN (often 0000 or 1234)", ok_label="Pair",
+                             on_submit=lambda text, dlg: (dlg.close(), answer(text.strip())),
+                             validate=lambda t: None if re.fullmatch(r"[0-9]{1,6}" if digits else r"[ -~]{1,16}", t.strip())
+                             else ("Up to 6 digits" if digits else "1 to 16 letters or digits"))
+            ov = app.overlay
+            shown.append(ov)
+            ov.bind("<Destroy>", gone, add="+")
+        return lambda *a: app.call_soon(show, *a)           # bt.pair runs in a worker thread
 
     def _power(self, on):
         self.row.set_sub("turning on…" if on else "turning off…")
@@ -799,8 +868,7 @@ class BluetoothPage:
             acts.append(("Connect", "primary", lambda: (self.app.toast(f"Connecting to {d['name']}…"),
                                                         self._act(bt.connect, (d["mac"],), f"{d['name']} connected"))))
         else:
-            acts.append(("Pair and connect", "primary", lambda: (self.app.toast(f"Pairing with {d['name']}… confirm on the device if it asks"),
-                                                                 self._act(bt.pair, (d["mac"],), f"Paired with {d['name']}"))))
+            acts.append(("Pair and connect", "primary", lambda: self._pair(d)))
         acts.append(("Details", "normal", lambda: self._dev_info(d)))
         if d["paired"]:
             acts.append(("Remove device", "danger", lambda: self._act(bt.remove, (d["mac"],), f"{d['name']} removed")))
@@ -1261,4 +1329,14 @@ def _short(text):
     lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
     msg = lines[-1] if lines else "Failed"
     msg = msg.replace("Error: ", "")
+    return msg[:110]
+
+
+def _short_bt(text):
+    """Why something with Bluetooth failed. (_short() would explain it with advice about the Wi-Fi router.)"""
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip()] or ["Failed"]
+    msg = next((l for l in reversed(lines) if l.startswith(("Failed to", "Paired, but"))), lines[-1])
+    if any(t in msg for t in ("page-timeout", "timed out", "AuthenticationTimeout")):
+        return ("Paired, but it could not connect. " if msg.startswith("Paired, but") else "") + \
+            "The device did not answer. Switch it on and bring it closer."
     return msg[:110]

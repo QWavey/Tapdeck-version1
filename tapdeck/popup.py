@@ -6,7 +6,7 @@ sudo) is the code of the full pages in pages_conn.py; only what is drawn differs
 import tkinter as tk
 
 from . import anim
-from .pages_conn import BluetoothPage, WifiPage
+from .pages_conn import BluetoothPage, WifiPage, _short_bt
 from .ui import Button, Pressable, ScrollArea, Segmented, Spinner, Switch, draw_icon, round_rect
 
 
@@ -138,6 +138,7 @@ class WifiPopup(_Popup, WifiPage):
         self.st = (getattr(app, "quick_state", None) or {}).get("wifi") or None
         self.nets = getattr(app, "_last_nets", None)      # the last list right away; the scan updates it
         self.scanning, self.busy = True, None
+        self._warming = False                             # just switched on: the networks are still to come
         self.iface = getattr(app, "_wifi_iface", None)
         self._stack = list(app.stack)
         self._open()
@@ -157,8 +158,9 @@ class WifiPopup(_Popup, WifiPage):
     def render(self):
         app, p, st = self.app, self.app.pal, self.st
         keep = self.area.canvas.canvasy(0)
+        scanning = self.scanning or self._warming
         f = self._clear()
-        self._spin(self.scanning or bool(self.busy))
+        self._spin(scanning or bool(self.busy))
         if st is None:
             self._note("Looking for Wi-Fi…")
             return
@@ -178,7 +180,7 @@ class WifiPopup(_Popup, WifiPage):
             self._note(f"{cur['name']} is in monitor mode. Turn it off under More settings to join a network.")
             return
         if not self.nets:
-            self._note("Scanning…" if self.scanning else "No networks found.")
+            self._note("Scanning…" if scanning else "No networks found.")
         for n in self.nets or []:
             here, joining = n["in_use"] and not self.busy, self.busy == n["ssid"]
             state = "Connecting…" if joining else ("Connected" if here else ("Saved" if n["known"] else ""))
@@ -212,15 +214,23 @@ class WifiPopup(_Popup, WifiPage):
 
     def _after_action(self, ok, msg, scan="list"):
         self.busy = None
+        self._warming = self._warming and ok
+        if self._warming:            # networks show up a few seconds after switching on
+            self.app.root.after(4000, self._second_look)
         self._come_back()
         super()._after_action(ok, msg, scan=scan)
         self._tell_panel()
 
-    def _power_switch(self, on):
-        self._nm(self.app.net.set_radio, (on,), ["nmcli", "radio", "wifi", "on" if on else "off"], busy_switch=self.sw)
-        if on:            # networks show up a few seconds after switching on
+    def _second_look(self):
+        self._warming = False        # also when closed: the same window can open again
+        if self.alive():
             self.scanning = True
-            self.app.root.after(4000, lambda: self.alive() and self.load(scan=True))
+            self.render()
+            self.load(scan=True)
+
+    def _power_switch(self, on):
+        self._warming = on
+        self._nm(self.app.net.set_radio, (on,), ["nmcli", "radio", "wifi", "on" if on else "off"], busy_switch=self.sw)
 
 
 class BluetoothPopup(_Popup, BluetoothPage):
@@ -252,6 +262,11 @@ class BluetoothPopup(_Popup, BluetoothPage):
             self._note("Reading Bluetooth…")
             return
         self.sw.set(bool(st.get("powered")), animate=False)
+        if st.get("service") is False:
+            self._note("The Bluetooth service is not running.")
+            Button(f, p, "Start it", icon="bt", kind="primary", font=app.f_bold, height=52, width=300,
+                   command=self._start_service).pack(fill="x")
+            return
         if not st.get("available") or not (st.get("controller") or st.get("blocked")):
             self._note("No Bluetooth adapter found." if st.get("available") else "Bluetooth tools are missing (bluez).")
             return
@@ -281,13 +296,16 @@ class BluetoothPopup(_Popup, BluetoothPage):
         elif d["paired"]:
             self._act(bt.connect, (d["mac"],), f"{d['name']} connected")
         else:
-            self.app.toast(f"Pairing with {d['name']}… confirm on the device if it asks")
-            self._act(bt.pair, (d["mac"],), f"Paired with {d['name']}")
+            self._pair(d)
 
     def load(self, scan=False):
         self.busy = None
         self._come_back()
         super().load(scan)
+
+    def _look_again(self):
+        self.load()                  # a password dialog may have taken the screen
+        self._tell_panel()
 
     def _act(self, fn, args, ok_msg, switch=None):
         """Like the page, but the list also comes back when something failed."""
@@ -303,9 +321,9 @@ class BluetoothPopup(_Popup, BluetoothPage):
                 app.as_root("change Bluetooth power", script, lambda rc, o: (self.load(), self._tell_panel()),
                             on_cancel=self.load)
                 return
-            from .pages_conn import _short
-            app.toast(ok_msg if ok else _short(out))
             self.busy = None
+            self._come_back()        # the question about a pairing code took the screen
+            app.toast(ok_msg if ok else _short_bt(out))
             if self.alive():
                 self.load()
             self._tell_panel()
