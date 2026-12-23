@@ -41,6 +41,7 @@ class Tapdeck(MainPages):
         self.toast_job = None
         self.overlay = None
         self.update_job = None
+        self.pkg_installs = None  # Update → Packages (pages_pkgs.Installs)
         self._page_token = None
         self.apps, self.cats = [], []
         self.sessions, self.term_cur = [], 0      # Tapdeck terminal sessions
@@ -1670,7 +1671,8 @@ class Tapdeck(MainPages):
             self._auto_installing = False
             if isinstance(res, str):
                 self._auto_installed = tag
-                self.notify(f"Tapdeck {tag} is installed. Restart to use it.", "Restart", self._restart, seconds=20)
+                self.notify(f"Tapdeck {tag} is installed. Restart to use it.", "Restart",
+                            lambda: self._unless_copying("Restart Tapdeck", "Restart", self._restart), seconds=20)
             else:
                 self.notify(f"Tapdeck {tag} could not be installed automatically", "Update",
                             lambda: self.go("update"))
@@ -1694,17 +1696,30 @@ class Tapdeck(MainPages):
 
     def _needs_reboot(self):
         """After an update that only works after a restart: ask, or (Advanced) do it by itself."""
+        def ask():
+            self._confirm_power("Restart", "reboot")
         if not self.s["upd_reboot"]:
-            self.notify("The update is done. A restart is needed to finish it.", "Restart", lambda: self._power("reboot"), seconds=20)
+            self.notify("The update is done. A restart is needed to finish it.", "Restart", ask, seconds=20)
             return
         left = {"n": 30}
+
+        def waits_for():
+            return "copy" if getattr(self, "paste_busy", False) else "install" if self.update_running() else ""
         self.confirm("Restarting in 30 s", "The update needs a restart. Unsaved work in other apps is lost.", "Restart now",
-                     lambda: self._power("reboot"))
+                     lambda: ask() if waits_for() else self._power("reboot"))
         ov = self.overlay
         title = next(w for w in ov.winfo_children()[0].winfo_children() if isinstance(w, tk.Label))
 
         def tick():
             if self.overlay is not ov:                    # Cancel, or something else came up: not now
+                return
+            wait = waits_for()
+            # behind another app nobody sees this: the 30 seconds to say no begin when you are back. (Not is_away():
+            # that is also the screen saver with nothing behind it, and an update at night does restart.)
+            if wait or getattr(self, "_aside", False) or self.cover.was_aside or not self._focused:
+                left["n"] = 30
+                title.configure(text=f"Restarting when the {wait} is done" if wait else "Restarting in 30 s")
+                self.root.after(1000, tick)
                 return
             left["n"] -= 1
             if left["n"] <= 0:

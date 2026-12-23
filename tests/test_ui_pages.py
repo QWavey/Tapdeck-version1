@@ -176,7 +176,122 @@ class PageTests(unittest.TestCase):
                 app.update_job = NS(state="running", kind=kind, progress=0.5)
                 app._confirm_power("Reboot", "reboot")
             app.update_job = None
-        self.assertEqual(["still running" in t for t in asked], [False, True, False])
+            app._missing_job = NS(state="running")                       # extras of an app
+            app._confirm_power("Reboot", "reboot")
+            app._missing_job, app.pkg_installs = NS(state="done"), NS(running=True)      # Update → Packages
+            app._confirm_power("Reboot", "reboot")
+            app.pkg_installs = None
+            app._confirm_power("Reboot", "reboot")
+        self.assertEqual(["still running" in t for t in asked], [False, True, False, True, True, False])
+
+    def test_installs_from_before_a_restart_count_too(self):
+        from tapdeck import updater
+        with mock.patch.object(self.app, "preview", False), mock.patch.object(updater, "running", lambda: "check"):
+            self.assertFalse(self.app.update_running())
+            with mock.patch.object(updater, "installing", lambda: True):
+                self.assertTrue(self.app.update_running())
+
+    def test_power_button_asks_while_something_is_installed(self):
+        app, done = self.app, []
+        app.s.set("power_button", "poweroff")
+        self.addCleanup(app.s.set, "power_button", "ask")
+        with mock.patch.object(app, "_power", done.append):
+            app._missing_job = NS(state="running")
+            app.cover.power_pressed()
+            self.assertIsNotNone(app.cover.prompt)
+            self.assertTrue(any("being installed" in w.cget("text") for w in self.all(app.cover.prompt) if isinstance(w, tk.Label)))
+            app.cover.close_prompt()
+            app._missing_job = None
+            self.assertEqual(done, [])
+            app.cover.power_pressed()
+        self.assertEqual(done, ["poweroff"])
+
+    def test_closing_tapdeck_asks_while_files_are_copied(self):
+        app, asked, did = self.app, [], []
+        self.addCleanup(setattr, app, "paste_busy", False)
+        with mock.patch.object(app, "_restart", lambda: did.append("restart")), \
+                mock.patch.object(app, "shutdown", lambda: did.append("quit")), \
+                mock.patch.object(app, "confirm", lambda title, text, *a, **k: asked.append((title, "being copied" in text))):
+            app.go("sys_power", direction=0)
+            rows = {r.title: r for r in self.rows()}
+            for app.paste_busy in (False, True):
+                for name in ("Restart Tapdeck", "Quit Tapdeck", "Log out"):
+                    rows[name].command()
+        self.assertEqual(did, ["restart", "quit"])
+        self.assertEqual(asked, [("Log out?", False), ("Restart Tapdeck?", True), ("Quit Tapdeck?", True), ("Log out?", True)])
+
+    # ------------------------------------------------------------ restart after an update
+    def countdown(self):
+        """Opens the question of the automatic restart. Returns tick(n): n seconds pass, the title after them."""
+        app, real, ticks = self.app, self.app.root.after, []
+        patch = mock.patch.object(app.root, "after", lambda ms, fn=None, *a: ticks.append(fn) if ms == 1000 and
+                                  getattr(fn, "__name__", "") == "tick" else real(ms, fn, *a))
+        patch.start()
+        self.addCleanup(patch.stop)
+        app.s.set("upd_reboot", True)
+        self.addCleanup(app.s.set, "upd_reboot", False)
+        app._focused = True                      # (the test window may not get the focus)
+        app._needs_reboot()
+
+        def tick(n=1):
+            for _ in range(n):
+                ticks.pop()()
+            return next(w.cget("text") for w in self.all(app.overlay) if isinstance(w, tk.Label)) if app.overlay else None
+        return tick
+
+    def test_countdown_waits_until_somebody_can_see_it(self):
+        app, done = self.app, []
+        with mock.patch.object(app, "_power", done.append):
+            tick = self.countdown()
+            self.assertEqual(tick(5), "Restarting in 25 s")
+            for thing, name, away in ((app, "_aside", True), (app.cover, "was_aside", True), (app, "_focused", False)):
+                with mock.patch.object(thing, name, away):
+                    self.assertEqual(tick(40), "Restarting in 30 s", name)
+            with mock.patch.object(app, "_saver_on", True, create=True):     # the saver alone, with no app behind it
+                self.assertEqual(tick(29), "Restarting in 1 s")
+                self.assertEqual(done, [])
+                tick()
+        self.assertEqual(done, ["reboot"])
+
+    def test_countdown_waits_for_copies_and_installs(self):
+        app, done = self.app, []
+        self.addCleanup(setattr, app, "paste_busy", False)
+        with mock.patch.object(app, "_power", done.append):
+            tick = self.countdown()
+            app.paste_busy = True
+            self.assertEqual(tick(40), "Restarting when the copy is done")
+            app.paste_busy, app._missing_job = False, NS(state="running")
+            self.assertEqual(tick(40), "Restarting when the install is done")
+            app._missing_job = None
+            self.assertEqual(tick(), "Restarting in 29 s")
+            tick(29)
+        self.assertEqual(done, ["reboot"])
+
+    def test_restart_banner_asks_first(self):
+        app, acts, asked = self.app, [], []
+        with mock.patch.object(app, "notify", lambda text, label=None, action=None, seconds=0: acts.append(action)), \
+                mock.patch.object(app, "_power", lambda what: self.fail("at once")), \
+                mock.patch.object(app, "confirm", lambda title, *a, **k: asked.append(title)):
+            app._needs_reboot()
+            acts[0]()
+        self.assertEqual(asked, ["Restart?"])
+
+    def test_command_list_follows_the_switches(self):
+        app = self.app
+        app.go("update", direction=0)
+        page = app.current_page
+        shown = lambda: [w.cget("text").split("  ")[1] for w in page.cmds.winfo_children()]
+        body = tk.Frame(page.box)
+        page._advanced(body)
+        from tapdeck.pages_conn import chain
+        from tapdeck.ui import SwitchRow
+        before = shown()
+        for row in [w for w in body.winfo_children() if isinstance(w, SwitchRow)][:4]:
+            row.switch._toggle()
+            self.assertEqual(shown(), chain(app.s))
+            self.assertNotEqual(shown(), before)
+            row.switch._toggle()
+        self.assertEqual(shown(), before)
 
     # ------------------------------------------------------------ monitor
     def test_monitor_rests_and_keeps_its_rows(self):
