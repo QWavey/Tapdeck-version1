@@ -7,6 +7,7 @@ import tkinter as tk
 from . import anim
 
 DRAG_SLOP = 12  # px a finger may move and still count as a tap
+RISE = 60       # px up from the bottom bar: a swipe
 
 # ---------------------------------------------------------------- icons
 # Primitives in a 40 x 40 box: ("l", x1,y1,x2,y2,...) polyline, ("c", cx,cy,r) circle,
@@ -87,6 +88,7 @@ ICONS = {
     "chev": [("l", 15, 8, 27, 20, 15, 32)],
     "refresh": [("a", 20, 20, 13, 40, 290), ("l", 31, 5, 31, 12, 24, 12)],
     "x": [("l", 10, 10, 30, 30), ("l", 30, 10, 10, 30)],
+    "windows": [("r", 5, 13, 22, 20), ("l", 13, 13, 13, 7, 35, 7, 35, 27, 27, 27), ("l", 5, 19, 27, 19)],
 }
 
 # Wi-Fi by strength, with a small lock when it needs a password: wifi1 … wifi3, wifi1_lock … wifi3_lock
@@ -144,6 +146,8 @@ class Gestures:
         self.t_last = 0
         self.sheet = None            # the open quick panel: a finger moving up pushes it away
         self.sheeting = False
+        self.rise = None             # (is this widget in the bottom bar?, what a swipe up from there does)
+        self.rising = False
         root.bind_all("<ButtonPress-1>", self._press, add="+")
         root.bind_all("<B1-Motion>", self._motion, add="+")
         root.bind_all("<ButtonRelease-1>", self._release, add="+")
@@ -180,6 +184,7 @@ class Gestures:
         self.last = e.y_root
         self.dragging = self.sheeting = False
         self.captured = getattr(e.widget, "captures_drag", False)
+        self.rising = bool(self.rise and self.rise[0](e.widget))
         self.vel = 0.0
         self.t_last = e.time
         self.area = None if getattr(e.widget, "captures_drag", False) else self._find_area(e.widget)
@@ -190,6 +195,12 @@ class Gestures:
         if self.start is None:
             return
         dy_total = e.y_root - self.start[1]
+        if self.rising and dy_total < -RISE / 2:
+            self.dragging = True         # no tap on the button any more, also when it goes no further
+            Pressable.cancel_all()
+            if dy_total <= -RISE:
+                self.rising = False      # once per swipe
+                self.rise[1]()
         if not self.dragging and abs(dy_total) > DRAG_SLOP and self.area and self.area.scrollable():
             self.dragging = True
             Pressable.cancel_all()

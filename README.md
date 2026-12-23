@@ -25,6 +25,12 @@ Every page shows the one or two things you usually want, as big buttons and swit
 ### Physical keyboard
 **Ctrl+Alt+R** restarts Tapdeck, also when it hangs. **Arrow keys** move a white highlight between tiles, rows and buttons (lists scroll along), **Tab** / **Shift+Tab** step in reading order, **Enter** or **Space** presses, **Backspace** goes back, **Esc** closes dialogs. Typing letters anywhere jumps into search, which finds apps, settings **and files** in your home folder. In Files, typing filters the folder; in the text viewer it searches the text (Enter = next match). Esc clears a filter or search first, then goes back. **System → Keyboard shortcuts** lists them all. **↑** on the top row opens quick settings, **↓** closes them. After **Back**, the tile you came from stays marked.
 
+### Running apps
+**Swipe up from the bottom bar** or press **Shift+Enter**: every open window and every running terminal tab as a big card. Tap one to go there, **X** closes it (apps ask about unsaved work themselves, a terminal tab asks first), **Close all** asks once. With the keyboard: arrows, Enter, Delete closes, Esc.
+- **GNOME**: works from inside other apps too, with Shift+Enter or a swipe up on the gold pill (through the *Tapdeck kiosk* extension, so after the next login). Some apps use Shift+Enter for a new line: **Startup → Advanced → Shift+Enter shows open windows** switches it off.
+- **XFCE and other X11 desktops**: needs `wmctrl` (the installer adds it). **KDE on Wayland**: when KWin doesn't tell, the list shows only terminal tabs and says so.
+- **Alt+Tab** does nothing while Tapdeck fills the screen (GNOME; XFCE in on-top mode). It is back when Tapdeck is closed.
+
 ### Sound, keyboard, power
 - **Sounds**: a soft click on every tap and on Enter, a lighter tick for the arrow keys, and a short chime while you move the volume slider so you hear the new level (Look & feel → Tap sound: off / soft / medium / loud). **Typing sounds** for the real and the on-screen keyboard, different for letters, space, backspace, Enter and Caps Lock, have their own switch.
 - **Power button**: press it and Tapdeck asks **Shut down / Sleep / Reboot**, with **Remember my decision** (System → Power changes it later). While the screen is off it only wakes it. The installer adds a small udev rule so the person at the screen may read that button; the desktop's own "powers off in 60 seconds" window comes back when Tapdeck is closed.
@@ -43,9 +49,9 @@ If the **keyboard** disconnects, a notice says so right away and points to the r
 System → Startup → Advanced → **Block the desktop's edge swipes**: pulling down from the top then opens Tapdeck's panel instead of the desktop's bar. GNOME: installs a small bundled extension (*Tapdeck kiosk*, active after you log out and in); KDE: clears the top screen-edge action. Off again with the same switch.
 
 ### The desktop's own bars
-With **Stay on top of everything** on, the desktop keeps out of the way too, and everything returns as soon as Tapdeck is closed (or crashes):
-- **GNOME 45 and newer** (the *Tapdeck kiosk* extension, active after the next login): no top bar, dock, overview, notification banners or window-switcher popups over Tapdeck; notifications still land in the list. With an app in front, a small **gold pill** at the bottom edge leads back: tap it, swipe up on it, or press the Super key. Prefer the bars there? **Startup → Advanced → Desktop bars while an app is open**.
-- **KDE, XFCE**: the panels hide by themselves (auto-hide) while Tapdeck runs, and get their own setting back afterwards.
+The desktop keeps out of the way, and everything returns as soon as Tapdeck is closed (or crashes):
+- **GNOME 45 and newer** (the *Tapdeck kiosk* extension, active after the next login): no top bar, dock, overview or window switcher over Tapdeck in full screen. Until that login only the dock is switched off while Tapdeck runs. With **Stay on top of everything** also no notification banners (they still land in the list), and with an app in front, a small **gold pill** at the bottom edge leads back: tap it, swipe up on it, or press the Super key. Prefer the bars there? **Startup → Advanced → Desktop bars while an app is open**.
+- **KDE, XFCE**, with **Stay on top of everything**: the panels hide by themselves (auto-hide) while Tapdeck runs, and get their own setting back afterwards.
 
 ### Login screen
 Optional login screen in Tapdeck's look, made for touch (big clock, its own on-screen keyboard, user list, desktop choice, restart and power off): System → Startup → Advanced → **Tapdeck login screen**, or `./install.sh --login-theme`. It still asks for user and password.

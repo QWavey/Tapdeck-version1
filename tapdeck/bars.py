@@ -61,6 +61,21 @@ def plan():
     return _kde_plan() if "KDE" in d else _xfce_plan() if "XFCE" in d else ([], [])
 
 
+WINDOW_KEYS = "xfconf xfce4-keyboard-shortcuts "
+
+
+def window_keys():
+    """XFCE: {setting: value} that switches Alt+Tab and Super+Tab off (guard.py puts them back). KDE keeps its
+    keys where a change only counts after the next login, so there they stay."""
+    if "XFCE" not in os.environ.get("XDG_CURRENT_DESKTOP", "").upper() or not shutil.which("xfconf-query"):
+        return {}
+    from .guard import XfSetting
+    rc, out = run_user(["xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", "/xfwm4/custom", "-l", "-v"], timeout=8)
+    keys = re.findall(r"^(/xfwm4/custom/\S+)\s+(?:cycle_(?:reverse_)?windows_key|switch_(?:window|application)_key)\s*$",
+                      out, re.M) if rc == 0 else []
+    return {XfSetting("xfce4-keyboard-shortcuts", k, "string"): "none" for k in keys}
+
+
 # ------------------------------------------------------------ doing it
 def _paths():
     base = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "tapdeck")
