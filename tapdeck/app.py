@@ -504,7 +504,7 @@ class Tapdeck(MainPages):
         self._battery_check(snap.get("battery"), snap.get("charging"))
 
     def _battery_check(self, pct, charging):
-        """Warn once at 15 % and once at 5 % (with Power off), again only after it was charged."""
+        """Warn once at 15 % and once at 5 % (with Shut down), again only after it was charged."""
         if pct is None:
             return
         warned = getattr(self, "_bat_warned", set())

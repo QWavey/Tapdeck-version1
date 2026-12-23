@@ -36,10 +36,10 @@ Every page shows the one or two things you usually want, as big buttons and swit
 - **Power button**: press it and Tapdeck asks **Shut down / Sleep / Reboot**, with **Remember my decision** (System → Power changes it later). While the screen is off it only wakes it. The installer adds a small udev rule so the person at the screen may read that button; the desktop's own "powers off in 60 seconds" window comes back when Tapdeck is closed.
 - **Screen saver and lock screen**: a big clock that moves every minute, then the screen turns off (System → Display: after 2–30 minutes or never, with or without password). **Power → Lock screen** always asks for your login password. It keeps other people off the device in daily life; it is no protection against someone who can restart it.
 - The desktop's own **on-screen keyboard** can be turned off (wizard, or Look & feel) and back on.
-- **Power → Advanced → Really power off (Pi 5)**: if Power off only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown.
-- **Low battery**: a notice at 15 %, and at 5 % one with a Power off button (again after charging).
+- **Power → Advanced → Really power off (Pi 5)**: if Shut down only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown.
+- **Low battery**: a notice at 15 %, and at 5 % one with a Shut down button (again after charging).
 - **Missed a notice?** System → **Recent notices** lists the last ones with their times.
-- **Stuck?** Quick settings → **Restart Tapdeck**, or Ctrl+Alt+R. Only one Tapdeck runs at a time. **System → Check keys & sound** shows whether key presses arrive, which keyboards the system sees, and tests the sound players.
+- **Stuck?** Quick settings → **Reload** (restarts Tapdeck), or Ctrl+Alt+R. Only one Tapdeck runs at a time. **System → Check keys & sound** shows whether key presses arrive, which keyboards the system sees, and tests the sound players.
 - The mouse pointer is hidden in full screen, and full screen comes back by itself if a swipe drops it.
 
 ### Plug-in notices
@@ -107,7 +107,7 @@ Terminal apps open in Tapdeck's own terminal page (and the nav-bar **Terminal** 
 Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures and USB drives. **Tap a file to look at it inside Tapdeck**: text files (also logs and configs without an extension) scroll with your finger, pictures fit the screen (tap for full size and drag to move; ‹ › go through the folder), songs and videos play with **mpv** inside Tapdeck's window (an Install mpv button appears if it's missing). **Hold** a file for the menu: **Copy** / **Move** (then open another folder, e.g. the USB stick, and tap **Paste here**; nothing is ever overwritten), **Open with app** (default app), **Edit in terminal** (nano, for text files), **Rename**, **Details**, **Move to trash** (the desktop's Trash, so you can restore it). **Advanced**: hidden files, sort by name / newest / largest, new folder, terminal here. On a USB drive an **Eject** button unmounts it and powers it down so it can be pulled safely.
 
 ### Quick extras
-Quick settings has a **Screenshot** button (saved to `~/Pictures/Screenshots`). Wi-Fi → Advanced has **Test connection** (router, DNS, internet). The first start shows a short welcome tour; Look & feel → Advanced brings it back and has **Reset all settings**.
+Quick settings has a **Screenshot** button (saved to `~/Pictures/Screenshots`). Wi-Fi → Advanced has **Test connection** (router, DNS, internet). The first start shows a short setup wizard; Look & feel → Advanced brings it back and has **Reset all settings**.
 
 ### Display (System → Display)
 **Brightness**: the GNOME extension **Soft Brightness Plus** when it is enabled (Tapdeck moves its dimming), else a real backlight via `brightnessctl` or sysfs, `kscreen-doctor` on KDE Wayland, DDC/CI monitors via `ddcutil`, or `xrandr` software dimming and **Keep screen on**. **Advanced**: **rotation** (normal, left, right, upside down; the touchscreen is turned with it) with a 12-second **Keep / turn back** countdown so a wrong choice fixes itself, and **turn the screen off after** 1–30 min. Rotation uses `xrandr` on X11 and `kscreen-doctor` on KDE Wayland; the screen-off timer is X11 only (`xset`).
@@ -157,7 +157,7 @@ cd ~/Tapdeck-version1
 ./install.sh --extras         # also install optional helpers that are missing (brightnessctl, udisks2, iw, ...)
 ```
 
-**At boot** the login screen asks for your user and password as usual; right after you log in, Tapdeck opens. With `--boot` (or System → Startup → **Open Tapdeck after login**) it opens full screen and stays on top; it steps aside while an app you opened is in front and comes back after. Automatic login (no password) exists only as an opt-in under System → Startup → Advanced and is off unless you turn it on.
+**At boot** the login screen asks for your user and password as usual; right after you log in, Tapdeck opens. With `--boot` (or System → Startup → **Start at login and stay on top**) it opens full screen and stays on top; it steps aside while an app you opened is in front and comes back after. Automatic login (no password) exists only as an opt-in under System → Startup → Advanced and is off unless you turn it on.
 
 Test it in a window first: `~/.local/bin/tapdeck --windowed`. If something is off, `~/.local/bin/tapdeck --doctor` prints what it detected.
 

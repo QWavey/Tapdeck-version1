@@ -184,6 +184,9 @@ class MissingMixin:
         def known(res):
             if not isinstance(res, tuple) or res[0] is False or not place.winfo_exists():
                 return
+            if top.winfo_width() <= 1:              # not laid out yet: the place depends on the width
+                self.root.after(40, known, res)
+                return
             extras, here = res
             items = {i.package: i for i in extras}
             here = here | self.packages.fresh
