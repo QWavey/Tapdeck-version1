@@ -45,6 +45,7 @@ def run(unit):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")      # Windows: not every character of a report can be printed
     ap = argparse.ArgumentParser()
     ap.add_argument("-j", type=int, default=max(2, min(10, (os.cpu_count() or 2) // 2)))
     ap.add_argument("-x", default="", help="leave out tests whose name contains this")
