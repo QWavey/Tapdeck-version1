@@ -58,7 +58,9 @@ def main():
     todo = sorted([u for u in units(a.parts) if not a.x or a.x not in u], key=lambda u: -times.get(u, 5))
     t0, ran, skipped, bad = time.time(), 0, 0, []
     with concurrent.futures.ThreadPoolExecutor(a.j) as ex:
-        for unit, rc, out, took in ex.map(run, todo):
+        # (as they end: a failure shows up at once, not after the slowest one)
+        for job in concurrent.futures.as_completed([ex.submit(run, u) for u in todo]):
+            unit, rc, out, took = job.result()
             times[unit] = round(took, 1)
             ran += sum(int(n) for n in re.findall(r"^Ran (\d+) test", out, re.M))
             skipped += sum(int(n) for n in re.findall(r"skipped=(\d+)", out))
