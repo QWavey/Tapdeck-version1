@@ -2,7 +2,7 @@
 "Skip wizard". Shown once for new users; an update never shows it again (settings keep `welcomed`)."""
 import tkinter as tk
 
-from . import sound
+from . import anim, sound
 from .settings import ACCENTS, THEMES
 from .ui import Button, Segmented, Swatches, SwitchRow, draw_icon
 
@@ -46,7 +46,7 @@ def run(app, i=0):
             app._set("theme", v)          # rebuilds the window with the new colours ...
             run(app, i)                   # ... so open this step again
         Segmented(body, p, [(k, k.capitalize()) for k in THEMES], app.s["theme"], theme,
-                  font=app.f_small, height=48).pack(fill="x")
+                  font=app.f_bold, height=52).pack(fill="x")
 
         def accent(v):
             app._set("accent", v)
@@ -65,7 +65,7 @@ def run(app, i=0):
                   "off" if app.s["osk_disabled"] else "keep",
                   lambda v: app.set_system_osk(v == "keep"), font=app.f_bold, height=52).pack(fill="x")
     elif key == "startup":
-        SwitchRow(body, p, "Open Tapdeck after login", "starts by itself once you are logged in",
+        SwitchRow(body, p, "Start Tapdeck at login", "starts by itself once you are logged in",
                   app._autostart_on(), app._autostart, font=app.f_bold, small=app.f_small, height=58).pack(fill="x")
         SwitchRow(body, p, "Stay on top of everything", "full screen; steps aside for apps you open",
                   app.s["on_top"], lambda on: (app.s.set("on_top", on), app.apply_on_top()),
@@ -77,7 +77,8 @@ def run(app, i=0):
     dots = tk.Canvas(box, height=14, bg=p["tile"], highlightthickness=0)
     dots.pack(fill="x", pady=(12, 0))
     for j in range(len(STEPS)):
-        dots.create_oval(4 + j * 20, 2, 14 + j * 20, 12, fill=p["acc"] if j == i else p["tile2"], outline="")
+        dots.create_oval(4 + j * 20, 2, 14 + j * 20, 12, fill=p["acc"] if j == i else anim.mix(p["mut"], p["tile"], 0.35),
+                         outline="")
     row = tk.Frame(box, bg=p["tile"])
     row.pack(fill="x", pady=(10, 0))
     last = i == len(STEPS) - 1
@@ -90,8 +91,8 @@ def run(app, i=0):
                bg=p["tile"]).pack(side="left")
     if i > 0:
         Button(row, p, "Back", command=lambda: run(app, i - 1), font=app.f_bold, height=58, width=110,
-               bg=p["tile"]).pack(side="left", padx=(8, 0))
+               bg=p["tile"]).pack(side="left", padx=(0 if last else 8, 0))
     Button(row, p, "Start using Tapdeck" if last else ("Let's go" if i == 0 else "Next"), kind="primary",
-           font=app.f_bold, height=58, width=200, bg=p["tile"],
+           font=app.f_bold, height=58, width=264 if last else 200, bg=p["tile"],
            command=finish if last else (lambda: run(app, i + 1))).pack(side="right")
     app._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.92)

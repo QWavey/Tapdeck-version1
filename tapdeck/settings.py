@@ -100,6 +100,20 @@ def text_on(color):
     return "#141414" if lum > 0.55 else "#ffffff"
 
 
+def brightness(color):
+    """0 (black) to 1 (white), the way eyes see it (WCAG)."""
+    c = color.lstrip("#")
+    parts = [int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    r, g, b = (v / 12.92 if v <= 0.04 else ((v + 0.055) / 1.055) ** 2.4 for v in parts)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    """1 (the same) to 21 (black on white); text needs about 3 to 4.5."""
+    lo, hi = sorted((brightness(a), brightness(b)))
+    return (hi + 0.05) / (lo + 0.05)
+
+
 def shade(color, factor):
     c = color.lstrip("#")
     r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
@@ -173,4 +187,8 @@ class Settings:
         p["acc"] = ACCENTS[self.data["accent"]]
         p["on_acc"] = text_on(p["acc"])
         p["acc_dn"] = shade(p["acc"], 0.8)
+        # the accent as the colour of text and thin icons: dark enough to read on a light theme
+        p["ink"] = p["acc"]
+        while contrast(p["ink"], p["bar"]) < 3.1 and brightness(p["bg"]) > 0.5:
+            p["ink"] = shade(p["ink"], 0.94)
         return p

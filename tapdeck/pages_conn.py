@@ -15,6 +15,8 @@ from . import net as netmod
 from . import updater
 from .ui import (Button, Expander, ProgressBar, Row, Segmented, Spinner, SwitchRow, draw_icon)
 
+ETH_STATES = {"unavailable": "no cable plugged in", "disconnected": "not connected", "connected": "Connected",
+              "unmanaged": "not managed by NetworkManager"}
 MODE_NAMES = {"managed": "Normal (managed)", "monitor": "Monitor", "AP": "Access point", "unknown": "Unknown"}
 
 
@@ -33,6 +35,11 @@ def _card(app, parent, icon, title, lines, color=None):
         tk.Label(col, text=line, bg=p["tile"], fg=p["mut"], font=app.f_body, anchor="w", justify="left",
                  wraplength=470).pack(fill="x")
     return c
+
+
+def adapters(wifi):
+    """Choices for more than one Wi-Fi adapter: [(name, label)]."""
+    return [(w["name"], f"Adapter {w['name']}" if len(wifi) == 2 else w["name"]) for w in wifi]
 
 
 def _loading(app, parent, text):
@@ -141,7 +148,7 @@ class WifiPage:
             title, color = f"Connected to {cur['connection']}", "#2fbf71"
         else:
             title, color = "Not connected", p["mut"]
-        lines = [f"Interface {cur['name']} · mode: {MODE_NAMES.get(cur['mode'], cur['mode'])}"]
+        lines = []
         if cur["connection"]:
             extra = []
             if cur["signal"] is not None:
@@ -149,9 +156,12 @@ class WifiPage:
             if cur["channel"]:
                 extra.append(f"channel {cur['channel']}")
             if extra:
-                lines.append(" · ".join(extra))
+                extra = " · ".join(extra)
+                lines.append(extra[0].upper() + extra[1:])
         if cur["ip"]:
             lines.append(f"IP {cur['ip']}")
+        lines.append(f"Adapter {cur['name']}" + ("" if cur["mode"] == "managed" else
+                                                 f" · mode: {MODE_NAMES.get(cur['mode'], cur['mode'])}"))
         if hs_on and not mon:
             lines.append("Other devices can join it. Turn the hotspot off to use Wi-Fi again.")
         elif not mon and not cur["connection"]:
@@ -159,7 +169,7 @@ class WifiPage:
         _card(app, f, "wifi", title, lines, color)
 
         if len(st["wifi"]) > 1:
-            Segmented(f, p, [(w["name"], w["name"]) for w in st["wifi"]], self.iface,
+            Segmented(f, p, adapters(st["wifi"]), self.iface,
                       self._pick_iface, font=app.f_bold, height=46).pack(fill="x", pady=(0, 6))
 
         if st["nm"]:
@@ -209,7 +219,7 @@ class WifiPage:
                 small=app.f_small, command=self._hidden, height=58, width=500).pack(fill="x")
         for e in st["ethernet"]:
             app._section(f, "Ethernet")
-            Row(f, p, e["name"], e["state"] + (f" · {e['ip']}" if e["ip"] else ""), icon="net", font=app.f_bold,
+            Row(f, p, e["name"], ETH_STATES.get(e["state"], e["state"]) + (f" · {e['ip']}" if e["ip"] else ""), icon="net", font=app.f_bold,
                 small=app.f_small, chevron=False, height=58, width=500).pack(fill="x")
         tk.Frame(f, bg=p["bg"], height=8).pack()
         Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
@@ -722,7 +732,7 @@ class BluetoothPage:
         title = "Bluetooth is off" if not on else (f"Connected to {connected[0]['name']}" if connected else "Bluetooth is on")
         lines = []
         if st["name"]:
-            lines.append(f"This device is visible as {st['name']}" if on else f"Adapter: {st['name']}")
+            lines.append(f"This device's name: {st['name']}")
         if st["blocked"]:
             lines.append("Blocked by rfkill; turning it on unblocks it.")
         if len(connected) > 1:
@@ -732,7 +742,7 @@ class BluetoothPage:
         self.row.pack(fill="x", pady=(0, 4))
         if not on:
             return
-        _section_with_action(app, f, "Devices", "Scan", self._scan, icon="search")
+        _section_with_action(app, f, "Devices", "Scan", self._scan)
         if self.scanning:
             _loading(app, f, "Looking for devices nearby (8 s)…")
         if not self.devs and not self.scanning:
@@ -761,10 +771,10 @@ class BluetoothPage:
                 tk.Label(holder, text="Adapter details unavailable.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=6)
                 return
             bt = app.bt
-            SwitchRow(holder, p, "Visible to others", "discoverable: other devices can find this PocketTerm",
+            SwitchRow(holder, p, "Visible to others", "other devices can find this PocketTerm",
                       info["discoverable"], lambda v: self._act(bt.set_discoverable, (v,), "Visible" if v else "Hidden"),
                       font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 4))
-            SwitchRow(holder, p, "Accept pairing requests", "pairable", info["pairable"],
+            SwitchRow(holder, p, "Accept pairing requests", "new devices may ask to connect", info["pairable"],
                       lambda v: self._act(bt.set_pairable, (v,), "Pairing on" if v else "Pairing off"),
                       font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 4))
             Row(holder, p, "Adapter name", f"{info['alias'] or '?'} · {info['address'] or ''}", icon="bt",
@@ -972,8 +982,7 @@ class UpdatePage:
             bar.pack(fill="x", pady=(0, 6))
             # the button first: it keeps its width, and large text wraps instead
             Button(bar, p, "Reboot", kind="danger", font=app.f_bold, height=44, width=110, bg="#f2a200",
-                   command=lambda: app.confirm("Reboot now?", "Unsaved work in other apps is lost.", "Reboot",
-                                               lambda: app._power("reboot"), danger=True)).pack(side="right", padx=(8, 0))
+                   command=lambda: app._confirm_power("Reboot", "reboot")).pack(side="right", padx=(8, 0))
             tk.Label(bar, text="A restart is needed to finish the last update.", bg="#f2a200", fg="#141414",
                      font=app.f_bold, anchor="w", justify="left", wraplength=460).pack(side="left", fill="x", expand=True)
         if job is None or job.state != "running":
@@ -1050,11 +1059,9 @@ class UpdatePage:
             self.log.configure(state="disabled")
         if job is None or job.state != "running":
             app._section(self.box, "What “Update now” runs")
-            box = tk.Frame(self.box, bg=p["bar"], padx=12, pady=8)
-            box.pack(fill="x", pady=(0, 6))
-            for i, cmd in enumerate(chain(app.s), 1):
-                tk.Label(box, text=f"{i}  {cmd}", bg=p["bar"], fg=p["fg"], font=("DejaVu Sans Mono", app.f_small[1]),
-                         anchor="w").pack(fill="x")
+            self.cmds = tk.Frame(self.box, bg=p["bar"], padx=12, pady=8)
+            self.cmds.pack(fill="x", pady=(0, 6))
+            self._commands()
             from . import __version__
             app._section(self.box, f"Tapdeck app · version {__version__}")
             latest = app.s["tapdeck_latest"]
@@ -1073,18 +1080,32 @@ class UpdatePage:
         if job is not None and self._on_change not in job.listeners:
             job.listeners.append(self._on_change)
 
+    def _commands(self):
+        """The numbered list; drawn again when a switch under Advanced changes it."""
+        app, p = self.app, self.app.pal
+        for w in self.cmds.winfo_children():
+            w.destroy()
+        for i, cmd in enumerate(chain(app.s), 1):
+            tk.Label(self.cmds, text=f"{i}  {cmd}", bg=p["bar"], fg=p["fg"], font=("DejaVu Sans Mono", app.f_small[1]),
+                     anchor="w").pack(fill="x")
+
+    def _switch(self, key, on):
+        self.app.s.set(key, on)
+        if self.cmds.winfo_exists():
+            self._commands()
+
     def _advanced(self, body):
         app, p = self.app, self.app.pal
         for key, title, sub in (("upd_full", "Full upgrade", "like apt full-upgrade; off = safe 'apt upgrade' "
                                                                "that never removes packages"),
                                 ("upd_autoremove", "Remove unused packages", "apt autoremove after upgrading"),
                                 ("upd_clean", "Clean the download cache", "apt clean; frees space on the SD card")):
-            SwitchRow(body, p, title, sub, app.s[key], lambda v, k=key: app.s.set(k, v), font=app.f_bold,
+            SwitchRow(body, p, title, sub, app.s[key], lambda v, k=key: self._switch(k, v), font=app.f_bold,
                       small=app.f_small).pack(fill="x", pady=(0, 4))
         SwitchRow(body, p, "Restart by itself when needed", "after an update that needs it, with 30 seconds to say no",
-                  app.s["upd_reboot"], lambda v: app.s.set("upd_reboot", v), font=app.f_bold,
+                  app.s["upd_reboot"], lambda v: self._switch("upd_reboot", v), font=app.f_bold,
                   small=app.f_small).pack(fill="x", pady=(0, 4))
-        Row(body, p, "Repair interrupted installs", "finishes half-installed packages and fixes dependencies (updates do this by themselves too)",
+        Row(body, p, "Repair interrupted installs", "finishes installs that were cut off",
             icon="tool", font=app.f_bold, small=app.f_small, command=lambda: self.start("repair"),
             height=62, width=500).pack(fill="x", pady=(4, 0))
         SwitchRow(body, p, "Check automatically", "every 3 hours: new Tapdeck version and system updates (shows a notice)",
@@ -1096,7 +1117,7 @@ class UpdatePage:
                   small=app.f_small).pack(fill="x", pady=(4, 0))
         has = bool(app.s["github_token"])
         Row(body, p, "GitHub token for Tapdeck updates", ("token saved · tap to change or remove" if has else
-            "only needed while the repository is private and gh isn't logged in"), icon="key",
+            "normally not needed; helps when GitHub limits the update check"), icon="key",
             font=app.f_bold, small=app.f_small, command=self._token, height=62, width=500).pack(fill="x", pady=(4, 0))
 
     # ---------------- Tapdeck's own updates (GitHub Releases)
@@ -1189,7 +1210,7 @@ class UpdatePage:
                 self.render()
 
         def ask_restart():
-            app.confirm("Tapdeck updated", f"{tag} is installed. Restart Tapdeck to use it?", "Restart",
+            app.confirm("Tapdeck updated", f"{app.copy_note()}{tag} is installed. Restart Tapdeck to use it?", "Restart",
                         lambda: self._restart_new(su))
         if app.term_usable():
             # run the installer in the Tapdeck terminal: every [ OK ] / [FAIL] check is visible and
@@ -1208,8 +1229,8 @@ class UpdatePage:
                         su.parse_version(su.installed_version() or "0") == su.parse_version(tag)
                     ended(sess.exit_code == 0 or there)
                     if there:
-                        app.confirm("Tapdeck updated", f"{tag} is installed, but some extra programs may be missing. "
-                                    "Restart Tapdeck to use it?", "Restart", lambda: self._restart_new(su))
+                        app.confirm("Tapdeck updated", f"{app.copy_note()}{tag} is installed, but some extra programs may "
+                                    "be missing. Restart Tapdeck to use it?", "Restart", lambda: self._restart_new(su))
                     elif sess.exit_code == 0:
                         ask_restart()
                     else:

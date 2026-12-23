@@ -5,6 +5,14 @@
 - Added: when an app says that it needs other programs, Tapdeck offers to install them with one tap and starts the app again. An app's page shows which recommended extras are missing.
 - Changed: Alt+Tab no longer switches away from Tapdeck (GNOME; XFCE in on-top mode).
 - Fixed: GNOME's dock no longer lies over Tapdeck, at once and also without "Stay on top".
+- Improved: every page was checked in pictures, at every text size: no cut or overlapping text, plain words, switches that can be seen when off.
+- Improved: search shows the best match first, and Open takes the first result in the list.
+- Improved: single packages and extras are installed safely in the background: closing Tapdeck or logging out no longer stops them halfway, and the power button asks first.
+- Improved: after a new kernel Tapdeck says that a restart is needed.
+- Fixed: the lock screen could be left on GNOME with a workspace key.
+- Fixed: arrow keys no longer reach the closed quick settings; sheets no longer flash before they slide in.
+- Fixed: the battery of a connected keyboard or mouse is no longer shown as the device's own.
+- Fixed: a second press of the power button while files are copied no longer leaves a window that can't be closed.
 
 ## 1.14.0
 New things you asked for, and two big bug hunts with about 220 bugs fixed.

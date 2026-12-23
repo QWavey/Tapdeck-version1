@@ -338,7 +338,7 @@ class MainPages(FormMixin, MissingMixin):
         elif self.s["last_update"]:
             upd = "last: " + self.s["last_update"].split(",")[0]
         else:
-            upd = "apt full-upgrade"
+            upd = "system & apps"
         nfav = len([a for a in self.apps if a.id in self.s["favourites"]])
         tiles = [("az", "All A–Z", self._n(len(self.apps)), lambda: self.go("all")),
                  ("star", "Favourites", f"{nfav} + recent" if nfav else "hold an app to add", lambda: self.go("favourites")),
@@ -408,8 +408,10 @@ class MainPages(FormMixin, MissingMixin):
         f = self.scroll().inner
         p = self.pal
         if not favs:
-            tk.Label(f, text="No favourites yet. Hold any app in a list (or tap the star on its page) to add it.",
+            tk.Label(f, text="No favourites yet. Hold an app in a list, or tap the star on its page.",
                      bg=p["bg"], fg=p["mut"], font=self.f_body, wraplength=580, justify="left", anchor="w").pack(fill="x", pady=8, padx=4)
+            Row(f, p, "All apps", "find one to add", icon="az", font=self.f_bold, small=self.f_small,
+                command=lambda: self.go("all"), height=60, width=500).pack(fill="x", pady=(4, 0))
         for a in favs:
             self.app_row(f, a)
         self.favourite_forms(f)
@@ -465,7 +467,10 @@ class MainPages(FormMixin, MissingMixin):
         if app.comment:
             tk.Label(box, text=app.comment, bg=p["bg"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
                      wraplength=580).pack(fill="x", pady=(4, 0))
-        tk.Label(box, text="Opens in a terminal window. Close the terminal and the app closes with it.",
+        o = self.app_opts(app)
+        own = not app.terminal and not o["root"] and not o["hold"]         # (the same question as in launch)
+        tk.Label(box, text="Opens in its own window." if own else
+                 "Opens in a terminal window. Close the terminal and the app closes with it.",
                  bg=p["bg"], fg=p["mut"], font=self.f_small, anchor="w", justify="left", wraplength=580).pack(fill="x", pady=(10, 0))
         tk.Label(box, text="$ " + self.app_command(app), bg=p["tile"], fg=p["fg"],
                  font=("DejaVu Sans Mono", self.f_small[1]), anchor="w", justify="left", wraplength=580,
@@ -520,7 +525,7 @@ class MainPages(FormMixin, MissingMixin):
         ("scripts script own bash shell", "My scripts", "your own scripts, by touch", "code", "forms", ("scripts",)),
         ("theme colour color dark light accent font text size tiles", "Look & feel", "theme, colours, tiles", "palette", "go", ("sys_look",)),
         ("terminal konsole xterm shell", "Terminal settings", "which terminal", "term", "go", ("sys_term",)),
-        ("reboot restart shutdown power off lock logout log out", "Power", "reboot, power off, lock", "power", "go", ("sys_power",)),
+        ("reboot restart shutdown power off lock logout log out", "Power", "reboot, shut down, lock", "power", "go", ("sys_power",)),
         ("setup pocketterm overlay kde netplan touch", "PocketTerm35 setup", "setup.sh", "setup", "go", ("setup",)),
         ("screenshot screen shot capture picture", "Take a screenshot", "saved to Pictures", "image", "shot", ()),
         ("favourites favorites star", "Favourites", "starred and recent apps", "star", "go", ("favourites",)),
@@ -548,6 +553,7 @@ class MainPages(FormMixin, MissingMixin):
         if len(t) < 2:
             return []
         hits = [a for a in self.ACTIONS if any(w.startswith(t) for w in a[0].split()) or t in a[1].lower()]
+        hits.sort(key=lambda a: (not a[1].lower().startswith(t), t not in a[1].lower()))      # "wi": Wi-Fi first
         return hits[:4]
 
     def run_action(self, a):
@@ -576,11 +582,11 @@ class MainPages(FormMixin, MissingMixin):
     def page_search(self, initial=""):
         p = self.pal
         top = tk.Frame(self.body, bg=p["bg"])
-        top.pack(fill="x", padx=12, pady=(10, 4))
+        top.pack(fill="x", padx=12, pady=(4, 2))
         var = tk.StringVar(value=initial)
         entry = tk.Entry(top, textvariable=var, font=self.f_title, bg=p["tile"], fg=p["fg"], insertbackground=p["acc"],
-                         relief="flat", highlightthickness=2, highlightcolor=p["acc"], highlightbackground=p["line"])
-        entry.pack(side="left", fill="x", expand=True, ipady=8)
+                         relief="flat", bd=8, highlightthickness=2, highlightcolor=p["acc"], highlightbackground=p["line"])
+        entry.pack(side="left", fill="x", expand=True)
         # (a first letter: you typed it on the real keyboard)
         state = {"kb": not initial, "files": None}
         pending = {"job": None}
@@ -606,8 +612,6 @@ class MainPages(FormMixin, MissingMixin):
             hits = files_mod.find_names(state["files"] or [], var.get())
             state["none"] = None
             if acts:
-                tk.Label(results.inner, text="Settings & actions", bg=p["bg"], fg=p["mut"], font=self.f_small,
-                         anchor="w").pack(fill="x", padx=4, pady=(4, 2))
                 for a in acts:
                     Row(results.inner, p, a[1], a[2], icon=a[3], font=self.f_bold, small=self.f_small,
                         command=lambda a=a: self.run_action(a), height=56, width=500).pack(fill="x")
@@ -615,7 +619,7 @@ class MainPages(FormMixin, MissingMixin):
                     tk.Label(results.inner, text="Apps", bg=p["bg"], fg=p["mut"], font=self.f_small,
                              anchor="w").pack(fill="x", padx=4, pady=(8, 2))
             if not var.get().strip():
-                tk.Label(results.inner, text="Type with the keyboard or tap the keys.", bg=p["bg"], fg=p["mut"],
+                tk.Label(results.inner, text="Search apps, settings and files.", bg=p["bg"], fg=p["mut"],
                          font=self.f_body).pack(pady=12)
             elif not found and not acts and not hits:
                 state["none"] = tk.Label(results.inner, text="No match.", bg=p["bg"], fg=p["mut"], font=self.f_body)
@@ -659,20 +663,16 @@ class MainPages(FormMixin, MissingMixin):
             return "break"
 
         def enter():
-            """Open the marked result, else the first app, setting or file that matches."""
+            """Open the marked result, else the first one in the list."""
             if marked() and not pending["job"]:       # (typed on since: the rows are old)
                 self.keynav.press()
                 return
-            text = var.get()             # (the rows can be a moment behind the text)
-            found = catalog.search(self.apps, text)
-            acts = self.search_actions(text)
-            hits = files_mod.find_names(state["files"] or [], text)
-            if found:
-                self.go("app", app_id=found[0].id)
-            elif acts:
-                self.run_action(acts[0])
-            elif hits:
-                self._open_found(hits[0][1])
+            if pending["job"]:           # the rows are a moment behind the text
+                self.root.after_cancel(pending["job"])
+                render()
+            rows = [w for w in results.inner.winfo_children() if isinstance(w, Row)]
+            if rows:
+                rows[0].command()
 
         def key(k):
             if k == "\n":
@@ -680,7 +680,7 @@ class MainPages(FormMixin, MissingMixin):
             else:
                 type_into(entry, k)
 
-        kb = Keyboard(self.body, p, key, font=self.f_bold, small=self.f_small, key_h=40, enter_label="Open")
+        kb = Keyboard(self.body, p, key, font=self.f_bold, small=self.f_small, key_h=36, enter_label="Open")
 
         def toggle_kb():
             state["kb"] = not state["kb"]
@@ -693,8 +693,8 @@ class MainPages(FormMixin, MissingMixin):
 
         kbtn = Button(top, p, "", icon="kbd", command=toggle_kb, kind="primary" if state["kb"] else "normal", font=self.f_bold,
                       height=52, width=64)
-        kbtn.pack(side="left", padx=(8, 0))
-        results.pack(fill="both", expand=True, padx=10, pady=(4, 4))
+        kbtn.pack(side="left", fill="y", padx=(8, 0))
+        results.pack(fill="both", expand=True, padx=10)
 
         def show_kb():
             # the page slides in first; ~45 keys moving every frame is too heavy for the Pi and
@@ -748,13 +748,13 @@ class MainPages(FormMixin, MissingMixin):
     SHORTCUTS = [
         ("Ctrl+Alt+R", "restart Tapdeck (also when it hangs)"),
         ("Arrow keys", "move between tiles and buttons"),
-        ("↑ on the top row / ↓", "open / close quick settings"),
+        ("↑ (top row)", "open quick settings; ↓ closes them"),
         ("Enter or Space", "press the marked tile or button"),
-        ("Shift+Enter", "all open windows; or swipe up from the bottom bar"),
-        ("Backspace", "back · Esc closes dialogs"),
+        ("Shift+Enter", "all open windows (or swipe up)"),
+        ("Backspace / Esc", "go back / close a dialog"),
         ("Tab / Shift+Tab", "next / previous item"),
         ("Type letters", "search apps and settings"),
-        ("Terminal", "every key goes to the shell; hold text to copy"),
+        ("Terminal", "keys go to the shell; hold text to copy"),
     ]
 
     def show_notices(self):
@@ -764,7 +764,7 @@ class MainPages(FormMixin, MissingMixin):
         self.sheet("Recent notices", text, [], close_label="Close")
 
     def show_shortcuts(self):
-        self.sheet("Keyboard shortcuts", "\n".join(f"{k}:  {v}" for k, v in self.SHORTCUTS), [], close_label="Close")
+        self.sheet("Keyboard shortcuts", self.SHORTCUTS, [], close_label="Close")
 
     def page_diag(self):
         from .pages_diag import DiagPage
@@ -800,7 +800,7 @@ class MainPages(FormMixin, MissingMixin):
                                   ("image", "Display", go("display")), ("palette", "Look & feel", go("sys_look"))]),
             ("Device", [("update", "Update", go("update")), ("chart", "Monitor", go("monitor")),
                         ("power", "Power", go("sys_power")), ("door", "Startup", go("sys_startup"))]),
-            ("Apps and tools", [("term", "Terminal", go("sys_term")), ("form", "Command forms", go("forms")),
+            ("Apps and tools", [("term", "Terminal settings", go("sys_term")), ("form", "Command forms", go("forms")),
                                 ("refresh", "Reload app list", self._reload), ("setup", "PocketTerm setup", go("setup"))]),
             ("Help", [("bell", "Notices", self.show_notices), ("kbd", "Shortcuts", self.show_shortcuts),
                       ("diag", "Check keys & sound", go("diag")), ("info", "About", go("sys_about"))]),
@@ -830,7 +830,7 @@ class MainPages(FormMixin, MissingMixin):
         self.header("Startup")
         f = self.scroll().inner
         p = self.pal
-        Button(f, p, "Open Tapdeck after login", icon="power", kind="primary", font=self.f_key, height=68,
+        Button(f, p, "Start at login and stay on top", icon="power", kind="primary", font=self.f_key, height=68,
                width=400, command=self._kiosk_all).pack(fill="x", pady=(2, 4))
         tk.Label(f, text="Turns on both switches below. At boot you log in as usual (user and password), "
                          "then Tapdeck opens full screen and stays on top.", bg=p["bg"], fg=p["mut"],
@@ -842,7 +842,8 @@ class MainPages(FormMixin, MissingMixin):
                                   "while an app you opened is in front", self.s["on_top"], self._on_top,
                                   font=self.f_bold, small=self.f_small)
         self._top_row.pack(fill="x", pady=(0, 4))
-        tk.Label(f, text="Esc or the nav bar still work in on-top mode. Turn it off here at any time.",
+        tk.Label(f, text='With "Stay on top" on, the Esc key and the buttons at the bottom still work. '
+                         "You can switch it off here at any time.",
                  bg=p["bg"], fg=p["mut"], font=self.f_small, wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=6)
         tk.Frame(f, bg=p["bg"], height=4).pack()
         Expander(f, p, "Advanced", self._startup_advanced, font=self.f_bold, small=self.f_small,
@@ -871,7 +872,7 @@ class MainPages(FormMixin, MissingMixin):
                                    font=self.f_bold, small=self.f_small)
         self._edge_row.pack(fill="x", pady=(0, 6))
         SwitchRow(body, p, "Desktop bars while an app is open",
-                  "GNOME, in on-top mode. Off: only a gold pill at the bottom edge, which leads back here",
+                  'GNOME, with "Stay on top" on. Off: only a small gold bar at the bottom edge; tap it to get back to Tapdeck',
                   self.s["bars_in_apps"], lambda on: self.s.set("bars_in_apps", on),
                   font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
         SwitchRow(body, p, "Shift+Enter shows open windows",
@@ -893,8 +894,8 @@ class MainPages(FormMixin, MissingMixin):
         self._auto_row = SwitchRow(body, p, "Log in automatically at boot", "checking the login manager…", False,
                                    self._autologin, font=self.f_bold, small=self.f_small)
         self._auto_row.pack(fill="x", pady=(0, 2))
-        tk.Label(body, text="Automatic login is off by default. When on, the PocketTerm skips the login screen: "
-                            "anyone who turns it on gets your desktop without a password.", bg=p["bg"], fg="#f2a200",
+        tk.Label(body, text="Off by default. When on, there is no login screen: anyone who starts the "
+                            "PocketTerm gets to your desktop without a password.", bg=p["bg"], fg="#f2a200",
                  font=self.f_small, wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=(0, 8))
         self._auto_row.switch.disabled = True
         token = object()
@@ -1136,11 +1137,11 @@ class MainPages(FormMixin, MissingMixin):
             Button(body, p, "Reset all settings", kind="danger", font=self.f_bold, height=56, width=400,
                    command=lambda: self.confirm("Reset all settings?", "Theme, tiles, favourites and all switches go "
                                                "back to their defaults.", "Reset", self._reset, danger=True)).pack(fill="x", pady=(4, 0))
-            Button(body, p, "Show the welcome tour again", font=self.f_bold, height=56, width=400,
+            Button(body, p, "Run the setup wizard again", font=self.f_bold, height=56, width=400,
                    command=self.welcome).pack(fill="x", pady=(6, 0))
         tk.Frame(f, bg=p["bg"], height=6).pack()
         Expander(f, p, "Advanced", build_reset, font=self.f_bold, small=self.f_small,
-                 sub="reset, welcome tour").pack(fill="x")
+                 sub="reset, setup wizard").pack(fill="x")
         tk.Frame(f, bg=p["bg"], height=12).pack()
 
     def _reset(self):
@@ -1159,18 +1160,15 @@ class MainPages(FormMixin, MissingMixin):
         wizard.run(self, i)
 
     def page_sys_term(self):
-        self.header("Terminal")
+        self.header("Terminal settings")
         f = self.scroll().inner
         p = self.pal
-        found = terminal.installed_terminals()
-        current = terminal.pick_terminal(self.s["terminal"])
-        self._section(f, f"Used now: {current or 'none found'}")
-        Row(f, p, "Automatic", "pick the terminal that fits this desktop", icon="refresh", font=self.f_bold,
-            small=self.f_small, hot=self.s["terminal"] == "auto", chevron=False,
-            command=lambda: self._set("terminal", "auto"), height=60, width=500).pack(fill="x")
-        for t in found:
-            Row(f, p, t, "", icon="term", font=self.f_bold, small=self.f_small, hot=self.s["terminal"] == t,
-                chevron=False, command=lambda t=t: self._set("terminal", t), height=56, width=500).pack(fill="x")
+        self._section(f, "Apps open in")
+        Segmented(f, p, [("tapdeck", "Tapdeck terminal"), ("desktop", "Desktop terminal")], self.s["apps_in"],
+                  lambda v: self._set("apps_in", v, rebuild=False), font=self.f_bold).pack(fill="x")
+        if not self.term_usable():
+            tk.Label(f, text="The Tapdeck terminal needs python3-pyte (the installer adds it).", bg=p["bg"],
+                     fg="#f2a200", font=self.f_small, anchor="w").pack(fill="x", padx=4, pady=(2, 0))
         SwitchRow(f, p, "Keep the screen on while an app runs", "e.g. during a long scan in a terminal tab",
                   self.s["awake_apps"], lambda v: (self.s.set("awake_apps", v), self.update_awake()),
                   font=self.f_bold, small=self.f_small).pack(fill="x", pady=(6, 0))
@@ -1180,39 +1178,56 @@ class MainPages(FormMixin, MissingMixin):
         SwitchRow(f, p, "Offer missing programs", "when an app says that it needs something that is not installed",
                   self.s["offer_missing"], self.set_offer_missing,
                   font=self.f_bold, small=self.f_small).pack(fill="x", pady=(6, 0))
-        self._section(f, "Apps open in")
-        Segmented(f, p, [("tapdeck", "Tapdeck terminal"), ("desktop", "Desktop terminal")], self.s["apps_in"],
-                  lambda v: self._set("apps_in", v, rebuild=False), font=self.f_bold).pack(fill="x")
-        if not self.term_usable():
-            tk.Label(f, text="The Tapdeck terminal needs python3-pyte (the installer adds it).", bg=p["bg"],
-                     fg="#f2a200", font=self.f_small, anchor="w").pack(fill="x", padx=4, pady=(2, 0))
+        found = terminal.installed_terminals()
+        current = terminal.pick_terminal(self.s["terminal"])
+        self._section(f, f"Desktop terminal: {current or 'none found'}")
+        Row(f, p, "Automatic", "pick the terminal that fits this desktop", icon="refresh", font=self.f_bold,
+            small=self.f_small, hot=self.s["terminal"] == "auto", chevron=False,
+            command=lambda: self._set("terminal", "auto"), height=60, width=500).pack(fill="x")
+        for t in found:
+            Row(f, p, t, "", icon="term", font=self.f_bold, small=self.f_small, hot=self.s["terminal"] == t,
+                chevron=False, command=lambda t=t: self._set("terminal", t), height=56, width=500).pack(fill="x")
         self._section(f, "When an app ends (desktop terminal)")
-        Segmented(f, p, [("auto", "Smart"), ("close", "Close"), ("wait", "Wait")], self.s["hold"],
+        Segmented(f, p, [("auto", "Smart"), ("close", "Close"), ("wait", "Keep open")], self.s["hold"],
                   lambda v: self._set("hold", v, rebuild=False), font=self.f_bold).pack(fill="x")
         tk.Label(f, text="Smart closes the terminal when the app ends normally, and keeps it open when the app "
-                         "failed or ended within 3 seconds, so you can read the message.",
-                 bg=p["bg"], fg=p["mut"], font=self.f_small, justify="left", wraplength=560, anchor="w").pack(fill="x", pady=6)
-        Button(f, p, "Test terminal", icon="term", command=self.open_terminal, font=self.f_bold, height=60,
+                         "failed or ended within 3 seconds, so you can read the message. Keep open waits for Enter.",
+                 bg=p["bg"], fg=p["mut"], font=self.f_small, justify="left", wraplength=560, anchor="w").pack(fill="x", padx=4, pady=6)
+        Button(f, p, "Test the chosen terminal", icon="term", font=self.f_bold, height=60,
+               command=lambda: self.open_external("Terminal") if self.s["apps_in"] == "desktop" else self.open_terminal(),
                width=300).pack(fill="x", pady=(8, 12))
 
     def restore_rotation(self):
         restore_rotation(self)
 
     def update_running(self):
-        """A system update or repair is at work: switching off now can leave a system that does not start."""
+        """Something is being installed: a system update or repair, extras of an app, or single packages. Switching
+        off now can leave a system that does not start."""
         from . import updater
-        job = self.update_job
-        kind = job.kind if job and job.state == "running" else None if self.preview else updater.running()
-        return kind in ("update", "repair")
+        job, extras, single = self.update_job, getattr(self, "_missing_job", None), self.pkg_installs
+        if job and job.state == "running" and job.kind in ("update", "repair") or \
+                extras and extras.state == "running" or single and single.running:
+            return True
+        # started by a Tapdeck that was closed or restarted since
+        return not self.preview and (updater.running() in ("update", "repair") or updater.installing())
+
+    def copy_note(self):
+        """What a question before closing Tapdeck says first while files are being copied."""
+        return "Files are still being copied; that stops now. " if getattr(self, "paste_busy", False) else ""
+
+    def _unless_copying(self, title, label, act):
+        """Close or restart Tapdeck: at once, or ask first while files are being copied."""
+        if self.copy_note():
+            self.confirm(title + "?", self.copy_note() + "The originals stay.", label, act, danger=True)
+        else:
+            act()
 
     def _confirm_power(self, title, what):
         text = "Unsaved work in other apps is lost."
         if self.update_running():
-            text = "The system update is still running. Switching off now can break the system: better wait " \
+            text = "An install or update is still running. Switching off now can break the system: better wait " \
                    "until it is done. " + text
-        if getattr(self, "paste_busy", False):
-            text = "Files are still being copied; that stops now. " + text
-        self.confirm(title + "?", text, title, lambda: self._power(what), danger=True)
+        self.confirm(title + "?", self.copy_note() + text, title, lambda: self._power(what), danger=True)
 
     def page_sys_power(self):
         self.header("Power")
@@ -1220,16 +1235,17 @@ class MainPages(FormMixin, MissingMixin):
         f = self.scroll().inner
         rows = [
             ("refresh", "Reboot", "restart the PocketTerm", lambda: self._confirm_power("Reboot", "reboot")),
-            ("power", "Power off", "shut the PocketTerm down", lambda: self._confirm_power("Power off", "poweroff")),
+            ("power", "Shut down", "turn the PocketTerm off", lambda: self._confirm_power("Shut down", "poweroff")),
             ("moon", "Sleep", "screen off until you touch it or press the power button", self.sleep_now),
             ("lock", "Lock screen", "asks for your login password", self._lock),
             ("door", "Log out", "end this desktop session", lambda: self.confirm(
-                "Log out?", "All apps in this session close." + (
-                    " The system update goes on meanwhile: don't switch the device off." if self.update_running() else ""),
+                "Log out?", self.copy_note() + "All apps in this session close." + (
+                    " The install or update goes on meanwhile: don't switch the device off." if self.update_running() else ""),
                 "Log out", self._logout, danger=True)),
             ("key", "Forget sudo password", "Tapdeck keeps it in memory until you quit", self._forget_pw),
-            ("refresh", "Restart Tapdeck", "reload the launcher", self._restart),
-            ("x", "Quit Tapdeck", "close the launcher", self.shutdown),
+            ("refresh", "Restart Tapdeck", "reload the launcher",
+             lambda: self._unless_copying("Restart Tapdeck", "Restart", self._restart)),
+            ("x", "Quit Tapdeck", "close the launcher", lambda: self._unless_copying("Quit Tapdeck", "Quit", self.shutdown)),
         ]
         for icon, title, sub, cmd in rows:
             Row(f, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,
@@ -1247,7 +1263,7 @@ class MainPages(FormMixin, MissingMixin):
             Row(body, p, "Set up the power button again", "if pressing it still shows the desktop's own window", icon="power",
                 font=self.f_bold, small=self.f_small, height=62, width=500, chevron=False,
                 command=self.setup_power_button).pack(fill="x", pady=(0, 4))
-            Row(body, p, "Really power off (Pi 5)", "if 'Power off' only sleeps and wakes up again", icon="power",
+            Row(body, p, "Really power off (Pi 5)", "if 'Shut down' only sleeps and wakes up again", icon="power",
                 font=self.f_bold, small=self.f_small, height=62, width=500, chevron=False,
                 command=lambda: self.confirm(
                     "Really power off on shutdown?",
@@ -1255,7 +1271,7 @@ class MainPages(FormMixin, MissingMixin):
                     "from GPIO (WAKE_ON_GPIO=0). Takes effect after the next reboot. Start it again with the power button.",
                     "Set it", self._eeprom_poweroff)).pack(fill="x")
         tk.Frame(f, bg=p["bg"], height=6).pack()
-        Expander(f, p, "Advanced", adv, font=self.f_bold, small=self.f_small, sub="Pi 5 power-off setting").pack(fill="x")
+        Expander(f, p, "Advanced", adv, font=self.f_bold, small=self.f_small, sub="power button, Pi 5 power-off").pack(fill="x")
 
     def _eeprom_poweroff(self):
         if self.preview:

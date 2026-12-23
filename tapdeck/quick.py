@@ -167,8 +167,8 @@ class QuickPanel(tk.Frame):
         sc = tk.Frame(self.box, bg=bg)
         sc.pack(fill="x", pady=(10, 0))
         tiles = [("update", "Update", lambda: app.go("update")), ("term", "Terminal", app.open_terminal),
-                 ("image", "Display", lambda: app.go("display")), ("camera", "Capture", None),
-                 ("refresh", "Restart", self._ask_restart), ("power", "Power", lambda: app.go("sys_power"))]
+                 ("image", "Display", lambda: app.go("display")), ("camera", "Screenshot", None),
+                 ("refresh", "Reload", self._ask_restart), ("power", "Power", lambda: app.go("sys_power"))]
         for i, (icon, label, fn) in enumerate(tiles):
             cmd = self._capture if fn is None else (lambda fn=fn: self._leave(fn))
             QuickTile(sc, p, icon, label, cmd, font=app.f_nav, width=60, height=64).grid(
@@ -602,7 +602,7 @@ class QuickPanel(tk.Frame):
     def _ask_restart(self):
         app = self.app
         app.confirm("Restart Tapdeck?", "Use this when Tapdeck is slow or stuck (also: Ctrl+Alt+R). "
-                    "Programs in Tapdeck terminal tabs are closed.", "Restart", app._restart)
+                    "Programs running in Tapdeck's terminal tabs will be closed.", "Restart", app._restart)
 
 
 def panel(app):

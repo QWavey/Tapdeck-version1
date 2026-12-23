@@ -49,7 +49,7 @@ class MonitorPage:
         self.cards = {}
         for i, (key, title) in enumerate((("cpu", "CPU"), ("temp", "Temperature"), ("mem", "Memory"), ("disk", "Storage"))):
             c = StatCard(grid, app, title)
-            c.grid(row=i // 2, column=i % 2, sticky="nsew", padx=3, pady=3)
+            c.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0, 3) if i % 2 == 0 else (3, 0), pady=3)
             self.cards[key] = c
         grid.columnconfigure(0, weight=1, uniform="c")
         grid.columnconfigure(1, weight=1, uniform="c")
@@ -57,7 +57,6 @@ class MonitorPage:
                              wraplength=600)
         self.info.pack(fill="x", padx=6, pady=(6, 0))
         self.warn = tk.Label(f, text="", bg=p["bg"], fg=RED, font=app.f_bold, anchor="w", justify="left", wraplength=600)
-        self.warn.pack(fill="x", padx=6)
         # cooling fan: shown only when one is found
         self.fan_box = tk.Frame(f, bg=p["bg"])
         self.fan_box.pack(fill="x", pady=(6, 0))
@@ -67,7 +66,7 @@ class MonitorPage:
         app.bg(self._fan_status, self._fan_show)
         SwitchRow(f, p, "Keep cool", "Pauses the desktop's file indexing and animations while Tapdeck runs",
                   app.s["keep_cool"], lambda v: (app.s.set("keep_cool", v), app.apply_cool()), font=app.f_bold,
-                  small=app.f_small).pack(fill="x", padx=3, pady=(8, 0))
+                  small=app.f_small).pack(fill="x", pady=(8, 0))
         self.adv = None
         Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
                  sub="cores, clock, network, processes").pack(fill="x", pady=(8, 10))
@@ -103,7 +102,7 @@ class MonitorPage:
         app, p = self.app, self.app.pal
         if self.fan_lbl is None:
             card = tk.Frame(self.fan_box, bg=p["tile"], padx=12, pady=8)
-            card.pack(fill="x", padx=3)
+            card.pack(fill="x")
             top = tk.Frame(card, bg=p["tile"])
             top.pack(fill="x")
             cv = tk.Canvas(top, width=30, height=30, bg=p["tile"], highlightthickness=0)
@@ -114,7 +113,8 @@ class MonitorPage:
             self.fan_lbl.pack(side="left", fill="x", expand=True)
             Segmented(card, p, fan.LABELS, st["profile"] if st["profile"] in dict(fan.LABELS) else "auto",
                       self._fan_set, font=app.f_small, height=46).pack(fill="x", pady=(6, 0))
-            tk.Label(card, text="Automatic = Pi default. Quiet starts later, Cool earlier. Lasting after a restart.",
+            tk.Label(card, text="Automatic is the normal setting. Quiet starts the fan later, Cool earlier. "
+                                "Takes full effect after a restart.",
                      bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
                      wraplength=560).pack(fill="x", pady=(4, 0))
         self.fan_lbl.configure(text=fan.describe(st))
@@ -164,6 +164,7 @@ class MonitorPage:
         if thr:
             self.warn.configure(text="Power/heat: " + "; ".join(thr) +
                                 ". Use a stronger power supply or improve cooling.")
+            self.warn.pack(fill="x", padx=6, after=self.info)        # (without a warning it takes no room)
         self._tick()
 
     def _tick(self):
@@ -198,8 +199,7 @@ class MonitorPage:
         d = s["disk"]
         df = d["used"] / d["total"] if d["total"] else 0
         c["disk"].update(f"{df * 100:.0f} %", f"{human_bytes(d['total'] - d['used'])} free", df, _level(df * 100, 85, 95))
-        load = s.get("load")
-        text = f"Up {human_duration(s.get('uptime'))}" + (f" · load {load[0]:.2f} {load[1]:.2f} {load[2]:.2f}" if load else "")
+        text = f"Running for {human_duration(s.get('uptime'))}"
         bat = self._battery()
         if bat and bat.get("percent") is not None:
             text += f"\nBattery {bat['percent']} % · {bat['status'].lower()}"
@@ -222,13 +222,15 @@ class MonitorPage:
         app._section(fr, "CPU cores")
         cores = tk.Canvas(fr, height=70, bg=p["tile"], highlightthickness=0)
         cores.pack(fill="x")
+        load = tk.Label(fr, text="", bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w")
+        load.pack(fill="x", padx=4, pady=(4, 0))
         app._section(fr, "Network (all interfaces)")
         netl = tk.Label(fr, text="…", bg=p["tile"], fg=p["fg"], font=app.f_body, anchor="w", padx=12, pady=8)
         netl.pack(fill="x")
         app._section(fr, "Top processes (tap to end one)")
         procs = tk.Frame(fr, bg=p["bg"])
         procs.pack(fill="x")
-        self.adv = {"frame": fr, "cores": cores, "net": netl, "procs": procs, "rows": [], "n": 0}
+        self.adv = {"frame": fr, "cores": cores, "load": load, "net": netl, "procs": procs, "rows": [], "n": 0}
         self._load_procs()
 
     def _adv_update(self, s):
@@ -244,6 +246,8 @@ class MonitorPage:
             top = (h - 22) - (h - 32) * v / 100
             cv.create_rectangle(x + 4, top, x + bw - 4, h - 22, fill=_level(v, 70, 90), outline="")
             cv.create_text(x + bw / 2, h - 10, text=f"core {i}  {v:.0f}%", fill=p["mut"], font=self.app.f_small)
+        if s.get("load"):
+            self.adv["load"].configure(text="Load over 1, 5 and 15 min: " + "  ".join(f"{v:.2f}" for v in s["load"]))
         self.adv["net"].configure(text=f"down {human_bytes(s['rx'])}/s   ·   up {human_bytes(s['tx'])}/s")
         self.adv["n"] += 1
         if self.adv["n"] % 5 == 0:
@@ -331,10 +335,11 @@ class DisplayPage:
             box = tk.Frame(f, bg=p["tile"], padx=10, pady=4)
             box.pack(fill="x")
             Slider(box, p, self.bri["value"], self._bright, height=52, bg=p["tile"]).pack(fill="x")
-            how = {"backlight": "Backlight", "xrandr": "Software dimming (xrandr)",
+            how = {"xrandr": "Software dimming (xrandr)",
                    "soft": "Soft Brightness Plus (GNOME extension)", "kscreen": "KDE screen brightness",
                    "ddc": "Monitor brightness over DDC/CI"}.get(self.bri["mode"], self.bri["mode"])
-            tk.Label(f, text=how, bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", padx=4)
+            if self.bri["mode"] != "backlight":
+                tk.Label(f, text="Dimmed by: " + how, bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", padx=4)
         else:
             tk.Label(f, text="Not adjustable: " + self.bri["detail"] + ". On GNOME, the extension Soft Brightness "
                              "Plus adds dimming that Tapdeck can control.", bg=p["bg"], fg=p["mut"], font=app.f_small,

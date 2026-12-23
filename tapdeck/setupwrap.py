@@ -80,7 +80,9 @@ def checks():
         out.append(("bad" if bad else "ok", "Network devices", detail))
     networkd = _run(["systemctl", "is-enabled", "systemd-networkd"])
     if networkd:
-        out.append(("ok" if networkd == "masked" else "warn", "systemd-networkd", networkd))
+        out.append(("ok" if networkd == "masked" else "warn", "Second network service",
+                    "systemd-networkd is off, as it should be" if networkd == "masked" else
+                    f"systemd-networkd is {networkd} and can disturb Wi-Fi. The setup script turns it off."))
     dm = _read("/etc/X11/default-display-manager")
     if dm:
         out.append(("info", "Display manager", dm.strip()))
@@ -102,8 +104,8 @@ def page(app):
         tk.Label(f, text=path, bg=p["bg"], fg=p["fg"], font=app.f_small, anchor="w", wraplength=580,
                  justify="left").pack(fill="x", padx=4)
     else:
-        tk.Label(f, text="setup.sh not found. Download it from GitHub first.", bg=p["bg"], fg=p["mut"],
-                 font=app.f_body, anchor="w").pack(fill="x", padx=4)
+        tk.Label(f, text="The setup script prepares screen, touch and Wi-Fi of the PocketTerm35. It is not on this device yet.",
+                 bg=p["bg"], fg=p["mut"], font=app.f_body, anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4)
 
     def download():
         if app.preview:
@@ -116,7 +118,7 @@ def page(app):
         ok, msg = terminal.open_in_terminal("Get setup.sh", cmd, s["terminal"], "wait")
         app.toast(msg + " · reopen this page when done")
 
-    Button(f, p, "Update setup.sh" if path else "Download setup.sh", icon="refresh", command=download,
+    Button(f, p, "Update the setup script" if path else "Download the setup script", icon="refresh", command=download,
            font=app.f_bold, height=58, width=300).pack(fill="x", pady=(6, 0))
 
     if path:
@@ -129,7 +131,7 @@ def page(app):
                       font=app.f_bold, small=app.f_small, height=58).pack(fill="x", pady=(0, 4))
         tk.Label(f, text="The boot overlay and the multitouch rule always run. The script asks before it removes "
                          "XFCE and before it restarts the network. Answer in the terminal.",
-                 bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w", justify="left", wraplength=580).pack(fill="x", pady=8)
+                 bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w", justify="left", wraplength=580).pack(fill="x", padx=4, pady=8)
 
         def run():
             flags = []
@@ -181,6 +183,7 @@ def page(app):
         show([("info", "Preview mode", "checks run on the PocketTerm itself"),
               ("ok", "Display overlay lines", "example: all present in /boot/firmware/config.txt"),
               ("ok", "Touch controller", "example: Goodix GT911 found"),
-              ("warn", "systemd-networkd", "example: enabled (setup masks it)")])
+              ("warn", "Second network service", "example: systemd-networkd is enabled and can disturb Wi-Fi. The setup "
+                                                "script turns it off.")])
     else:
         threading.Thread(target=lambda: app.call_soon(show, checks()), daemon=True).start()

@@ -109,17 +109,17 @@ class TerminalPage:
             elif getattr(s, "is_root", False) and not title.startswith("# "):
                 title = "# " + title            # running as root
             Button(self.top, p, title, kind="primary" if i == a.term_cur else "normal", font=a.f_small,
-                   height=36, width=92, bg=CHROME, command=lambda i=i: self._switch(i),
-                   on_long=lambda s=s: self._tab_menu(s)).pack(side="left", padx=(4, 0), pady=3)
-        Button(self.top, p, "+", font=a.f_bold, height=36, width=40, bg=CHROME,
+                   height=40, width=92, bg=CHROME, command=lambda i=i: self._switch(i),
+                   on_long=lambda s=s: self._tab_menu(s)).pack(side="left", padx=(4, 0), pady=1)
+        Button(self.top, p, "+", font=a.f_bold, height=40, width=40, bg=CHROME,
                command=self._new_tab).pack(side="left", padx=4)
-        Button(self.top, p, "⋯", font=a.f_bold, height=36, width=44, bg=CHROME, command=self._more).pack(side="right", padx=(0, 4))
-        Button(self.top, p, "Kill", kind="danger", font=a.f_small, height=36, width=52, bg=CHROME,
+        Button(self.top, p, "⋯", font=a.f_bold, height=40, width=44, bg=CHROME, command=self._more).pack(side="right", padx=4)
+        Button(self.top, p, "Kill", kind="danger", font=a.f_small, height=40, width=52, bg=CHROME,
                command=self._kill).pack(side="right", padx=(4, 0))
-        Button(self.top, p, "Root", font=a.f_small, height=36, width=56, bg=CHROME,
+        Button(self.top, p, "Root", font=a.f_small, height=40, width=56, bg=CHROME,
                command=self._elevate).pack(side="right", padx=(4, 0))
-        Button(self.top, p, "", icon="kbd", kind="primary" if self.kb_on else "normal", font=a.f_bold, height=36,
-               width=50, bg=CHROME, command=self._toggle_kb).pack(side="right", padx=4)
+        Button(self.top, p, "", icon="kbd", kind="primary" if self.kb_on else "normal", font=a.f_bold, height=40,
+               width=50, bg=CHROME, command=self._toggle_kb).pack(side="right", padx=(4, 0))
         for w in self.top.winfo_children():
             w.armed_at = self._armed             # (the row moves on a tap: the second one of a double tap is not meant)
 
@@ -189,8 +189,13 @@ class TerminalPage:
                  ("Save output to a file", "normal", self._save),
                  ("Saved commands", "normal", self._snippets),
                  ("Bigger text", "normal", lambda: self._font(+2)), ("Smaller text", "normal", lambda: self._font(-2))]
-        if getattr(s, "missing", None):          # the offer whose banner is gone
-            acts.append(("Install what it misses", "normal", lambda: a.go("missing", req=s.missing)))
+        req = getattr(s, "missing", None)        # the offer whose banner is gone
+        if req and req.items:                    # (what is installed is taken out of them)
+            def offer():
+                if req.job and req.job.state == "done":
+                    req.job = None               # a part of them is there: choose from the rest
+                a.go("missing", req=req)
+            acts.append(("Install what it misses", "normal", offer))
         if s is not None:
             acts.append(("Close this session" if s.alive else "Remove this tab", "danger", lambda: a.term_close(s)))
         a.sheet("Terminal", "Apps from the menu open here. ⋯ → desktop terminal opens a normal one.", acts)
