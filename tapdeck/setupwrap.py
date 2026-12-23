@@ -80,9 +80,11 @@ def checks():
         out.append(("bad" if bad else "ok", "Network devices", detail))
     networkd = _run(["systemctl", "is-enabled", "systemd-networkd"])
     if networkd:
-        out.append(("ok" if networkd == "masked" else "warn", "Second network service",
-                    "systemd-networkd is off, as it should be" if networkd == "masked" else
-                    f"systemd-networkd is {networkd} and can disturb Wi-Fi. The setup script turns it off."))
+        off = networkd in ("masked", "masked-runtime", "disabled", "not-found")
+        runs = _run(["systemctl", "is-active", "systemd-networkd"]) == "active"
+        out.append(("ok" if off and not runs else "warn", "Second network service",
+                    "systemd-networkd is off, as it should be" if off and not runs else
+                    f"systemd-networkd is {'running' if runs else networkd} and can disturb Wi-Fi. The setup script turns it off."))
     dm = _read("/etc/X11/default-display-manager")
     if dm:
         out.append(("info", "Display manager", dm.strip()))

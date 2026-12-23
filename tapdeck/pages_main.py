@@ -991,8 +991,8 @@ class MainPages(FormMixin, MissingMixin):
             end(rc == 0)
             last = (out.strip().splitlines() or ["it did not work"])[-1]
             self.toast(("Boot picture on: you see it at the next start" if on else "Boot picture off") if rc == 0 else last[:160])
-        self.as_root("change the boot picture", bootsplash.enable_script() if on else bootsplash.disable_script(),
-                     done, on_cancel=lambda: end(False))
+        self._root_work("change the boot picture", bootsplash.enable_script() if on else bootsplash.disable_script(),
+                        done, on_cancel=lambda: end(False))
 
     def _switch_to_sddm(self):
         from . import startup as _st
@@ -1015,7 +1015,7 @@ class MainPages(FormMixin, MissingMixin):
             end()
             last = (out.strip().splitlines() or ["it did not work"])[-1]
             self.toast(ok_text if rc == 0 else last[:160])
-        self.as_root("change the login screen", script, done, on_cancel=end)
+        self._root_work("change the login screen", script, done, on_cancel=end)
 
     def _autologin(self, on, then=None):
         st = getattr(self, "_autologin_state", None)
@@ -1181,12 +1181,22 @@ class MainPages(FormMixin, MissingMixin):
         found = terminal.installed_terminals()
         current = terminal.pick_terminal(self.s["terminal"])
         self._section(f, f"Desktop terminal: {current or 'none found'}")
-        Row(f, p, "Automatic", "pick the terminal that fits this desktop", icon="refresh", font=self.f_bold,
-            small=self.f_small, hot=self.s["terminal"] == "auto", chevron=False,
-            command=lambda: self._set("terminal", "auto"), height=60, width=500).pack(fill="x")
+        head, rows = f.winfo_children()[-1], {}
+
+        def choose(v):                           # (the page is not drawn again: it would jump back to its top)
+            self._set("terminal", v, rebuild=False)
+            head.configure(text=f"Desktop terminal: {terminal.pick_terminal(v) or 'none found'}")
+            for k, r in rows.items():
+                r.hot = k == v
+                r.redraw()
+        rows["auto"] = Row(f, p, "Automatic", "pick the terminal that fits this desktop", icon="refresh", font=self.f_bold,
+                           small=self.f_small, hot=self.s["terminal"] == "auto", chevron=False,
+                           command=lambda: choose("auto"), height=60, width=500)
+        rows["auto"].pack(fill="x")
         for t in found:
-            Row(f, p, t, "", icon="term", font=self.f_bold, small=self.f_small, hot=self.s["terminal"] == t,
-                chevron=False, command=lambda t=t: self._set("terminal", t), height=56, width=500).pack(fill="x")
+            rows[t] = Row(f, p, t, "", icon="term", font=self.f_bold, small=self.f_small, hot=self.s["terminal"] == t,
+                chevron=False, command=lambda t=t: choose(t), height=56, width=500)
+            rows[t].pack(fill="x")
         self._section(f, "When an app ends (desktop terminal)")
         Segmented(f, p, [("auto", "Smart"), ("close", "Close"), ("wait", "Keep open")], self.s["hold"],
                   lambda v: self._set("hold", v, rebuild=False), font=self.f_bold).pack(fill="x")
@@ -1205,11 +1215,24 @@ class MainPages(FormMixin, MissingMixin):
         off now can leave a system that does not start."""
         from . import updater
         job, extras, single = self.update_job, getattr(self, "_missing_job", None), self.pkg_installs
-        if job and job.state == "running" and job.kind in ("update", "repair") or \
+        if self._system_work or job and job.state == "running" and job.kind in ("update", "repair") or \
                 extras and extras.state == "running" or single and single.running:
             return True
         # started by a Tapdeck that was closed or restarted since
         return not self.preview and (updater.running() in ("update", "repair") or updater.installing())
+
+    _system_work = 0         # root scripts at work that may install something, but end with Tapdeck
+
+    def _root_work(self, reason, script, done, on_cancel=None):
+        """Like as_root(); while it runs, the power button and the restarts ask first."""
+        def ended(rc, out):
+            self._system_work -= 1
+            done(rc, out)
+
+        def start():
+            self._system_work += 1
+            self.root_runner.run(script, on_done=ended)
+        self.as_root(reason, None, None, then=start, on_cancel=on_cancel)
 
     def copy_note(self):
         """What a question before closing Tapdeck says first while files are being copied."""
@@ -1240,6 +1263,7 @@ class MainPages(FormMixin, MissingMixin):
             ("lock", "Lock screen", "asks for your login password", self._lock),
             ("door", "Log out", "end this desktop session", lambda: self.confirm(
                 "Log out?", self.copy_note() + "All apps in this session close." + (
+                    " Something is still being installed, and that stops halfway: better wait." if self._system_work else
                     " The install or update goes on meanwhile: don't switch the device off." if self.update_running() else ""),
                 "Log out", self._logout, danger=True)),
             ("key", "Forget sudo password", "Tapdeck keeps it in memory until you quit", self._forget_pw),
@@ -1314,9 +1338,11 @@ class MainPages(FormMixin, MissingMixin):
             acts = []
             if m and not self.preview:
                 pkg = m.group(1)
+                from .missing import install_script
+                from .pages_pkgs import reason
                 acts.append((f"Install {pkg}", "primary", lambda: self.as_root(
-                    f"install {pkg}", f"DEBIAN_FRONTEND=noninteractive apt-get install -y {pkg}",
-                    lambda rc, out: self.toast(f"{pkg} installed: try Screenshot again" if rc == 0 else out.strip()[-90:]))))
+                    f"install {pkg}", install_script([pkg]),
+                    lambda rc, out: self.toast(f"{pkg} installed: try Screenshot again" if rc == 0 else reason(out)[:90]))))
             self.sheet("Screenshot failed", r[1], acts, close_label="Close")
         self.root.after(700, lambda: self.bg(self.session.screenshot, done))
 

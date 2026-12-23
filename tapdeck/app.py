@@ -1578,8 +1578,8 @@ class Tapdeck(MainPages):
 
     def banner_tap(self, e):
         """The quick panel and the floating windows get every tap, also one on a banner above them: pass it on."""
-        if not self.on_banner(e):
-            return
+        if not self.on_banner(e) or Pressable.gestures and Pressable.gestures.was_drag():
+            return                               # (a swipe that only ends there presses nothing)
         w = self.root.winfo_containing(e.x_root, e.y_root)
         if isinstance(w, Pressable) and str(w).startswith(str(self._banner)) and w.command:
             w.command()

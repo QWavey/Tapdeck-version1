@@ -1,0 +1,172 @@
+"""Bugs of the fourth hunt (outside of the command forms, see test_ui_guide.py)."""
+import argparse
+import os
+import sys
+import tempfile
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from tapdeck import guard, pages_pkgs, setupwrap  # noqa: E402
+
+try:
+    import tkinter as tk
+    _r = tk.Tk()
+    _r.destroy()
+    HAVE_TK = True
+except Exception:
+    HAVE_TK = False
+
+
+class NoWindowTests(unittest.TestCase):
+    def test_a_setting_that_could_not_be_given_back_is_tried_again(self):
+        g = guard.Guard.__new__(guard.Guard)
+        g.proc, g.before, g.after, g.inhibit = object(), {"a": ["one"], "b": ["two"]}, [], None
+        g._watch = lambda: None
+        with mock.patch.object(guard, "run_user", lambda cmd, timeout: (0 if cmd == ["one"] else 124, "")):
+            g.give_back(["a", "b"])
+        self.assertEqual(g.before, {"b": ["two"]})
+
+    def test_package_lists(self):
+        with mock.patch.object(pages_pkgs, "run_user", lambda *a, **k: (124, "")):
+            self.assertIsNone(pages_pkgs.upgradable())
+        self.assertIn("remove other programs", pages_pkgs.reason("Reading…\nE: Packages need to be removed but remove is disabled.\n"))
+
+    def test_second_network_service(self):
+        for enabled, active, state, word in (("masked", "inactive", "ok", "off"), ("disabled", "inactive", "ok", "off"),
+                                             ("disabled", "active", "warn", "running"), ("enabled", "inactive", "warn", "enabled")):
+            def run(argv, **k):
+                return {"is-enabled": enabled, "is-active": active}.get(argv[1], "")
+            with mock.patch.object(setupwrap, "_run", run):
+                got = next(c for c in setupwrap.checks() if c[1] == "Second network service")
+            self.assertEqual(got[0], state, (enabled, active))
+            self.assertIn(word, got[2])
+
+
+@unittest.skipUnless(HAVE_TK, "needs Tk with a display")
+class WindowBugTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = tempfile.TemporaryDirectory()
+        os.environ["XDG_CONFIG_HOME"] = self.cfg.name
+        from tapdeck.app import Tapdeck
+        self.root = tk.Tk()
+        self.errors = []
+        self.root.report_callback_exception = lambda *a: self.errors.append(a[1])
+        self.app = Tapdeck(self.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
+        self.app._hotplug = lambda *a: None
+        self.pump(0.8)
+        self.app.s.set("welcomed", True)
+        self.app.close_overlay()
+
+    def tearDown(self):
+        self.app.shutdown()
+        self.cfg.cleanup()
+        self.assertEqual(self.errors, [])
+
+    def pump(self, s):
+        self.root.after(int(s * 1000), self.root.quit)
+        self.root.mainloop()
+
+    def until(self, ok, what, seconds=30):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if ok():
+                return
+            self.pump(0.05)
+        self.fail("never: " + what)
+
+    def test_a_row_drawn_too_early_keeps_its_height(self):
+        from tapdeck.ui import Row
+        app = self.app
+        box = app.scroll().inner
+        r = Row(box, app.pal, "python3", "pid 1234 · kali · mem 1.2%", font=app.f_bold, small=app.f_small, height=56, width=500)
+        r.pack(fill="x")
+        r.redraw()
+        self.assertEqual(int(r["height"]), 56)
+        self.until(lambda: r.winfo_width() > 100, "laid out")
+        self.assertLess(r.winfo_height(), 70)
+        long = Row(box, app.pal, "Name", "a long text " * 20, font=app.f_bold, small=app.f_small, height=56, width=500)
+        long.pack(fill="x")
+        self.until(lambda: long.winfo_height() > 70, "a text of several lines still gets its room")
+
+    def test_keys_reach_a_cover_that_opens_right_after_going_back(self):
+        app = self.app
+        app._aside = app._aside_cover = True
+        app._aside_until = time.monotonic() + 2
+        app.cover.show_prompt()
+        self.assertTrue(app.cover.was_aside, "the app behind is remembered")
+        e = SimpleNamespace(widget=app.cover.prompt, keysym="Escape", char="", state=0, time=0)
+        self.assertNotEqual(app._key_sound(e), "break")
+        app.cover.close_prompt()
+
+    def test_kde_does_not_raise_the_wrong_window(self):
+        app, did = self.app, []
+        with mock.patch.object(app, "windows", SimpleNamespace(activate=lambda w: did.append(w["id"]))), \
+                mock.patch.object(app, "bg", lambda fn, cb=None: fn()):
+            for ids in (["k:1", "k:2"], ["k:1"], ["x:7", "x:8"]):
+                app._aside = app._aside_cover = True
+                app.cover._hand_over(([{"id": i, "minimized": False} for i in ids], ""))
+        self.assertEqual(did, ["k:1", "x:7"])
+
+    def test_swipe_that_ends_on_a_banner(self):
+        from tapdeck.ui import Pressable
+        app, did = self.app, []
+        app.notify("Installed", "Restart", lambda: did.append(1), seconds=30)
+        self.until(lambda: app._banner.winfo_y() > 0, "it slid in")
+        b = next(w for w in app._banner.winfo_children() if hasattr(w, "command"))
+        e = SimpleNamespace(x_root=b.winfo_rootx() + 5, y_root=b.winfo_rooty() + 5)
+        with mock.patch.object(app.root, "winfo_containing", lambda x, y: b):
+            Pressable.gestures.dragging = True
+            app.banner_tap(e)
+            self.assertEqual((did, bool(app._banner.winfo_exists())), ([], True))
+            Pressable.gestures.dragging = False
+            app.banner_tap(e)
+        self.assertEqual(did, [1])
+
+    def test_power_off_knows_about_other_installs(self):
+        app, scripts = self.app, []
+        app.as_root = lambda reason, script, done, on_cancel=None, then=None, **k: then()
+        app.root_runner = SimpleNamespace(run=lambda script, on_done=None, **k: scripts.append((script, on_done)))
+        self.assertFalse(app.update_running())
+        app._root_work("change the boot picture", "x", lambda rc, out: None)
+        self.assertTrue(app.update_running())
+        app.go("update")
+        app.current_page.start("update")
+        self.assertEqual(len(scripts), 1, "no second install beside it")
+        scripts[0][1](0, "")
+        self.assertFalse(app.update_running())
+
+    def test_packages_page(self):
+        app = self.app
+        app.pkg_backend = SimpleNamespace(upgradable=lambda: None)
+        app.go("packages")
+        page = app.current_page
+        self.until(lambda: "could not be read" in page.info.cget("text"), "says so")
+        app.go("packages", items=[("curl", "2", "1")])
+        with mock.patch.object(app, "confirm", lambda *a, **k: a[3]()):
+            app.current_page._all()
+        self.assertIn(("packages", {}), app.stack, "Back reads the list anew")
+
+    def test_choosing_a_terminal_stays_where_you_are(self):
+        from tapdeck import terminal
+        with mock.patch.object(terminal, "installed_terminals", lambda: ["xterm", "konsole"]):
+            self.app.go("sys_term")
+        body = self.app.body
+        from tapdeck.ui import Row
+
+        def rows(w):
+            for c in w.winfo_children():
+                if isinstance(c, Row):
+                    yield c
+                yield from rows(c)
+        r = {x.title: x for x in rows(body)}
+        r["konsole"].command()
+        self.assertIs(self.app.body, body)
+        self.assertEqual((self.app.s["terminal"], r["konsole"].hot, r["Automatic"].hot), ("konsole", True, False))
+
+
+if __name__ == "__main__":
+    unittest.main()

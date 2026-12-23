@@ -15,7 +15,7 @@ class LogicTests(unittest.TestCase):
     def test_script_takes_only_package_names(self):
         s = pk.install_script(["curl", "libstdc++6", "x; rm -rf /", "-o", "ab:arm64"])
         self.assertIn("work curl libstdc++6 ab:arm64 </dev/null", s)
-        self.assertIn('HOW="--only-upgrade"', s)
+        self.assertIn('HOW="--no-remove --only-upgrade"', s)
 
     def test_changed_part(self):
         for old, new, want in (("1.12.3", "1.13.0", "13.0"), ("2.42-7", "2.42-9", "9"), ("", "1.0", "1.0"), ("1.9", "1.19", "19")):

@@ -28,7 +28,7 @@ def units(parts):
         for c in [n for n in tree.body if isinstance(n, ast.ClassDef)]:
             tests = [f.name for f in c.body if isinstance(f, ast.FunctionDef) and f.name.startswith("test")]
             if tests:
-                alone = single or c.name in ("CoverTests", "WindowTests", "GuideTests", "TogetherTests", "SheetTests")
+                alone = single or c.name in ("CoverTests", "WindowTests", "GuideTests", "TogetherTests", "SheetTests", "WindowBugTests")
                 out += [f"{mod}.{c.name}.{t}" for t in tests] if alone else [f"{mod}.{c.name}"]
     return [u for u in out if not parts or any(p in u for p in parts)]
 

@@ -466,7 +466,7 @@ class Row(Pressable):
                                  width=max(10, w - x - (56 if self.right_text else 40)))
             (_, t0, _, t1), (_, s0, _, s1) = self.bbox(t), self.bbox(s)
             need = (t1 - t0) + (s1 - s0) + 12
-            if need > int(self["height"]):       # a text of two lines, or large letters: the row grows (drawn again then)
+            if w > 50 and need > int(self["height"]):       # (laid out:) a text of two lines, or large letters: the row grows (drawn again then)
                 self.configure(height=need)
             top = (h - (t1 - t0) - (s1 - s0)) / 2
             self.move(t, 0, top - t0)

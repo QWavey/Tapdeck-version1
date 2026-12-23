@@ -11,10 +11,11 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9.+-]+(:[a-z0-9]+)?$")
 
 
 def upgradable():
-    """[(package, new version, installed version)] from the package lists that are on the device."""
+    """[(package, new version, installed version)] from the package lists that are on the device; None: they
+    can't be read."""
     from .updater import parse_upgradable
     rc, out = run_user(["apt", "list", "--upgradable"], timeout=60)
-    return parse_upgradable(out.splitlines()) if rc == 0 else []
+    return parse_upgradable(out.splitlines()) if rc == 0 else None
 
 
 def details(name):
@@ -29,7 +30,7 @@ def details(name):
 
 def install_script(names):
     """Root script: bring only these packages up to date (and what they need)."""
-    return missing.install_script([n for n in names if NAME_RE.match(n)], "--only-upgrade")
+    return missing.install_script([n for n in names if NAME_RE.match(n)], "--no-remove --only-upgrade")
 
 
 def changed_part(old, new):
@@ -46,6 +47,8 @@ def reason(out):
     """The line of apt's output that says what went wrong (in its last try)."""
     lines = [l.strip() for l in re.split(r"^@@TRY.*$", out, flags=re.M)[-1].splitlines()]
     lines = [l for l in lines if l and not l.startswith(("@@", "dlstatus:", "pmstatus:"))]
+    if any("remove is disabled" in l for l in lines):
+        return "This would remove other programs. Use Update now instead."
     return next((l[2:].strip() for l in lines if l.startswith("E:")), lines[-1] if lines else "it did not work")[:160]
 
 
@@ -180,7 +183,12 @@ class PackagesPage:
     def _loaded(self, items):
         if not self.alive():
             return
-        self.items = items if isinstance(items, list) else []
+        if not isinstance(items, list):
+            self.info.configure(text="The package lists could not be read.")
+            Button(self.area.inner, self.app.pal, "Try again", icon="refresh", font=self.app.f_bold, height=54, width=300,
+                   command=self.app.refresh).pack(fill="x", pady=8)
+            return
+        self.items = items
         for name, new, _ in self.items:
             if name != self.now and self.jobs.tried.get(name, new) != new:
                 self.state.pop(name, None)           # there is a newer one since then
@@ -294,6 +302,8 @@ class PackagesPage:
         else:
             # everything is what "Update now" does, in one go and with its self-repair
             self.jobs.queue.clear()
+            if self.app.stack and self.app.stack[-1][0] == "packages":
+                self.app.stack[-1] = ("packages", {})        # Back reads the list anew
             self.app.go("update")
             page = self.app.current_page
             if hasattr(page, "start"):

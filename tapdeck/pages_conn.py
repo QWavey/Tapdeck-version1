@@ -1222,6 +1222,7 @@ class UpdatePage:
                     return
 
                 def finished(sess):
+                    app._system_work -= 1
                     if hasattr(su, "cleanup"):
                         su.cleanup(src)                # the download is installed now: remove it
                     # Tapdeck itself comes first: stopped at the password or the extra programs, it is there
@@ -1242,6 +1243,7 @@ class UpdatePage:
                 if sess is None:
                     ended(False)                       # it did not start here: on_done never comes
                 else:
+                    app._system_work += 1
                     sess.restart = lambda: self._tapdeck_install(tag)      # (the download is gone by then)
             app.toast(f"Downloading {tag}…")
             def fetch():
@@ -1307,6 +1309,10 @@ class UpdatePage:
     def start(self, kind="update"):
         app = self.app
         if (app.update_job and app.update_job.state == "running") or getattr(app, "_update_starting", False):
+            return
+        single = app.pkg_installs is not None and app.pkg_installs.running        # (those make way: Installs.next)
+        if kind != "check" and not single and app.update_running():
+            app.toast("Something else is being installed. Try again when it is finished.")
             return
         app._update_starting = True
         s = app.s

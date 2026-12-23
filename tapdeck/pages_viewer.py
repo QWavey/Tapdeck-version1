@@ -17,9 +17,6 @@ NEVER_TEXT = {".xz", ".gz", ".zip", ".7z", ".bz2", ".zst", ".tar", ".img", ".iso
               ".pdf", ".pcap", ".pcapng", ".cap"}
 PIL_EXT = {".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
 # the package lists on the device are tried first; on Kali a list some days old can name files that are gone
-INSTALL_MPV = """export DEBIAN_FRONTEND=noninteractive
-I="apt-get -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y mpv"
-$I || { apt-get -qq update; $I; }"""
 MAX_HITS = 2000                  # the search marks at most this many places: typing stays fast
 NOT_IN_TEXT = bytes(b for b in range(256) if b < 9 or 13 < b < 32 and b != 27 or 127 <= b < 160)
 
@@ -414,9 +411,12 @@ class ViewerPage:
                 return
             app._mpv_busy = True
             app.toast("Installing mpv… this can take a few minutes")
-            app.root_runner.run(INSTALL_MPV, on_done=self._mpv_installed)
+            from .missing import install_script
+            app.root_runner.run(install_script(["mpv"]), on_done=self._mpv_installed)
         if getattr(app, "_mpv_busy", False):
             start()
+        elif app.update_running():
+            app.toast("Something else is being installed. Try again when it is finished.")
         else:
             app.as_root("install mpv", None, None, then=start)
 

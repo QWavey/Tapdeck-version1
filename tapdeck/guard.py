@@ -189,9 +189,9 @@ class Guard:
             self.wait_for_old()
             self.before = self._load().get("before") or {}
         for i in [*ids, *(i for i in self.before if kind and i.startswith(kind))]:
-            cmd = self.before.pop(i, None)
-            if cmd:
-                run_user(cmd, timeout=6)
+            cmd = self.before.get(i)
+            if cmd and run_user(cmd, timeout=6)[0] == 0:
+                self.before.pop(i, None)                # (one that failed is tried again at the end)
         self._watch()
 
     def script(self):

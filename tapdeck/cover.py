@@ -125,6 +125,7 @@ class Cover:
         # a window that has lost the keyboard is behind another one)
         self.was_aside = self.was_aside or bool(getattr(app, "_aside", False)) or (
             self.win is None and self.prompt is None and not app.s["on_top"] and not getattr(app, "_focused", True))
+        app._aside = app._aside_cover = False    # the keys are for this now (was_aside remembers the app)
         try:
             self.root.deiconify()
             self.root.attributes("-topmost", True)
@@ -170,6 +171,8 @@ class Cover:
         there = next((w for w in res[0] if not w["minimized"]), None)
         if there is None:
             app.come_front()                     # it was closed meanwhile
+        elif there["id"].startswith("k:") and len(res[0]) > 1:
+            return                               # KWin does not say which one was used last: a tap decides
         else:
             app.bg(lambda: app.windows.activate(there))
 
