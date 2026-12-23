@@ -266,6 +266,10 @@ class Switcher:
         if isinstance(what, dict):
             show_window(app, what)
             return
+        run = next((r for r in app.runs if r.sess is what), None)
+        if run is not None:                       # started from a form: it has a page of its own
+            app.go("run", n=run.id)
+            return
         app.term_cur = app.sessions.index(what)
         if app.stack and app.stack[-1][0] == "terminal":
             app.current_page._switch(app.term_cur)

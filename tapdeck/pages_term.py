@@ -37,6 +37,7 @@ def colour(value, default):
 
 
 class TerminalPage:
+    sets_size = True                             # new sessions start at the size of this page (the run page: no)
     _early = False
     _y0, _moved = None, True                     # no finger down yet (it can still rest there from the page before)
 
@@ -71,7 +72,7 @@ class TerminalPage:
         self._grab_keys()
         for s in app.sessions:
             s.hold_view(False)                   # a marking ends with the page it was made on
-        if not app.sessions:
+        if self.session() is None:
             app.term_new("Shell", None, show=False)
         self._tabs()
         self._loop()
@@ -645,7 +646,7 @@ class TerminalPage:
             if size != (s.cols, s.rows) and getattr(self, "_sel", None):
                 self._sel = None                 # rows moved (keyboard opened/closed): drop the marking
                 self._show_mark()
-            if not self.kb_on:
+            if not self.kb_on and self.sets_size:
                 self.app._term_size = size      # new sessions start at this size
             s.resize(*size)
             s.dirty = True                       # the bar of a finished one is placed by the size of the page
@@ -764,9 +765,13 @@ class TerminalPage:
             c.create_text(c.winfo_width() - 8, 6, text="scrolled back · drag down", anchor="ne",
                           fill=self.app.pal["acc"], font=self.app.f_small, tags="overlay")
         if not s.alive:
-            w, h = c.winfo_width(), c.winfo_height()
-            c.create_rectangle(0, h - 56, w, h, fill=CHROME, outline="", tags="overlay")
-            msg = "finished" if s.exit_code == 0 else "ended" if s.exit_code is None else f"ended (exit {s.exit_code})"
-            c.create_text(12, h - 28, text=f"{s.title} {msg}", anchor="w", fill=TFG, font=self.app.f_bold, tags="overlay")
-            c.create_text(w * 0.62, h - 28, text="Restart", fill="#4d9bff", font=self.app.f_bold, tags="overlay")
-            c.create_text(w * 0.86, h - 28, text="Close", fill="#4d9bff", font=self.app.f_bold, tags="overlay")
+            self._ended_bar(s)
+
+    def _ended_bar(self, s):
+        """What is shown at the bottom once the program has ended."""
+        c, w, h = self.canvas, self.canvas.winfo_width(), self.canvas.winfo_height()
+        c.create_rectangle(0, h - 56, w, h, fill=CHROME, outline="", tags="overlay")
+        msg = "finished" if s.exit_code == 0 else "ended" if s.exit_code is None else f"ended (exit {s.exit_code})"
+        c.create_text(12, h - 28, text=f"{s.title} {msg}", anchor="w", fill=TFG, font=self.app.f_bold, tags="overlay")
+        c.create_text(w * 0.62, h - 28, text="Restart", fill="#4d9bff", font=self.app.f_bold, tags="overlay")
+        c.create_text(w * 0.86, h - 28, text="Close", fill="#4d9bff", font=self.app.f_bold, tags="overlay")

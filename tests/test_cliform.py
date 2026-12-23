@@ -250,6 +250,27 @@ class ParseTests(unittest.TestCase):
         s = cliform.parse_help("Usage: x [options]\n\nOptions:\n  -n NUM or --lines=N  how many\n  -a FILE or -b FILE  same\n", "x")
         self.assertEqual([o["names"] for o in s["opts"]], [["-n", "--lines"], ["-a", "-b"]], "still one option")
 
+    def test_a_file_or_a_folder(self):
+        kind = lambda meta: cliform._kind("", meta, "", [])  # noqa: E731
+        self.assertEqual([kind(m) for m in ("dictionary,mask,directory", "file|dir", "FILE or DIR", "dir|folder", "path/to/dir", "dir")],
+                         ["file", "file", "file", "folder", "folder", "folder"])
+
+    def test_subcommand_without_a_form_stays_in_the_command(self):
+        info = cliform.make("tool", ["update"], {"text": "usage: tool update [-h]\n\n  -h, --help  help\n", "short": "", "why": ""})
+        self.assertIsNone(info["spec"])
+        self.assertEqual(cliform.shown_command("tool", None, {cliform.EXTRA: "now"}, sub=["update"]), "tool update now")
+
+    def test_wildcards_in_more_arguments(self):
+        line = lambda text: cliform.shown_command("ls", None, {cliform.EXTRA: text})  # noqa: E731
+        for typed, want in (("*.txt", "ls *.txt"), ("'*.txt'", "ls '*.txt'"), ('"a b"*.[ch]', "ls 'a b'*.[ch]"), (r"\*", "ls '*'"),
+                            ("$HOME; x&", "ls '$HOME;' 'x&'"), ("''", "ls ''"), ("a?b", "ls a?b"), ('"it\'s" *', "ls 'it'\"'\"'s' *")):
+            self.assertEqual(line(typed), want, typed)
+        self.assertTrue(line("~/logs/*.log").endswith("*.log"))
+        self.assertNotIn("~", line("~/logs/*.log"))
+        self.assertEqual(cliform.shown_command("ls", None, {cliform.EXTRA: ["*", "a b"]}), "ls '*' 'a b'", "from an older version")
+        with self.assertRaises(ValueError):
+            line("'open *")
+
     def test_hashcat_table_and_alternatives(self):
         s = spec("hashcat")
         self.assertEqual([opt(s, n)["kind"] for n in ("-m", "-a", "-o", "--outfile-format", "--quiet", "-V")],

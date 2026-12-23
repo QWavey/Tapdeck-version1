@@ -95,6 +95,37 @@ Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **
 **⋯ → Saved commands**: save long commands you use often; tap one to type it (Enter runs it). **⋯ → Save output to a file** keeps the whole scrollback as text in Documents; **System → Terminal → Save each tab's output when it closes** does that automatically into Documents/terminal-logs (handy for scan results). **Keep the screen on while an app runs** (same page) stops the screen from blanking during a long scan. **Hold a tab** to rename it, kill or restart its program, or close it. **Hold** on the text and drag to mark it, then tap **Copy** (also in the file viewer) or **Replace** (on the line you are typing: puts the copied text there instead). **Hold on empty space** for **Paste**. Grey background and yellow text ("Graphite Gold", picked from [the palette concepts](concepts/terminal-palettes.html)); while you type, a command the shell knows turns **blue** and an unknown one **red** (zsh syntax highlighting, installed automatically). A root session (`sudo -i`) shows `root` in green and `#` on its tab; `exit` closes the tab. ⋯ also has **Copy visible text**.
 Terminal apps open in Tapdeck's own terminal page (and the nav-bar **Terminal** button opens a shell there): colours, full-screen apps, tabs for several sessions, a touch key row (Esc, Tab, Ctrl, Alt, arrows), the on-screen keyboard (⌨), drag to scroll back. When a program ends: **Restart** or **Close**. ⋯ → **Open this in the desktop's terminal** for a normal one; System → Terminal → *Apps open in* switches all apps to the desktop's terminal.
 
+### Command forms
+Any program by touch, without typing options. Tap **Command forms**, type a name (`tar`, `curl`, `ping` …): Tapdeck reads the program's own help and asks **one question at a time**. The answer is already filled in where there is one (what you used last time, or the program's usual value): **Next** (Enter) takes it, **Change** opens the control that fits (switch, list, number pad, files, network interfaces, keyboard), **Back** (Esc, Backspace) goes one question back. Then a card shows everything: tap a setting to change it, tap one with a **+** to add it, and **Run**. What you used before opens on that card right away. **All options** shows the whole form instead (remembered for that program), **Guided** goes back. The star keeps a form in **Favourites**.
+
+**While it runs** a coloured bar says what is going on: gold = running (with the time and **Stop**), green = done, red = failed (with the reason when the program names a plain one, and **Run as root** when that is what it needs), grey = stopped. Leave the page if you like: the status bar shows "1 running", and a message with its own sound tells you how it ended. **Results** keeps the output of the last 30 runs in `~/.local/share/tapdeck/results`. Passwords you fill in are never kept: not in the results, not in the settings.
+
+**Your own scripts** become forms too. Put them in `~/Tapdeck` (or `~/.local/share/tapdeck/scripts`), with a few lines at the top (**My scripts → Create an example** makes one to look at):
+
+```bash
+#!/bin/bash
+# Title: Copy my photos
+# Description: Copies new pictures to the USB stick
+# Category: Backup
+# Needs: rsync
+# Ask: FOLDER | Which folder? | folder | ~/Pictures
+# Ask: SIZE | How big may they be? | small, normal, all | normal
+rsync -a "$FOLDER/" /media/usb/photos/
+```
+
+`# Ask: NAME | question | type | default`. Types: `text`, `number`, `yes/no`, `file`, `folder`, `interface`, `password`, or a list of words to choose from; with `optional` behind the type it may stay empty. The answers arrive as variables (`$FOLDER`) and as arguments (`$1`, `$2` …). A password only arrives as a variable, because every user of the device can read the arguments of running programs. Names the system uses itself (`PATH`, `HOME` …) only arrive as arguments.
+
+A script can also ask while it runs, with **`tapdeck-ui`**. In Tapdeck's terminal a touch dialog opens; anywhere else the same question is asked as text:
+
+```bash
+NAME=$(tapdeck-ui ask-text "What is it called?" "photos") || exit 1     # exit code 1 = cancelled
+N=$(tapdeck-ui ask-number "How many?" 10)
+WHERE=$(tapdeck-ui pick "Where to?" "USB stick" "Server")
+tapdeck-ui confirm "Delete the old copies?" && rm -r old
+tapdeck-ui log "copying $NAME"             # shown in the coloured bar
+tapdeck-ui alert "Finished"
+```
+
 ### App page
 **Open** runs the menu entry in a terminal. **Advanced** on the app page: **Open with arguments…** (runs the tool's own program with what you type and remembers it, e.g. a menu entry `sh -c "nmap;$SHELL"` becomes `nmap <your arguments>`), **Run as root (sudo)**, and **Keep terminal open** for that app.
 
@@ -208,6 +239,15 @@ tapdeck/
   qr.py         QR code encoder for sharing Wi-Fi
   files.py      file listing, rename, trash (freedesktop spec)
   pages_files.py Files page
+  cliform.py    help text of a program -> description of a form
+  pages_form.py Command forms: the full form, the start page
+  pages_guide.py the same form as one question at a time, and the card with Run
+  pages_run.py  the run screen, starting runs, keeping results
+  pages_formlists.py favourites, used lately, own scripts, results
+  runs.py       state of a run, why it failed, kept results
+  scripts.py    own scripts: reads the lines at their top
+  uicli.py      the command tapdeck-ui; uiserver.py: its other end in Tapdeck
+  numberpad.py  numbers by touch
   audio.py      volume and mute (wpctl, pactl, amixer)
   session.py    lock, log out, screenshot, connection test
   autostart.py  start at login

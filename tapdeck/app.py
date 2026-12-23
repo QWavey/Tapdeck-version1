@@ -46,6 +46,7 @@ class Tapdeck(MainPages):
         self.apps, self.cats = [], []
         self.sessions, self.term_cur = [], 0      # Tapdeck terminal sessions
         self.form_state = {}     # command forms being filled in (pages_form.py)
+        self.runs = []           # what was started from forms, newest last (pages_run.py)
         self._setup_backends()
         root.title(APP_NAME + (" (preview)" if self.preview else ""))
         root.minsize(480, 360)
@@ -88,6 +89,7 @@ class Tapdeck(MainPages):
         self._start_hotplug()
         self._start_rescue()
         self._start_cover()
+        self.start_ui_server()
         root.after(1500, self.restore_rotation)
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
         self.go("home", reset=True)
@@ -538,6 +540,8 @@ class Tapdeck(MainPages):
         job = self.update_job
         if job and job.state == "running":
             parts.append(f"updating {int(job.progress * 100)}%")
+        if self.runs_going():
+            parts.append(f"{len(self.runs_going())} running")
         if st.get("ssid"):
             ssid = len(parts)
             parts.append(st["ssid"])
@@ -599,6 +603,7 @@ class Tapdeck(MainPages):
         if not self.preview and os.name == "posix":
             from . import rescue
             rescue.remove_pid()
+        self.stop_runs()
         for s in list(getattr(self, "sessions", [])):
             try:
                 if self.s["term_logs"] and hasattr(s, "full_text") and hasattr(self, "_save_term_log"):
@@ -739,6 +744,9 @@ class Tapdeck(MainPages):
             if cancel:
                 cancel()
             return
+        page = getattr(self, "current_page", None)
+        if hasattr(page, "on_back") and page.on_back():
+            return                               # a guided form went one question back
         if len(self.stack) > 1:
             self.stack.pop()
             page, kw = self.stack[-1]
@@ -761,10 +769,11 @@ class Tapdeck(MainPages):
     def terminal_key(self, e):
         """On the Terminal page every key belongs to the shell, even when the keyboard focus
         slipped to the window itself. Returns True when the key was sent there."""
-        if self.overlay is not None or self.cover.open() or not self.stack or self.stack[-1][0] != "terminal":
+        if self.overlay is not None or self.cover.open() or not self.stack or \
+                self.stack[-1][0] not in ("terminal", "run"):
             return False
         page = getattr(self, "current_page", None)
-        if page is None or not hasattr(page, "_key") or isinstance(e.widget, (tk.Entry, tk.Text)):
+        if page is None or not hasattr(page, "_key") or getattr(page, "over", False) or isinstance(e.widget, (tk.Entry, tk.Text)):
             return False
         try:
             if e.widget is getattr(page, "canvas", None):
@@ -792,7 +801,7 @@ class Tapdeck(MainPages):
             return "break"
         if isinstance(e.widget, (tk.Entry, tk.Text)) or self.overlay or self.cover.open():
             return
-        if getattr(self, "_aside", False) or (self.stack and self.stack[-1][0] in ("terminal", "viewer", "diag")):
+        if getattr(self, "_aside", False) or (self.stack and self.stack[-1][0] in ("terminal", "run", "viewer", "diag")):
             return        # keys meant for an app you opened (or the terminal page) never start a search
         if e.char and e.char.isprintable() and e.char.strip() and not (e.state & 0x4):
             if not self.stack or self.stack[-1][0] != "search":
@@ -1910,7 +1919,8 @@ class TextDialog:
         self.msg.pack(fill="x", padx=14, pady=(2, 0))
         self.kb = Keyboard(ov, p, self.key, font=app.f_bold, small=app.f_small, key_h=42, enter_label=ok_label)
         self.kb.pack(side="bottom", fill="x")
-        self.entry.bind("<Return>", lambda e: self.submit())
+        for seq in ("<Return>", "<KP_Enter>"):       # ("break": the same key must not press a button behind it too)
+            self.entry.bind(seq, lambda e: (self.submit(), "break")[1])
         self.entry.bind("<Escape>", lambda e: (self.cancel(), "break")[1])
         self.entry.focus_set()
         self.entry.icursor("end")

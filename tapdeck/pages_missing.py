@@ -90,6 +90,8 @@ class Watcher:
                 "" if items[0].wanted == items[0].package else f" (package {items[0].package})")
         else:
             text = f"{self.title} misses {count(len(items), 'program')}: {short(items)}"
+            if app.run_offer(sess, req, text):       # its run screen says it itself
+                return
         app.notify(text, "Install", lambda: app.go("missing", req=req), seconds=6 if shell else 12)
         app._banner.offer = True
 

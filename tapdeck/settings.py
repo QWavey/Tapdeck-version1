@@ -66,6 +66,8 @@ DEFAULTS = {
     "github_token": "",        # only needed while the repository is private and gh is not logged in
     "forms": [],               # saved command forms: {"name", "tool", "sub", "values", "root", "cwd"}
     "form_last": {},           # program -> the values its form had when it ran last (never passwords)
+    "form_mode": {},           # program -> "all": its form opens with all options (else step by step)
+    "form_favs": [],           # own scripts among the favourites (their paths)
     "app_opts": {},            # app id -> {"root": bool, "hold": "auto"|"wait", "args": str}
 }
 
@@ -154,7 +156,7 @@ class Settings:
     # not preferences but notes about what Tapdeck changed or showed, and things you made yourself (forms,
     # saved commands): "Reset all settings" keeps them
     KEEP = ("osk_disabled", "osk_asked", "kiosk", "rescue_key", "seen_version", "update_seen", "last_update",
-            "forms", "form_last", "snippets", "github_token")
+            "forms", "form_last", "form_mode", "form_favs", "snippets", "github_token")
 
     def reset(self):
         self.data = dict(DEFAULTS, **{k: self.data[k] for k in self.KEEP})

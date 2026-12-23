@@ -649,6 +649,9 @@ class PreviewCli:
     def interfaces(self):
         return ["eth0", "wlan0", "wlan1", "lo"]
 
+    def interface_note(self, name):
+        return {"eth0": "cable · not connected", "wlan0": "Wi-Fi · connected", "wlan1": "Wi-Fi · not connected"}.get(name, "only this device")
+
     def load(self, name, sub=(), fresh=False):
         from . import cliform
         time.sleep(0.3)
@@ -667,6 +670,27 @@ class PreviewCli:
         def run(argv):
             return (full if argv[-1] == "all" else text), True
         return cliform.make(name, sub, cliform.read_help(name, sub, name, run=run))
+
+
+RUN_SECS = 4.0
+
+
+def play_run(app, sess, code=0, lines=("Preview: nothing is really started.", "step 1 of 3 …", "step 2 of 3 …", "step 3 of 3 …")):
+    """A run of a command form in the preview: a few lines, then it ends."""
+    def show(text):
+        if sess.alive:
+            with sess.lock:
+                sess.stream.feed(text.encode("utf-8"))
+                sess.dirty = True
+
+    def end():
+        if sess.alive:
+            sess.alive, sess.exit_code, sess.dirty = False, code, True
+            sess.on_exit(sess)
+    show("\x1b[2J\x1b[H")
+    for i, line in enumerate(lines):
+        app.root.after(int(RUN_SECS * 1000 * i / len(lines)), show, line + "\r\n")
+    app.root.after(int(RUN_SECS * 1000), end)
 
 
 def _png(w, h, rows, color_type=2):

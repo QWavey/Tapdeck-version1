@@ -172,7 +172,7 @@ class MainPages(FormMixin, MissingMixin):
     def term_usable(self):
         return termmod.pyte is not None and (self.preview or termmod.available())
 
-    def term_new(self, title, command, show=True, on_done=None, cwd=None, force=False):
+    def term_new(self, title, command, show=True, on_done=None, cwd=None, force=False, env=None):
         """Start a session in the Tapdeck terminal (falls back to the desktop's terminal).
         force=True: always the Tapdeck terminal when it works (updates need to see the result)."""
         if not self.term_usable() or (not force and self.s["apps_in"] == "desktop" and show and command is not None):
@@ -194,7 +194,7 @@ class MainPages(FormMixin, MissingMixin):
         cols, rows = self.term_size()
         try:
             sess = cls(title, command, cols=cols, rows=rows, cwd=cwd, on_exit=exited,
-                       on_output=watch and watch.feed)
+                       on_output=watch and watch.feed, **({"env": env} if env else {}))
         except OSError as exc:
             self.toast(f"Could not start: {exc}")
             return None
@@ -347,7 +347,8 @@ class MainPages(FormMixin, MissingMixin):
                  ("update", "Update", upd, lambda: self.go("update")),
                  ("chart", "Monitor", "CPU, heat, memory", lambda: self.go("monitor")),
                  ("folder", "Files", "home, downloads, USB", lambda: self.go("files")),
-                 ("form", "Command forms", "any program, by touch", lambda: self.go("forms"))]
+                 ("form", "Command forms", f"{len(self.runs_going())} running" if self.runs_going() else "any program, step by step",
+                  lambda: self.go("forms"))]
         for c in self.cats:
             tiles.append((c.icon, c.label, self._n(len(c.apps)), lambda c=c: self.go("category", key=c.key)))
         tiles.append(("sliders", "System", "look, setup, power", lambda: self.go("system")))
@@ -413,6 +414,7 @@ class MainPages(FormMixin, MissingMixin):
                 command=lambda: self.go("all"), height=60, width=500).pack(fill="x", pady=(4, 0))
         for a in favs:
             self.app_row(f, a)
+        self.favourite_forms(f)
         if recent:
             self._section(f, "Recently opened")
             for a in recent:
@@ -474,7 +476,7 @@ class MainPages(FormMixin, MissingMixin):
                  font=("DejaVu Sans Mono", self.f_small[1]), anchor="w", justify="left", wraplength=580,
                  padx=10, pady=8).pack(fill="x", pady=(10, 0))
         if app.terminal and app.program():
-            Row(box, p, "Open as form", f"the options of {app.program()} as switches and fields", icon="form", font=self.f_bold,
+            Row(box, p, "Open as form", f"asks what {app.program()} needs, step by step", icon="form", font=self.f_bold,
                 small=self.f_small, height=60, width=500,
                 command=lambda: self.open_form(app.program())).pack(fill="x", pady=(8, 0))
 
@@ -519,6 +521,8 @@ class MainPages(FormMixin, MissingMixin):
         ("files folder usb eject trash downloads", "Files", "browse, USB eject", "folder", "go", ("files",)),
         ("command forms form tool cli options arguments gui program", "Command forms", "any program as a touch form", "form", "go",
          ("forms",)),
+        ("results output runs history finished", "Results", "what your command forms printed", "doc", "forms", ("results",)),
+        ("scripts script own bash shell", "My scripts", "your own scripts, by touch", "code", "forms", ("scripts",)),
         ("theme colour color dark light accent font text size tiles", "Look & feel", "theme, colours, tiles", "palette", "go", ("sys_look",)),
         ("terminal konsole xterm shell", "Terminal settings", "which terminal", "term", "go", ("sys_term",)),
         ("reboot restart shutdown power off lock logout log out", "Power", "reboot, shut down, lock", "power", "go", ("sys_power",)),
@@ -556,6 +560,8 @@ class MainPages(FormMixin, MissingMixin):
         kind, args = a[4], a[5]
         if kind == "go":
             self.go(*args)
+        elif kind == "forms":
+            self.go("formlist", view=args[0])
         elif kind == "quick":
             self.home()
             self.root.after(300, self.open_quick)
