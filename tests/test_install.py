@@ -1,10 +1,13 @@
 """install.sh and uninstall.sh in a temporary home (no packages, no sudo), and Tapdeck's own update around them."""
+import hashlib
 import http.client
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -12,6 +15,24 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from tapdeck import selfupdate as su, startup  # noqa: E402
 
+# stands in for an open Tapdeck: holds its lock, writes its settings again and again, and runs "$@" in a terminal of its own
+OPEN_TAPDECK = r'''
+import fcntl, os, subprocess, sys, time
+home = os.environ["HOME"]
+os.makedirs(home + "/.cache/tapdeck", exist_ok=True)
+lock = open(home + "/.cache/tapdeck/tapdeck.pid", "a+")
+fcntl.flock(lock, fcntl.LOCK_EX)
+lock.truncate(0); lock.write(str(os.getpid())); lock.flush()
+master, slave = os.openpty()
+if sys.argv[1:]:
+    subprocess.Popen(["setsid", "-c"] + sys.argv[1:], stdin=slave, stdout=slave, stderr=slave)
+os.close(slave)
+print("open", flush=True)
+while True:
+    os.makedirs(home + "/.config/tapdeck", exist_ok=True)
+    open(home + "/.config/tapdeck/settings.json", "w").write("{}")
+    time.sleep(0.05)
+'''
 BASH = "/bin/bash" if os.name == "posix" else r"C:\Program Files\Git\bin\bash.exe"
 
 
@@ -20,7 +41,7 @@ BASH = "/bin/bash" if os.name == "posix" else r"C:\Program Files\Git\bin\bash.ex
                  "minutes per test in Git Bash: set TAPDECK_SLOW_TESTS=1 to run them")
 class InstallTests(unittest.TestCase):
     def setUp(self):
-        self.home = tempfile.mkdtemp(prefix="tapdeck-home-").replace("\\", "/")
+        self.home = tempfile.mkdtemp(prefix="tapdeck home-").replace("\\", "/")
         self.addCleanup(shutil.rmtree, self.home, True)
         os.makedirs(self.home + "/bin")
         self.app = self.home + "/.local/share/tapdeck"
@@ -43,18 +64,20 @@ class InstallTests(unittest.TestCase):
             fh.write("#!/bin/bash\n" + text + "\n")
         os.chmod(path, 0o755)
 
-    def sh(self, script, *args):
+    def env(self, **more):
         env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
-        env.update(HOME=self.home, FAKEBIN=self.home + "/bin", PYTHONDONTWRITEBYTECODE="1")
+        return dict(env, HOME=self.home, FAKEBIN=self.home + "/bin", PYTHONDONTWRITEBYTECODE="1", **more)
+
+    def sh(self, script, *args, root=ROOT, **more):
         r = subprocess.run([BASH, "-c", 'b=$FAKEBIN; command -v cygpath >/dev/null && b=$(cygpath -u "$b"); PATH="$b:$PATH"; '
-                                        'exec bash "$@"', "x", ROOT.replace("\\", "/") + "/" + script, *args],
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", env=env,
+                                        'exec bash "$@"', "x", root.replace("\\", "/") + "/" + script, *args],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", env=self.env(**more),
                            stdin=subprocess.DEVNULL, timeout=220)
         self.out = r.stdout
         return r.returncode
 
-    def install(self, *args):
-        return self.sh("install.sh", "--no-deps", *args)
+    def install(self, *args, **more):
+        return self.sh("install.sh", "--no-deps", *args, **more)
 
     def write(self, path, text):
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -64,6 +87,18 @@ class InstallTests(unittest.TestCase):
     def old_version(self):
         self.write(self.app + "/tapdeck/__init__.py", "old")
         self.write(self.app + "/tapdeck/gone.py", "")
+        self.write(self.home + "/.local/bin/tapdeck", "old launcher")
+
+    def open_tapdeck(self, *command):
+        self.write(self.home + "/open/tapdeck/__init__.py", "")
+        self.write(self.home + "/open/tapdeck/__main__.py", OPEN_TAPDECK)
+        p = subprocess.Popen([sys.executable, "-m", "tapdeck", *command], cwd=self.home + "/open", stdout=subprocess.PIPE,
+                             env=self.env(PATH=self.home + "/bin:" + os.environ["PATH"]))
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        self.assertEqual(p.stdout.readline(), b"open\n")
+        return p
 
     def text(self, path):
         with open(path, encoding="utf-8") as fh:
@@ -79,8 +114,13 @@ class InstallTests(unittest.TestCase):
                      "data/gnome-tapdeck-kiosk/extension.js"):
             self.assertTrue(os.path.exists(f"{self.app}/{part}"), part)
         self.assertEqual(sorted(os.listdir(self.app)), ["CHANGELOG.md", "data", "tapdeck"])
+        for path in (self.auto, self.home + "/Desktop/tapdeck.desktop", self.home + "/.local/share/applications/tapdeck.desktop"):
+            self.assertIn(f'\nExec="{self.home}/.local/bin/tapdeck"\n', self.text(path), "(this home has a space in its name)")
+        self.write(self.home + "/.cache/tapdeck/icons/x.png", "")
+        self.write(self.home + "/.local/state/tapdeck/bars.lock", "")
         self.assertEqual(self.sh("uninstall.sh"), 0, self.out)
-        for path in (self.app, self.auto, self.home + "/.local/bin/tapdeck", self.home + "/Desktop/tapdeck.desktop"):
+        self.assertIn("Tapdeck removed", self.out)
+        for path in (self.app, self.home + "/.cache/tapdeck", self.home + "/.local/state/tapdeck", self.auto, self.home + "/.local/bin/tapdeck", self.home + "/Desktop/tapdeck.desktop"):
             self.assertFalse(os.path.exists(path), path)
 
     def test_uninstall_keeps_own_scripts_and_results(self):
@@ -128,6 +168,112 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(self.install(), 0, self.out)
         self.assertFalse(os.path.exists(self.auto), "still an update, not a first install")
         self.assertEqual(sorted(os.listdir(self.app)), ["CHANGELOG.md", "data", "tapdeck"])
+
+    def test_cut_off_first_install_still_starts_after_login(self):
+        self.write(self.app + "/tapdeck/__init__.py", "")            # copied, but no launcher yet
+        self.assertEqual(self.install(), 0, self.out)
+        self.assertTrue(os.path.isfile(self.auto))
+
+    def test_git_clone_in_the_target_folder(self):
+        for name in ("tapdeck", "data"):
+            shutil.copytree(f"{ROOT}/{name}", f"{self.app}/{name}", ignore=shutil.ignore_patterns("__pycache__"))
+        for name in ("install.sh", "CHANGELOG.md"):
+            shutil.copy(f"{ROOT}/{name}", self.app)
+        for _ in range(2):
+            self.assertEqual(self.sh("install.sh", "--no-deps", root=self.app), 0, self.out)
+            self.assertIn("SUCCESS", self.out)
+            self.assertEqual(sorted(os.listdir(self.app + "/data")), sorted(os.listdir(ROOT + "/data")))
+            self.assertIn("Exec=", self.text(self.home + "/Desktop/tapdeck.desktop"))
+            self.assertTrue(os.path.isfile(self.auto))
+
+    def test_full_storage_after_the_copy(self):
+        self.old_version()
+        self.write(self.auto, "[Desktop Entry]\nExec=mine\n")
+        self.tool("sed", 'case "$1" in *@BIN@*) echo half; echo "sed: No space left on device" >&2; exit 4 ;; esac\nexec /usr/bin/sed "$@"')
+        self.tool("install", "exit 1")
+        self.assertEqual(self.install(), 0, self.out)
+        self.assertIn("4 PROBLEM(S)", self.out)                       # icon, start after login, menu, Desktop
+        self.assertNotIn("starts after login", self.out)
+        self.assertEqual(self.text(self.auto), "[Desktop Entry]\nExec=mine\n", "the one that works stays")
+        self.assertEqual(os.listdir(os.path.dirname(self.auto)), ["tapdeck.desktop"])
+
+    def test_desktop_icon_is_trusted_by_gnome_and_xfce(self):
+        self.tool("gio", 'echo "$*" >> "$HOME/gio-calls"')
+        self.assertEqual(self.install(), 0, self.out)
+        icon = self.home + "/Desktop/tapdeck.desktop"
+        with open(icon, "rb") as fh:
+            digest = hashlib.sha256(fh.read()).hexdigest()
+        calls = self.text(self.home + "/gio-calls")
+        self.assertIn(f"set {icon} metadata::trusted true", calls)
+        self.assertIn(f"set -t string {icon} metadata::xfce-exe-checksum {digest}", calls)
+
+    def test_boot_is_ok_only_when_it_was_saved(self):
+        conf = self.home + "/.config/tapdeck/settings.json"
+        self.assertEqual(self.install("--boot"), 0, self.out)
+        self.assertIn('"on_top": true', self.text(conf))
+        self.assertIn("SUCCESS", self.out)
+        shutil.rmtree(os.path.dirname(conf))
+        os.makedirs(conf + ".tmp")                                    # it can't be written
+        self.assertEqual(self.install("--boot"), 0, self.out)
+        self.assertIn("could not turn on on-top mode", self.out)
+        self.assertNotIn("SUCCESS", self.out)
+
+    def test_boot_on_gnome(self):
+        conf = self.home + "/.config/tapdeck/settings.json"
+        gnome = {"XDG_CURRENT_DESKTOP": "GNOME"}
+        self.install("--boot", **gnome)                               # gsettings does not work
+        self.assertIn("could not set up the GNOME extension", self.out)
+        shutil.rmtree(os.path.dirname(conf))
+        self.tool("gsettings", 'f="$HOME/gs-$3"\ncase "$1" in set) echo "$4" > "$f" ;; get) cat "$f" 2>/dev/null || echo "@as []" ;; esac')
+        self.install("--boot", **gnome)
+        self.assertIn("GNOME's bars stay away", self.out)
+        self.assertIn("SUCCESS", self.out)
+        os.remove(self.home + "/gs-enabled-extensions")
+        self.write(conf, '{"kiosk": "off"}')
+        self.install("--boot", **gnome)
+        self.assertIn("as you chose", self.out)
+        self.assertNotIn("bars stay away", self.out)
+
+    @unittest.skipUnless(os.name == "posix", "needs Linux")
+    def test_boot_while_tapdeck_is_open(self):
+        p = self.open_tapdeck()
+        self.assertEqual(self.install("--boot"), 0, self.out)
+        self.assertIn("not set, Tapdeck is open", self.out)
+        self.assertNotIn("SUCCESS", self.out)
+        self.assertIsNone(p.poll(), "what runs in it goes on")
+
+    @unittest.skipUnless(os.name == "posix", "needs Linux")
+    def test_uninstall_in_tapdecks_own_terminal(self):
+        self.assertEqual(self.install(), 0, self.out)
+        p = self.open_tapdeck("bash", ROOT + "/uninstall.sh", "--purge")
+        p.wait(timeout=60)                                            # it is ended, and its terminal with it
+        icon, conf = self.home + "/Desktop/tapdeck.desktop", self.home + "/.config/tapdeck"
+        end = time.monotonic() + 60
+        while (os.path.exists(icon) or os.path.exists(conf)) and time.monotonic() < end:
+            time.sleep(0.1)
+        time.sleep(0.3)
+        for path in (icon, conf, self.app, self.auto, self.home + "/.local/bin/tapdeck", self.home + "/.cache/tapdeck"):
+            self.assertFalse(os.path.exists(path), path)
+
+    def test_uninstall_not_as_root(self):
+        self.old_version()
+        self.tool("id", "echo 0")
+        self.assertEqual(self.sh("uninstall.sh"), 1)
+        self.assertNotIn("Tapdeck removed", self.out)
+        self.assertTrue(os.path.exists(self.app + "/tapdeck/gone.py"))
+
+    @unittest.skipUnless(os.name == "posix", "needs Linux")
+    def test_uninstall_takes_the_fan_profile_out(self):
+        from tapdeck import fan
+        with tempfile.TemporaryDirectory() as d:                      # its own /boot, /etc, /usr and /sys
+            shutil.copytree(ROOT + "/tapdeck", d + "/tapdeck", ignore=shutil.ignore_patterns("__pycache__"))
+            with open(ROOT + "/uninstall.sh", encoding="utf-8") as fh:
+                self.write(d + "/uninstall.sh", re.sub(r"(?<![\w}.])/(boot|etc|usr)/", d + r"/\1/", fh.read()))
+            cfg = d + "/boot/firmware/config.txt"
+            self.write(cfg, "[all]\ndtparam=audio=on\n" + "\n".join(fan.config_lines("max")) + "\n")
+            self.tool("sudo", f'[ "$*" = sh ] && sed "s|/sys/|{d}/sys/|g" | sh')
+            self.assertEqual(self.sh("uninstall.sh", root=d), 0, self.out)
+            self.assertEqual(self.text(cfg), "[all]\ndtparam=audio=on\n")
 
 
 class NetworkTests(unittest.TestCase):
@@ -204,8 +350,10 @@ class LeaveDesktopTests(unittest.TestCase):
                 mock.patch("shutil.which", lambda n: "/usr/bin/" + n):
             s = Settings()
             s.set("rescue_key", "1.0")
+            s.set("osk_disabled", ["gnome"])
             startup.leave_desktop()
-            self.assertEqual(Settings()["rescue_key"], "")
+            self.assertEqual((Settings()["rescue_key"], Settings()["osk_disabled"]), ("", []))
+        self.assertIn(["gsettings", "set", "org.gnome.desktop.a11y.applications", "screen-keyboard-enabled", "true"], calls)
         self.assertIn(["gsettings", "set", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings", "['/mine/']"], calls)
 
 

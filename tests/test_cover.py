@@ -45,6 +45,24 @@ class PowerButtonTests(unittest.TestCase):
         self.assertNotIn("USB Keyboard", script)
         self.assertNotIn("bad", script)
 
+    @unittest.skipUnless(os.name == "posix", "needs a POSIX shell")
+    def test_a_rule_that_could_not_be_written_is_a_failure(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(pb, "RULE", d + "/a.rules"):
+            with open(d + "/udevadm", "w") as fh:
+                fh.write("#!/bin/sh\nexit 1\n")                       # (a container without udev: not our problem)
+            os.chmod(d + "/udevadm", 0o755)
+            env = dict(os.environ, PATH=d + ":" + os.environ["PATH"])
+            run = lambda: subprocess.run(["sh"], input=pb.rule_script(), text=True, capture_output=True, env=env)  # noqa: E731
+            os.mkdir(d + "/a.rules.new")                              # the card is full or read-only
+            r = run()
+            self.assertEqual((r.returncode, os.path.exists(pb.RULE)), (1, False))
+            self.assertIn("could not be written", r.stderr)
+            os.rmdir(d + "/a.rules.new")
+            self.assertEqual(run().returncode, 0)
+            with open(pb.RULE) as fh:
+                self.assertEqual(fh.read().count("uaccess"), len(pb.KNOWN) + len(pb.ONLY_POWER))
+            self.assertEqual(sorted(os.listdir(d)), ["a.rules", "udevadm"])
+
     @unittest.skipUnless(os.name == "posix", "needs a fifo")
     def test_listener_hears_each_press_once(self):
         with tempfile.TemporaryDirectory() as d:
