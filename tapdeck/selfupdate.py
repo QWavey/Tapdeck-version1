@@ -1,7 +1,7 @@
 """Update Tapdeck itself from the GitHub Releases of its repository.
 
-Access: the `gh` CLI when it is logged in (works for private repositories), otherwise the
-GitHub API with an optional token (needed while the repository is private). The release
+Access: the `gh` CLI when it is logged in, otherwise the
+GitHub API with an optional token (against its limit on requests). The release
 tarball is unpacked into a temp folder (paths checked) and its install.sh is run as the
 user, which replaces ~/.local/share/tapdeck. All functions block.
 """
@@ -110,7 +110,7 @@ def _get(url, token, binary=False):
             data = r.read()
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
-            raise UpdateError("Not found: the repository is private or has no releases yet. "
+            raise UpdateError("Not found: GitHub shows no release right now. "
                               "Log in with `gh auth login` or add a GitHub token in Advanced.", "notfound") from None
         if exc.code == 401:
             raise UpdateError("GitHub refused the token (wrong or expired). Remove or replace it in Advanced.",

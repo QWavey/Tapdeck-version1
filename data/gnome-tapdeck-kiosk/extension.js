@@ -153,10 +153,12 @@ class BarsOver {
         for (const {actor, ...params} of [...layout._trackedActors]) {
             if (!params.trackFullscreen)
                 continue;
-            if (!this._bars.has(actor))
-                this._bars.set(actor, {params, id: actor.connect('destroy', () => this._bars?.delete(actor))});
+            const bar = this._bars.get(actor) ?? {id: actor.connect('destroy', () => this._bars?.delete(actor))};
             layout.untrackChrome(actor);
             layout.trackChrome(actor, {...params, trackFullscreen: false});
+            bar.params = params;
+            bar.mine = layout._trackedActors.find(t => t.actor === actor);
+            this._bars.set(actor, bar);
             actor.visible = true;
         }
     }
@@ -165,9 +167,11 @@ class BarsOver {
         const layout = Main.layoutManager;
         const bars = this._bars ?? new Map();
         this._bars = null;
-        for (const [actor, {params, id}] of bars) {
+        for (const [actor, {params, id, mine}] of bars) {
             attempt('let a bar follow full screen', () => {
                 actor.disconnect(id);
+                if (!layout._trackedActors.includes(mine))
+                    return;     // the dock was set up differently meanwhile: its own new entry counts
                 layout.untrackChrome(actor);
                 layout.trackChrome(actor, params);
             });
@@ -450,6 +454,7 @@ export default class TapdeckKiosk extends Extension {
             return 'away';
         const seen = windows.filter(w => !w.minimized && w.located_on_workspace(workspace));
         const top = global.display.sort_windows_by_stacking(seen).at(-1);
+        this._topFull = !!top?.is_fullscreen();
         // nothing at all here: Tapdeck is on another workspace, and the pill leads back to it
         return top && this._isTapdeck(top) ? 'front' : 'app';
     }
@@ -495,7 +500,9 @@ export default class TapdeckKiosk extends Extension {
         const want = {
             swipes: this._quiet,
             bars: this._quiet,
-            barsOver: app && barsInApps,
+            // also without "on top": Tapdeck behind the app still counts as full screen for GNOME, and without
+            // the bar there would be no way back by touch. Not over an app that is full screen itself.
+            barsOver: this._mode === 'app' && (!onTop || barsInApps) && !this._topFull,
             overview: this._quiet,
             banners: front && onTop,
             popups: front || app,

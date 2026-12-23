@@ -9,7 +9,7 @@ Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
 
 - **Big square tiles** (the "BIG-6" layout, picked from [the concepts](concepts/variants.html)): one tile per menu category, plus **All A–Z** and **System**.
 - **A–Z lists**: tap a category and its apps drop down alphabetically, with letter headers.
-- **Opens in a terminal**: tap an app, then **Open**. It runs in a terminal window; **close the terminal and the app closes with it**.
+- **Opens in a terminal**: tap an app, then **Open**. Terminal programs run in a tab of Tapdeck's terminal; **close the tab and the program closes with it**. Apps with a window of their own open directly.
 - **Nav bar on every screen**: Back · Home · Search · Terminal · System. `Esc` goes back too.
 - **Search**: on-screen keyboard for touch-only use. Start typing on the real keyboard from any screen to jump straight into search. It finds **settings and actions** too: `hotspot`, `rotate`, `dns`, `eject`, `update`, `screenshot` … jump straight to the right page.
 - **Status bar**: Wi-Fi name, IP, CPU temperature, battery (only if the hardware reports one; the stock PocketTerm35 has no fuel gauge) and the clock.
@@ -23,7 +23,7 @@ New users get a short **setup wizard**: look (theme, accent), tap sounds, the de
 Every page shows the one or two things you usually want, as big buttons and switches. The deeper options sit in a collapsed **Advanced** drawer at the bottom of the page (tap it to slide it open). **Hold** a tile or an app for extra actions.
 
 ### Physical keyboard
-**Ctrl+Alt+R** restarts Tapdeck, also when it hangs. **Arrow keys** move a white highlight between tiles, rows and buttons (lists scroll along), **Tab** / **Shift+Tab** step in reading order, **Enter** or **Space** presses, **Backspace** goes back, **Esc** closes dialogs. Typing letters anywhere jumps into search, which finds apps, settings **and files** in your home folder. In Files, typing filters the folder; in the text viewer it searches the text (Enter = next match). Esc clears a filter or search first, then goes back. **System → Keyboard shortcuts** lists them all. **↑** on the top row opens quick settings, **↓** closes them. After **Back**, the tile you came from stays marked.
+**Ctrl+Alt+R** restarts Tapdeck, also when it hangs. **Arrow keys** move a white highlight between tiles, rows and buttons (lists scroll along), **Tab** / **Shift+Tab** step in reading order, **Enter** or **Space** presses, **Backspace** goes back, **Esc** closes dialogs. Typing letters anywhere jumps into search, which finds apps, settings **and files** in your home folder. In Files, typing filters the folder; in the text viewer it searches the text (Enter = next match). Esc clears a filter or search first, then goes back. **System → Shortcuts** lists them all. **↑** on the top row opens quick settings, **↓** closes them. After **Back**, the tile you came from stays marked.
 
 ### Running apps
 **Swipe up from the bottom bar** or press **Shift+Enter**: every open window and every running terminal tab as a big card. Tap one to go there, **X** closes it (apps ask about unsaved work themselves, a terminal tab asks first), **Close all** asks once. With the keyboard: arrows, Enter, Delete closes, Esc.
@@ -46,12 +46,12 @@ Tapdeck also runs on phones and other upright screens (made for *PocketTerm OS*:
 - The desktop's own **on-screen keyboard** can be turned off (wizard, or Look & feel) and back on.
 - **Power → Advanced → Really power off (Pi 5)**: if Shut down only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown.
 - **Low battery**: a notice at 15 %, and at 5 % one with a Shut down button (again after charging).
-- **Missed a notice?** System → **Recent notices** lists the last ones with their times.
+- **Missed a notice?** System → **Notices** lists the last ones with their times.
 - **Stuck?** Quick settings → **Reload** (restarts Tapdeck), or Ctrl+Alt+R. Only one Tapdeck runs at a time. **System → Check keys & sound** shows whether key presses arrive, which keyboards the system sees, and tests the sound players.
 - The mouse pointer is hidden in full screen, and full screen comes back by itself if a swipe drops it.
 
 ### Plug-in notices
-If the **keyboard** disconnects, a notice says so right away and points to the reset button on its back. Plug in a USB drive, a Wi-Fi or Bluetooth adapter, an SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), a Flipper Zero or a serial/GPS adapter and a banner says what it is (Wi-Fi adapters: monitor mode yes/no), with a button to the matching page. Removing it shows a short notice too.
+If the **keyboard** disconnects, a notice says so right away and points to the reset button on its back. Plug in a USB drive, a Wi-Fi or Bluetooth adapter, an SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), a Flipper Zero or a serial/GPS adapter and a banner says what it is (Wi-Fi adapters: monitor mode yes/no); for Wi-Fi, Bluetooth and drives with a button to the matching page. Removing it shows a short notice too.
 
 ### Desktop edge swipes
 System → Startup → Advanced → **Block the desktop's edge swipes**: pulling down from the top then opens Tapdeck's panel instead of the desktop's bar. GNOME: installs a small bundled extension (*Tapdeck kiosk*, active after you log out and in); KDE: clears the top screen-edge action. Off again with the same switch.
@@ -62,7 +62,7 @@ The desktop keeps out of the way, and everything returns as soon as Tapdeck is c
 - **KDE, XFCE**, with **Stay on top of everything**: the panels hide by themselves (auto-hide) while Tapdeck runs, and get their own setting back afterwards.
 
 ### Login screen
-Optional login screen in Tapdeck's look, made for touch (big clock, its own on-screen keyboard, user list, desktop choice, restart and power off): System → Startup → Advanced → **Tapdeck login screen**, or `./install.sh --login-theme`. It still asks for user and password.
+Optional login screen in Tapdeck's look, made for touch (big clock, its own on-screen keyboard, user list, desktop choice, **Reboot** and **Shut down**): System → Startup → Advanced → **Tapdeck login screen**, or `./install.sh --login-theme`. It still asks for user and password.
 - **SDDM** gets the full theme. If another setting names a theme too (for example in `/etc/sddm.conf`), Tapdeck turns that one line off; switching the login screen off puts everything back as it was.
 - **LightDM** gets Tapdeck's colours. **GDM** can't be themed: the page says so and offers to use SDDM instead.
 - If it doesn't show, the same page says why and has a **Repair** button.
@@ -72,7 +72,7 @@ Optional login screen in Tapdeck's look, made for touch (big clock, its own on-s
 
 ### Wi-Fi tile
 Hotel or café Wi-Fi with a login page is detected after you join it, with a **Log in** button that opens the network's login page.
-Status first: **connected network, mode (Normal / Monitor), signal, channel, IP**, per interface (switch between `wlan0`, `wlan1`, … when you have a USB adapter).
+Status first: **connected network, signal, channel, IP and adapter** (the mode only when it is not the normal one); switch between `wlan0`, `wlan1`, … when you have a USB adapter.
 - **Wi-Fi on/off** switch
 - **Monitor mode** switch. Tapdeck checks `iw phy` and greys the switch out when the adapter can't do it. (The Pi's built-in Wi-Fi usually can't; most USB adapters can.) Turning it off puts the interface back in normal mode and hands it back to NetworkManager.
 - **Networks** list, strongest first: tap one to **Connect**, **Disconnect** or **Forget**. Secured networks ask for the password on a full on-screen keyboard (shift, numbers, symbols, Show/Hide). **Other network…** joins a hidden one.
@@ -82,17 +82,17 @@ Status first: **connected network, mode (Normal / Monitor), signal, channel, IP*
 - **Advanced**: the interface's MAC address, driver, regulatory country and supported modes; for the connected network **connect automatically**, **random MAC address**, **IP settings** (DHCP, static address with gateway and DNS, or custom DNS only) and **show saved password**; a **saved networks** list (connect, join automatically on/off, share, forget); **test connection**; hotspot name and password.
 
 ### Bluetooth tile
-Power **on/off** switch (unblocks rfkill if needed), the connected device, paired devices, **Scan** for new ones, and per device **Pair and connect**, **Connect**, **Disconnect**, **Remove** or **Details** (type, battery level if the device reports it, Trust/Untrust).
+Power **on/off** switch (unblocks rfkill if needed), the connected device, paired devices, **Scan** for new ones, and per device **Pair and connect**, **Connect**, **Disconnect**, **Remove device** or **Details** (type, battery level if the device reports it, Trust/Untrust).
 **Advanced**: **visible to others** (discoverable), **accept pairing requests**, and rename the adapter.
 
 ### Update tile
 One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt autoremove -y && apt clean` in the background with a progress bar (step 1–4 and percent from apt itself), the current package, a **Show details** log, and a summary at the end ("12 packages upgraded, 2 removed"). You can leave the page; the status bar shows "updating 45%". Configuration-file questions keep your current file, so nothing can hang waiting for input.
 - **Packages**: every package with a newer version, installed → new, with its own **Install** button; search in it, tap one for its description and size.
-- The page lists the commands behind **Update now** in order: `sudo apt update`, `sudo apt full-upgrade -y`, `sudo apt autoremove -y`, `sudo apt clean`, and a restart only when the update needs one (it asks; **Advanced → Restart by itself when needed** does it after 30 seconds). `dist-upgrade` is the same as `full-upgrade`, so it runs once.
+- The page lists the commands behind **Update now** in order: `sudo apt update`, `sudo apt full-upgrade -y`, `sudo apt autoremove -y`, `sudo apt clean`, and a reboot only when the update needs one (it asks; **Advanced → Reboot by itself when needed** does it after 30 seconds). `dist-upgrade` is the same as `full-upgrade`, so it runs once.
 - Offline? The page says **No internet connection** and offers Open Wi-Fi.
 - **Check automatically** (Advanced, on by default): every 3 hours a notice when a new Tapdeck version or system updates are available. **Install Tapdeck updates automatically** (Advanced, off by default) installs new versions in the background and offers Restart.
-- **Check for updates** only refreshes the package lists and shows what would be upgraded (old → new version).
-- When an update needs a restart, a banner with **Reboot** appears.
+- **Only check** only refreshes the package lists and shows what would be upgraded (old → new version).
+- When an update needs a reboot, a banner with **Reboot** appears.
 - **Advanced**: full upgrade or safe upgrade (never removes packages), autoremove on/off, cache cleaning on/off, and **Repair interrupted installs** (`dpkg --configure -a`, then `apt -f install`).
 
 ### Monitor tile
@@ -100,8 +100,8 @@ With a battery that reports it: battery %, charging state and time left / until 
 Four live cards with one-second graphs: **CPU**, **temperature**, **memory**, **storage**, coloured green / yellow / red. If a **fan** is found (Pi 5 fan): its speed and **Automatic / Quiet / Cool / Full speed** (written to `config.txt`, with a backup; fully active after a restart). Uptime and load underneath, and a warning when the Pi reports under-voltage or throttling (`vcgencmd`). **Keep cool** (on) pauses the desktop's file indexing and animations while Tapdeck runs. **Advanced**: per-core load, network speed, and the busiest processes; tap one to end it (asks first; processes of other users need your password).
 
 ### Tapdeck terminal
-**⋯ → Saved commands**: save long commands you use often; tap one to type it (Enter runs it). **⋯ → Save output to a file** keeps the whole scrollback as text in Documents; **System → Terminal → Save each tab's output when it closes** does that automatically into Documents/terminal-logs (handy for scan results). **Keep the screen on while an app runs** (same page) stops the screen from blanking during a long scan. **Hold a tab** to rename it, kill or restart its program, or close it. **Hold** on the text and drag to mark it, then tap **Copy** (also in the file viewer) or **Replace** (on the line you are typing: puts the copied text there instead). **Hold on empty space** for **Paste**. Grey background and yellow text ("Graphite Gold", picked from [the palette concepts](concepts/terminal-palettes.html)); while you type, a command the shell knows turns **blue** and an unknown one **red** (zsh syntax highlighting, installed automatically). A root session (`sudo -i`) shows `root` in green and `#` on its tab; `exit` closes the tab. ⋯ also has **Copy visible text**.
-Terminal apps open in Tapdeck's own terminal page (and the nav-bar **Terminal** button opens a shell there): colours, full-screen apps, tabs for several sessions, a touch key row (Esc, Tab, Ctrl, Alt, arrows), the on-screen keyboard (⌨), drag to scroll back. When a program ends: **Restart** or **Close**. ⋯ → **Open this in the desktop's terminal** for a normal one; System → Terminal → *Apps open in* switches all apps to the desktop's terminal.
+**⋯ → Saved commands**: save long commands you use often; tap one to type it (Enter runs it). **⋯ → Save output to a file** keeps the whole scrollback as text in Documents; **System → Terminal settings → Save each tab's output when it closes** does that automatically into Documents/terminal-logs (handy for scan results). **Keep the screen on while an app runs** (same page) stops the screen from blanking during a long scan. **Hold a tab** to rename it, kill or restart its program, or close it. **Hold** on the text and drag to mark it, then tap **Copy** (also in the file viewer) or **Replace** (on the line you are typing: puts the copied text there instead). **Hold on empty space** for **Paste**. Grey background and yellow text ("Graphite Gold", picked from [the palette concepts](concepts/terminal-palettes.html)); while you type, a command the shell knows turns **blue** and an unknown one **red** (zsh syntax highlighting, installed automatically). A root session (`sudo -i`) shows `root` in green and `#` on its tab; `exit` closes the tab. ⋯ also has **Copy visible text**.
+Terminal apps open in Tapdeck's own terminal page (and the nav-bar **Terminal** button opens a shell there): colours, full-screen apps, tabs for several sessions, a touch key row (Esc, Tab, Ctrl, Alt, arrows), the on-screen keyboard (⌨), drag to scroll back. When a program ends: **Restart** or **Close**. ⋯ → **Open this in the desktop's terminal** for a normal one; System → Terminal settings → *Apps open in* switches all apps to the desktop's terminal.
 
 ### Command forms
 Any program by touch, without typing options. Tap **Command forms**, type a name (`tar`, `curl`, `ping` …): Tapdeck reads the program's own help and asks **one question at a time**. The answer is already filled in where there is one (what you used last time, or the program's usual value): **Next** (Enter) takes it, **Change** opens the control that fits (switch, list, number pad, files, network interfaces, keyboard), **Back** (Esc, Backspace) goes one question back. Then a card shows everything: tap a setting to change it, tap one with a **+** to add it, and **Run**. What you used before opens on that card right away. **All options** shows the whole form instead (remembered for that program), **Guided** goes back. The star keeps a form in **Favourites**.
@@ -135,21 +135,21 @@ tapdeck-ui alert "Finished"
 ```
 
 ### App page
-**Open** runs the menu entry in a terminal. **Advanced** on the app page: **Open with arguments…** (runs the tool's own program with what you type and remembers it, e.g. a menu entry `sh -c "nmap;$SHELL"` becomes `nmap <your arguments>`), **Run as root (sudo)**, and **Keep terminal open** for that app.
+**Open** runs the menu entry in Tapdeck's terminal (apps with a window of their own start directly). **Advanced** on the app page: **Open with arguments…** (runs the tool's own program with what you type and remembers it, e.g. a menu entry `sh -c "nmap;$SHELL"` becomes `nmap <your arguments>`), **Run as root (sudo)**, and **Keep terminal open** for that app.
 
-**Missing programs**: when an app prints that it needs something that is not installed ("Recommended app x was not found", "command not found", "No module named …"), a banner offers to **Install** it. The app page also shows a button when the app's package recommends or suggests extras you don't have. You tick what you want; the names come from the package lists of your system, never from a list in Tapdeck. Off: **System → Terminal → Offer missing programs**, or per app on that page.
+**Missing programs**: when an app prints that it needs something that is not installed ("Recommended app x was not found", "command not found", "No module named …"), a banner offers to **Install** it. The app page also shows a button when the app's package recommends or suggests extras you don't have. You tick what you want; the names come from the package lists of your system, never from a list in Tapdeck. Off: **System → Terminal settings → Offer missing programs**, or per app on that page.
 
 ### Favourites
 **Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use. **Hold a home tile** to move it (to the front, left, right) or hide it.
 
 ### Files tile
-Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures and USB drives. **Tap a file to look at it inside Tapdeck**: text files (also logs and configs without an extension) scroll with your finger, pictures fit the screen (tap for full size and drag to move; ‹ › go through the folder), songs and videos play with **mpv** inside Tapdeck's window (an Install mpv button appears if it's missing). **Hold** a file for the menu: **Copy** / **Move** (then open another folder, e.g. the USB stick, and tap **Paste here**; nothing is ever overwritten), **Open with app** (default app), **Edit in terminal** (nano, for text files), **Rename**, **Details**, **Move to trash** (the desktop's Trash, so you can restore it). **Advanced**: hidden files, sort by name / newest / largest, new folder, terminal here. On a USB drive an **Eject** button unmounts it and powers it down so it can be pulled safely.
+Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures and USB drives. **Tap a file to look at it inside Tapdeck**: text files (also logs and configs without an extension) scroll with your finger, pictures fit the screen (tap for full size and drag to move; ‹ › go through the folder), songs and videos play with **mpv** inside Tapdeck's window (an Install mpv button appears if it's missing). **Hold** a file for the menu: **Copy** / **Move** (then open another folder, e.g. the USB stick, and tap **Paste … here** or **Move … here**; nothing is ever overwritten), **Open with app** (default app), **Edit in terminal** (nano, for text files), **Rename**, **Details**, **Move to trash** (the desktop's Trash, so you can restore it). **Advanced**: hidden files, sort by name / newest / largest, new folder, terminal here. On a USB drive an **Eject** button unmounts it and powers it down so it can be pulled safely.
 
 ### Quick extras
 Quick settings has a **Screenshot** button (saved to `~/Pictures/Screenshots`). Wi-Fi → Advanced has **Test connection** (router, DNS, internet). The first start shows a short setup wizard; Look & feel → Advanced brings it back and has **Reset all settings**.
 
 ### Display (System → Display)
-**Brightness**: the GNOME extension **Soft Brightness Plus** when it is enabled (Tapdeck moves its dimming), else a real backlight via `brightnessctl` or sysfs, `kscreen-doctor` on KDE Wayland, DDC/CI monitors via `ddcutil`, or `xrandr` software dimming and **Keep screen on**. **Advanced**: **rotation** (normal, left, right, upside down; the touchscreen is turned with it) with a 12-second **Keep / turn back** countdown so a wrong choice fixes itself, and **turn the screen off after** 1–30 min. Rotation uses `xrandr` on X11 and `kscreen-doctor` on KDE Wayland; the screen-off timer is X11 only (`xset`).
+**Brightness**: the GNOME extension **Soft Brightness Plus** when it is enabled (Tapdeck moves its dimming), else a real backlight via `brightnessctl` or sysfs, `kscreen-doctor` on KDE Wayland, DDC/CI monitors via `ddcutil`, or `xrandr` software dimming. With the screen saver on **Never** (X11 only, `xset`) there are also **Keep screen on** and, under Advanced, **Turn the screen off after** 1–30 min. **Advanced**: **rotation** (normal, left, right, upside down; the touchscreen is turned with it) with a 12-second **Keep / turn back** countdown so a wrong choice fixes itself. Rotation uses `xrandr` on X11 and `kscreen-doctor` on KDE Wayland.
 
 ### The sudo password
 Anything that needs root asks for your password **inside Tapdeck** (with the on-screen keyboard). It is checked with `sudo -v`, kept **in memory only** until you quit (System → Power → Forget sudo password clears it), and passed to `sudo` on stdin. Wi-Fi changes are tried as your user first; Tapdeck only asks when NetworkManager refuses.
@@ -166,7 +166,7 @@ Four groups of big squares:
 |---|---|
 | **Connect and look** | Wi-Fi, Bluetooth, Display (brightness, screen saver, rotation), Look & feel (theme, colours, text size, tiles, sounds) |
 | **Device** | Update, Monitor, Power (shut down, sleep, lock, what the power button does), Startup (after login, on top, login screen, boot picture) |
-| **Apps and tools** | Terminal, Command forms, Reload app list, PocketTerm setup ([`setup.sh`](https://github.com/QWavey/Unofficial-Setup-Waveshare-PocketTerm35) with switches and a live check list) |
+| **Apps and tools** | Terminal settings, Command forms, Reload app list, PocketTerm setup ([`setup.sh`](https://github.com/QWavey/Unofficial-Setup-Waveshare-PocketTerm35) with switches and a live check list) |
 | **Help** | Notices, Shortcuts, Check keys & sound, About |
 
 **Smart** closes the terminal when the app ends normally, and keeps it open when the app failed or ended within 3 seconds, so you can read the error or usage text.
@@ -184,41 +184,42 @@ Preview mode checks the screens; hardware has to be tried on the PocketTerm. [do
 
 ## Install
 
-On the PocketTerm35, as your normal user (not root). The repository is private, so log in to GitHub once with the GitHub CLI (this also lets Tapdeck update itself later):
+On the PocketTerm35, as your normal user (not root). The [repository](https://github.com/QWavey/Tapdeck-version1) is public: you need no GitHub login and no token, also not for later updates. (A token only helps when GitHub limits the update checks: Update → Advanced → **GitHub token for Tapdeck updates**.)
 
 ```bash
-sudo apt update && sudo apt install -y git gh
-gh auth login                 # GitHub.com, HTTPS, login with a web browser
-gh repo clone QWavey/Tapdeck-version1 ~/Tapdeck-version1
+sudo apt update && sudo apt install -y git
+git clone https://github.com/QWavey/Tapdeck-version1 ~/Tapdeck-version1
 cd ~/Tapdeck-version1
 ./install.sh                  # app menu entry, starts after you log in
 ./install.sh --boot           # the same, plus full screen on top of everything
-./install.sh --extras         # also install optional helpers that are missing (brightnessctl, udisks2, iw, ...)
+./install.sh --no-deps        # don't install system packages (no sudo)
 ```
 
 **At boot** the login screen asks for your user and password as usual; right after you log in, Tapdeck opens. With `--boot` (or System → Startup → **Start at login and stay on top**) it opens full screen and stays on top; it steps aside while an app you opened is in front and comes back after. Automatic login (no password) exists only as an opt-in under System → Startup → Advanced and is off unless you turn it on.
 
 Test it in a window first: `~/.local/bin/tapdeck --windowed`. If something is off, `~/.local/bin/tapdeck --doctor` prints what it detected.
 
-The only system package it needs is `python3-tk`. The installer asks for sudo once to install it if it's missing. Everything else goes into your home folder:
+It needs `python3-tk`. The installer asks for sudo to add that and the helpers that are missing (`python3-pyte`, NetworkManager, `iw`, `bluez`, `brightnessctl`, `udisks2`, a screenshot tool, …) and a small udev rule for the power button. Tapdeck itself goes into your home folder:
 
 | Path | What |
 |---|---|
 | `~/.local/share/tapdeck/` | the app |
 | `~/.local/bin/tapdeck` | launcher |
+| `~/.local/bin/tapdeck-ui` | lets your own scripts ask with touch dialogs |
 | `~/.local/share/applications/tapdeck.desktop` | menu entry |
+| `~/Desktop/tapdeck.desktop` | Desktop icon |
 | `~/.config/autostart/tapdeck.desktop` | start at login (skip with `--no-autostart`) |
 | `~/.config/tapdeck/settings.json` | your settings |
 
 Update: in Tapdeck, Update → **Check for new Tapdeck updates**, or `cd ~/Tapdeck-version1 && git pull && ./install.sh`.
-Remove it with `./uninstall.sh` (`--purge` also deletes the settings).
+Remove it with `./uninstall.sh`. `--purge` also deletes the settings, the kept results and the scripts in `~/.local/share/tapdeck/scripts` (`~/Tapdeck` always stays).
 
 Run without installing: `python3 -m tapdeck` from this folder. Options: `--fullscreen`, `--windowed`, `--preview`, and `--doctor`, which prints what Tapdeck detects (desktop, terminal, Wi-Fi and monitor support, Bluetooth, brightness, audio, missing tools) without opening a window. Paste that output when reporting a problem.
 Full screen is automatic on screens up to 800 × 600 and on phones, so it fills the PocketTerm35 and opens as a 640 × 480 window on a bigger monitor.
 
 ## How "close the terminal, close the app" works
 
-Each launch writes a tiny script to `$XDG_RUNTIME_DIR/tapdeck/` (it deletes itself when done) and runs it as the terminal's command. The app is the terminal's foreground job, so closing the window sends it a hang-up and it exits. Apps that need root ask for your password in that terminal.
+In Tapdeck's terminal each program runs in its own tab; closing the tab hangs it up and it exits. In the desktop's terminal each launch writes a tiny script to `$XDG_RUNTIME_DIR/tapdeck/` (it deletes itself when done) and runs it as the terminal's command. The app is the terminal's foreground job, so closing the window sends it a hang-up and it exits. Apps that need root ask for your password in that terminal.
 
 What changed between versions: [CHANGELOG.md](CHANGELOG.md).
 
@@ -226,7 +227,7 @@ What changed between versions: [CHANGELOG.md](CHANGELOG.md).
 
 ```
 tapdeck/
-  app.py        window, pages, nav bar, search, System menu
+  app.py        window, status bar, nav bar, page changes, dialogs, background work
   ui.py         touch widgets: tiles, rows, buttons, line icons, drag/fling scrolling
   catalog.py    reads .desktop menu entries, builds categories, search
   terminal.py   picks a terminal per desktop, launches apps in it
@@ -236,7 +237,7 @@ tapdeck/
   device.py     PocketTerm, phone or something else; its name; camera hole
   floatkeys.py  the on-screen keyboard over other programs (X11, XTEST)
   volume.py     volume keys and their small bar
-  setupwrap.py  PocketTerm35 setup page and checks
+  setupwrap.py  PocketTerm setup page and checks
   pages_main.py home, lists, search, System pages
   pages_conn.py Wi-Fi, Bluetooth and Update pages
   net.py        Wi-Fi backend (nmcli, iw), monitor mode
@@ -265,9 +266,39 @@ tapdeck/
   screen.py     brightness, rotation, screen blanking
   monitor.py    CPU, memory, disk, network readings, processes
   pages_extra.py Monitor and Display pages
-tests/          parsing tests: python -m unittest discover -s tests
-data/           menu entry and icon
-concepts/       the six layout concepts (open variants.html in a browser)
+  pages_term.py the Terminal page; term.py: the terminal behind it
+  pages_viewer.py text, pictures, songs and videos inside Tapdeck
+  pages_pkgs.py Update → Packages
+  pages_missing.py offers the programs an app lacks
+  pages_diag.py Check keys & sound
+  popup.py      floating Wi-Fi and Bluetooth windows
+  switcher.py   list of open windows and tabs; windows.py: asks the desktop for them
+  cover.py      screen saver, lock screen, power button window
+  idle.py       how long nobody touched the device
+  pam.py        checks the login password
+  powerbutton.py the device's power button
+  guard.py      desktop settings changed only while Tapdeck runs
+  bars.py       hides the KDE and XFCE panels
+  cool.py       Keep cool
+  fan.py        fan speed and profiles
+  perf.py       Power saver / Balanced / Performance
+  hotplug.py    plug-in notices
+  sound.py      tap and typing sounds
+  osk.py        the desktop's own on-screen keyboard on/off
+  appicons.py   app pictures from the icon theme
+  startup.py    automatic login, edge swipes, GNOME extension
+  logintheme.py the Tapdeck login screen
+  bootsplash.py the boot picture
+  rescue.py     Ctrl+Alt+R and the watchdog
+  selfupdate.py updates of Tapdeck itself
+  whatsnew.py   What's new after an update
+  wizard.py     setup wizard
+  doctor.py     tapdeck --doctor
+  preview_apps/, preview_help/ sample data for --preview
+  _vendor/      bundled pyte
+tests/          all tests: python tests/run_all.py
+data/           menu entry, icon, login screens, boot picture, GNOME extension
+concepts/       layout concepts (variants.html) and terminal colours (terminal-palettes.html)
 ```
 
 ## Requirements

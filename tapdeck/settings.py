@@ -64,7 +64,7 @@ DEFAULTS = {
     "bars_in_apps": False,     # GNOME: the desktop's bars are back while an app is in front of Tapdeck
     "shift_enter": True,       # Shift+Enter shows the open windows (switcher.py), on GNOME from every app
     "kiosk": "",               # who switched the GNOME extension on: "" | on_top | user | off (see startup.py)
-    "github_token": "",        # only needed while the repository is private and gh is not logged in
+    "github_token": "",        # only against GitHub's limit on requests
     "forms": [],               # saved command forms: {"name", "tool", "sub", "values", "root", "cwd"}
     "form_last": {},           # program -> the values its form had when it ran last (never passwords)
     "form_mode": {},           # program -> "all": its form opens with all options (else step by step)
