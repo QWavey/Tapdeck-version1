@@ -294,7 +294,7 @@ class TapTests(unittest.TestCase):
         x, y = w.winfo_width() // 2, w.winfo_height() // 2
         for ev in ("<ButtonPress-1>", "<ButtonRelease-1>"):
             w.event_generate(ev, x=x, y=y, rootx=w.winfo_rootx() + x, rooty=w.winfo_rooty() + y)
-        self.pump(0.4)
+        self.pump(0.5)                      # (what this opened takes no tap for 0.4 s: ui.arm)
 
     def test_taps_that_rebuild_the_screen(self):
         from tapdeck.pages_main import SysTile
