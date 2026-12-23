@@ -358,6 +358,10 @@ class FormFixTests(FormBase):
         app.go("forms", direction=0)
         self.pump(0.5)
         page = app.current_page
+        for _ in range(100):                        # laid out, also on a busy computer
+            if page.rows()[0].winfo_ismapped():
+                break
+            self.pump(0.1)
         page.mark(1)
         self.assertEqual(page.marked().label, "Favourites")
         page.mark(-1)
