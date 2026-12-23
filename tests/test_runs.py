@@ -58,6 +58,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(runs.redact("my big\nsecret!", ["my big secret"]), "•••!", "the space at the edge is not in the text")
         self.assertEqual(runs.redact("a b", ["      "]), "a b")
         self.assertIn("hunter22", runs.secrets(spec_of(HELP), {"-p": "me:hunter22"}), "printed without the name in front")
+        self.assertIn("two words", runs.secrets(spec_of(HELP), {"-p": "me 'two words'"}), "name and password in one field")
 
     def test_plain_reasons(self):
         for text, want in (("socket: Operation not permitted", "root"), ("You must be root to run this", "root"),

@@ -11,7 +11,7 @@ import time
 import tkinter as tk
 
 from .uicli import KINDS, LIMIT, is_number
-from .ui import Button, ScrollArea, arm
+from .ui import Button, Pressable, ScrollArea, arm
 
 MAX_TEXT = 4000                    # characters of a question; the dialog scrolls
 QUIET = 1.0                        # seconds without a tap or key before a question opens
@@ -186,7 +186,8 @@ class Asker:
         if not self.queue or self.now:
             return
         # never under fingers that are busy with something else: they would answer it unread
-        if app.overlay is not None or app.cover.open() or time.monotonic() - app._last_touch < QUIET:
+        if app.overlay is not None or app.cover.open() or time.monotonic() - app._last_touch < QUIET or \
+                Pressable.gestures and Pressable.gestures.start is not None:         # (a finger rests on the screen)
             self.job = app.root.after(300, self.next)
             return
         req, run, answer = self.queue.pop(0)

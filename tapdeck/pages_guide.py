@@ -382,6 +382,8 @@ class GuidePage(FormPage):
 
     @staticmethod
     def value_note(what, v, kept):
+        if what.get("secret"):
+            return "as last time" if kept else ""
         if isinstance(v, list) and len(v) > 1:
             return ", ".join(map(str, v))
         if what["kind"] in ("file", "folder") and isinstance(v, (str, list)):

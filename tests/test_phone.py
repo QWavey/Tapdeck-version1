@@ -461,7 +461,9 @@ class PhoneTests(Phone):
                 typed.append("closed")
         f = a.float_keys
         f.make, f.keys = Keys, None
-        self.addCleanup(lambda: (vars(a).update(_aside=False), f.stop(), vars(f).update(make=floatkeys.XKeys, keys=None)))
+        has, a._has_focus, a._focused = a._has_focus, lambda: True, True          # (Tapdeck is in front, whatever this desktop does)
+        self.addCleanup(lambda: (vars(a).update(_aside=False, _has_focus=has), f.stop(),
+                                 vars(f).update(make=floatkeys.XKeys, keys=None)))
         return a, f, typed
 
     def tap(self, text, icon=None):
@@ -471,6 +473,16 @@ class PhoneTests(Phone):
         k.event_generate("<ButtonPress-1>", x=5, y=5)
         k.event_generate("<ButtonRelease-1>", x=5, y=5)
         self.pump(0.2)
+
+    def test_button_over_a_window_nobody_announced(self):
+        a, f, _ = self.fake_keys()
+        a._has_focus = lambda: False                               # a slow app, or one started in the terminal
+        a._lost_focus()
+        self.wait(lambda: f.kind == "button")
+        a._has_focus = lambda: True
+        a._aside_until = 0
+        a._regain_top()
+        self.wait(lambda: f.win is None)
 
     def test_types_into_the_other_program(self):
         a, f, typed = self.fake_keys()

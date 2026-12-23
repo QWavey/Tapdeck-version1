@@ -50,8 +50,9 @@ class XKeys:
 
     def close(self):
         """The spare keys are empty again."""
-        for code in self.spare.values():
-            self._set(code, 0)
+        for sym, code in self.spare.items():
+            if self.x.XkbKeycodeToKeysym(self.dpy, code, 0, 0) == sym:      # (a new layout may use this key itself)
+                self._set(code, 0)
         self.x.XSync(self.dpy, 0)
         self.x.XCloseDisplay(self.dpy)
 
@@ -93,6 +94,8 @@ class XKeys:
             for level in (0, 1):
                 if self.x.XkbKeycodeToKeysym(self.dpy, code, group, level) == sym:
                     return code, level == 1
+        if sym in self.spare and code != self.spare[sym]:
+            self.spare, self.free = {}, None               # another layout was loaded: the spare keys are empty again
         # not in this layout, or only with AltGr: a key that means nothing gets this character
         if sym not in self.spare:
             if self.free is None:
@@ -172,7 +175,8 @@ class FloatKeys:
     def update(self):
         """The button is there only while another program is in front."""
         app = self.app
-        show = self.wanted() and getattr(app, "_aside", False) and not app.cover.open() and \
+        away = getattr(app, "_aside", False) or not getattr(app, "_focused", True)
+        show = self.wanted() and away and not app.cover.open() and \
             not getattr(app, "_closing", False) and self.available()
         if not show:
             self._drop()

@@ -82,6 +82,8 @@ class Tapdeck(MainPages):
         self.touched()
         root.bind_all("<ButtonPress>", self.touched, add="+")
         root.bind_all("<KeyPress>", self.touched, add="+")
+        root.bind_all("<B1-Motion>", self.touched, add="+")
+        root.bind_all("<ButtonRelease>", self.touched, add="+")
         self.icons = appicons.Icons(self)
         self.reload_apps()
         self.build()
@@ -242,7 +244,7 @@ class Tapdeck(MainPages):
             was, self._aside = getattr(self, "_aside", False), False     # you came back to Tapdeck
             if was:
                 self._back_again()
-                self.float_keys.update()
+            self.float_keys.update()
         if self.s["on_top"] and time.monotonic() > getattr(self, "_aside_until", 0):
             try:
                 self.root.attributes("-topmost", True)
@@ -374,7 +376,11 @@ class Tapdeck(MainPages):
         so its top bar shows. Check again in a moment and take the focus back at once."""
         if not self._has_focus():
             self._left = True
-        self.root.after(200, lambda: setattr(self, "_focused", self._has_focus()))
+
+        def settled():
+            self._focused = self._has_focus()
+            self.float_keys.update()             # (also over a window that nobody announced)
+        self.root.after(200, settled)
         if self.s["on_top"] and getattr(self, "_want_full", False) and not getattr(self, "_aside", False):
             if not getattr(self, "_refocus_job", None):
                 self._refocus_job = self.root.after(200, self._refocus)
