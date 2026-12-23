@@ -29,7 +29,7 @@ Every page shows the one or two things you usually want, as big buttons and swit
 **Swipe up from the bottom bar** or press **Shift+Enter**: every open window and every running terminal tab as a big card. Tap one to go there, **X** closes it (apps ask about unsaved work themselves, a terminal tab asks first), **Close all** asks once. With the keyboard: arrows, Enter, Delete closes, Esc.
 - **GNOME**: works from inside other apps too, with Shift+Enter or a swipe up on the gold pill (through the *Tapdeck kiosk* extension, so after the next login). Some apps use Shift+Enter for a new line: **Startup → Advanced → Shift+Enter shows open windows** switches it off.
 - **XFCE and other X11 desktops**: needs `wmctrl` (the installer adds it). **KDE on Wayland**: when KWin doesn't tell, the list shows only terminal tabs and says so.
-- **Alt+Tab** does nothing while Tapdeck fills the screen (GNOME; XFCE in on-top mode). It is back when Tapdeck is closed.
+- **Alt+Tab** does nothing while Tapdeck fills the screen (GNOME; XFCE in on-top mode). It is back when Tapdeck is closed, on XFCE also while an app is in front. On KDE and XFCE in on-top mode a small house at the right edge of an app leads back to Tapdeck (push it up or down when it covers something).
 
 ### On a phone
 Tapdeck also runs on phones and other upright screens (made for *PocketTerm OS*: X11 with Openbox, `XDG_CURRENT_DESKTOP=PTOS`).
@@ -43,7 +43,7 @@ Tapdeck also runs on phones and other upright screens (made for *PocketTerm OS*:
 - **Sounds**: a soft click on every tap and on Enter, a lighter tick for the arrow keys, and a short chime while you move the volume slider so you hear the new level (Look & feel → Tap sound: off / soft / medium / loud). **Typing sounds** for the real and the on-screen keyboard, different for letters, space, backspace, Enter and Caps Lock, have their own switch (they are as loud as the tap sound, so silent when that is off).
 - **Power button**: press it and Tapdeck asks **Shut down / Sleep / Reboot**, with **Remember my decision** (System → Power changes it later). While the screen is off it only wakes it. The installer adds a small udev rule so the person at the screen may read that button; the desktop's own "powers off in 60 seconds" window comes back when Tapdeck is closed.
 - **Screen saver and lock screen**: a big clock that moves every minute, then the screen turns off (System → Display: after 2–30 minutes or never, with or without password). **Power → Lock screen** always asks for your login password. It keeps other people off the device in daily life; it is no protection against someone who can restart it.
-- The desktop's own **on-screen keyboard** can be turned off (wizard, or Look & feel) and back on.
+- The desktop's own **on-screen keyboard** can be turned off (wizard, or Look & feel) and back on. On GNOME it then doesn't open by itself after a touch either, as long as Tapdeck is in front.
 - **Power → Advanced → Really power off (Pi 5)**: if Shut down only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown. The first **Shut down** on a Pi 5 asks once whether to do that; it shuts down whatever you answer.
 - **Low battery**: a notice at 15 %, and at 5 % one with a Shut down button (again after charging).
 - **Missed a notice?** System → **Notices** lists the last ones with their times.
