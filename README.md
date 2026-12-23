@@ -90,7 +90,7 @@ One button runs `apt update && apt full-upgrade -y && apt autoremove -y && apt c
 - **Packages**: every package with a newer version, installed → new, with its own **Install** button; search in it, tap one for its description and size.
 - The page lists the commands behind **Update now** in order: `sudo apt update`, `sudo apt full-upgrade -y`, `sudo apt autoremove -y`, `sudo apt clean`, and a reboot only when the update needs one (it asks; **Advanced → Reboot by itself when needed** does it after 30 seconds). `dist-upgrade` is the same as `full-upgrade`, so it runs once.
 - Offline? The page says **No internet connection** and offers Open Wi-Fi.
-- **Check automatically** (Advanced, on by default): every 3 hours a notice when a new Tapdeck version or system updates are available. **Install Tapdeck updates automatically** (Advanced, off by default) installs new versions in the background and offers Restart.
+- **Check automatically** (Advanced, on by default): every 3 hours a notice when a new Tapdeck version or system updates are available. **Install Tapdeck updates automatically** (Advanced, off by default) installs new versions in the background and offers Restart. If the installer reported a problem or new packages are needed, the notice says so and offers the visible install.
 - **Only check** only refreshes the package lists and shows what would be upgraded (old → new version).
 - When an update needs a reboot, a banner with **Reboot** appears.
 - **Advanced**: full upgrade or safe upgrade (never removes packages), autoremove on/off, cache cleaning on/off, and **Repair interrupted installs** (`dpkg --configure -a`, then `apt -f install`).

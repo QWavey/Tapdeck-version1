@@ -1898,7 +1898,16 @@ class Tapdeck(MainPages):
 
         def done(res):
             self._auto_installing = False
-            if isinstance(res, str):
+            missing = getattr(res, "problems", ())
+            if isinstance(res, str) and missing:
+                self._auto_installed = tag
+
+                def finish():                    # the same install where you can see it, with your password
+                    self.go("update")
+                    self.current_page._tapdeck_install(tag)
+                self.notify(f"Tapdeck {tag} is installed, but not everything worked: {'; '.join(missing)[:130]}",
+                            "Install", finish, seconds=20)
+            elif isinstance(res, str):
                 self._auto_installed = tag
                 self.notify(f"Tapdeck {tag} is installed. Restart to use it.", "Restart",
                             lambda: self._unless_copying("Restart Tapdeck", "Restart", self._restart), seconds=20)

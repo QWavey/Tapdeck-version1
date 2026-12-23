@@ -351,6 +351,21 @@ class WatchTests(unittest.TestCase):
             s.kill()
 
 
+class SilentInstallTests(unittest.TestCase):
+    OK, FAIL, INFO = "\x1b[97m[\x1b[92m  OK  \x1b[97m]\x1b[0m ", "\x1b[97m[\x1b[91m FAIL \x1b[97m]\x1b[0m ", "\x1b[97m[\x1b[93m .... \x1b[97m]\x1b[0m "
+
+    def test_reads_what_the_installer_says(self):
+        from tapdeck.selfupdate import problems
+        self.assertEqual(problems(f"Tapdeck install\n{self.OK}python3\n{self.INFO}login screen (up to a minute)\n"), [])
+        self.assertEqual(problems(f"{self.OK}icon\n{self.FAIL}could not place the Desktop icon\n"
+                                  f"{self.INFO}missing, not installed because of --no-deps: wmctrl python3-pil\n"),
+                         ["could not place the Desktop icon", "needs wmctrl, python3-pil"])
+
+    def test_the_installer_says_it_like_that(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "install.sh"), encoding="utf-8") as fh:
+            self.assertIn("not installed because of --no-deps:$WANT", fh.read())
+
+
 class TabTests(AppTests):
     def tabs(self):
         return {w.text: w.pal["acc"] for w in self.app.current_page.top.winfo_children() if getattr(w, "on_long", None)}
@@ -389,6 +404,26 @@ class TabTests(AppTests):
         self.assertEqual((a.stack[-1][0], len(a.sessions)), ("terminal", 1), "the same tab again")
         a.term_close(a.sessions[0])
         self.assertEqual(a.update_job.state, "running")
+
+
+class SilentInstallNoticeTests(AppTests):
+    def test_offers_the_visible_install(self):
+        from tapdeck.pages_conn import UpdatePage
+        from tapdeck.selfupdate import Installed
+        a, said = self.app, []
+        here = Installed("/x")
+        here.problems = ["needs wmctrl"]
+        a.selfupdate.install_release = lambda *x: here
+        self.addCleanup(a.selfupdate.__dict__.pop, "install_release")
+        with mock.patch.object(a, "notify", lambda *x, **k: said.append(x)), mock.patch("tapdeck.selfupdate.load_all_parts"), \
+                mock.patch.object(UpdatePage, "_tapdeck_install") as install:
+            a._auto_install("v9.9.9")
+            self.wait(lambda: said)
+            self.assertIn("needs wmctrl", said[0][0])
+            self.assertEqual(said[0][1], "Install")
+            said[0][2]()
+            install.assert_called_once_with("v9.9.9")
+        a._auto_installed = None
 
 
 class RealOffSettingTests(AppTests):

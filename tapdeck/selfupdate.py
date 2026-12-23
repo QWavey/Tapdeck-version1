@@ -215,8 +215,25 @@ def cleanup(src):
         shutil.rmtree(work, ignore_errors=True)
 
 
+class Installed(str):
+    """The install folder. problems: what the installer could not do."""
+    problems = ()
+
+
+def problems(out):
+    """What went wrong according to the installer, though it went through: its [FAIL] lines, and the programs that
+    this version needs (it can't install them where nobody can type the password)."""
+    lines = re.sub(r"\x1b\[[\d;]*m", "", out).splitlines()
+    found = [line.split("]", 1)[1].strip() for line in lines if re.match(r"\[\s*FAIL\s*\]", line)]
+    for line in lines:
+        m = re.search(r"not installed because of --no-deps:\s*(\S.*)", line)
+        if m:
+            found.append("needs " + ", ".join(m.group(1).split()))
+    return found
+
+
 def install_release(tag, token=None, log=print):
-    """Download `tag`, run its install.sh as the user. Returns the install folder."""
+    """Download `tag`, run its install.sh as the user. Returns the install folder (Installed)."""
     if os.name != "posix":
         raise UpdateError("installing works on the PocketTerm (Linux) only")
     work = tempfile.mkdtemp(prefix="tapdeck-update-")
@@ -241,7 +258,9 @@ def install_release(tag, token=None, log=print):
             raise UpdateError("The installer took too long and was stopped.") from None
         if r.returncode != 0:
             raise UpdateError((r.stdout + r.stderr).strip()[-300:] or "install.sh failed")
-        return os.path.expanduser("~/.local/share/tapdeck")
+        done = Installed(os.path.expanduser("~/.local/share/tapdeck"))
+        done.problems = problems(r.stdout)
+        return done
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
