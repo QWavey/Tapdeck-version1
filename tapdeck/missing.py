@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from . import catalog
 from .privileged import PARSE_ENV
+from .updater import LEAVE_SESSION
 
 # ---------------------------------------------------------------- what a program printed
 HEAD_BYTES = 64 * 1024       # the start of the output, about the first few hundred lines
@@ -88,6 +89,8 @@ RULES = [(re.compile(rx, re.I if ci else 0), kind) for rx, kind, ci in (
     (rf"possible package name\s*:?\s*(?P<n>{NAME})", "package", 1),
 )]
 PERL = re.compile(r"Can't locate (\w+(?:/\w+)*)\.pm in @INC")
+# Node's own words for a module that npm brings: a Python package of the same name would not help
+NODE = re.compile(r"Cannot find (?:module|package) '[^']+'")
 RUBY = re.compile(r"cannot load such file -- ([\w-]+)(?:/\S*)? \(LoadError\)")
 
 NOT_THERE = (r"(?P<v>(?:is |are |was |were |has |have |does )?not (?:been |currently |yet |properly )?"
@@ -201,6 +204,8 @@ def find(text):
             continue
         line = re.sub(r"\b(is|are|was|were|could|does|has|have)n['’]t\b", r"\1 not", line)
         line = re.sub(r"\b(it)['’]s\b", r"\1 is", line)
+        if NODE.search(line):
+            continue
         if any(_rule(rx, kind, line, lines, i, add) for rx, kind in RULES):
             continue
         m = PERL.search(line)
@@ -266,9 +271,12 @@ def _rule(rx, kind, line, lines, i, add):
     return True
 
 
+CLOSING = re.compile(r"\s*[A-Z][a-z]+(?: [a-z]+)*(?:\.+|!+|…)")             # "Aborting." right after a list
+
+
 def _below(lines, i):
     """A list with one name per line: ([(name, its line)], where it ends)."""
-    out, start = [], i
+    out, start, indented = [], i, False
     while i < len(lines) and i < start + 60:
         line = lines[i].rstrip()
         if not line.strip():
@@ -276,6 +284,9 @@ def _below(lines, i):
                 break
             i += 1
             continue
+        if out and (indented and not line[0].isspace() or CLOSING.fullmatch(line)):
+            break
+        indented = indented or not out and line[0].isspace()
         m = ITEM.match(line)
         if m:
             if not HAVE.match(re.sub(r"^\s*(?:\.{2,}|[-:=>\[(]+)\s*", "", m.group("r"))) and _name(m.group("n"), ""):
@@ -532,39 +543,47 @@ def program_file(app, which=shutil.which):
 
 
 # ---------------------------------------------------------------- installing
-# The install itself runs in the background and writes to a file; what Tapdeck shows is only a look at that
-# file. So nothing stops dpkg halfway when Tapdeck is closed meanwhile. --no-remove: adding a program must
-# never take another one away.
+# The install itself runs in the background, outside of the desktop's session, and writes to a file; what Tapdeck
+# shows is only a look at that file. So nothing stops dpkg halfway when Tapdeck is closed or you log out meanwhile.
+# install.pid is for the Tapdeck that starts next (updater.installing).
 SCRIPT = r"""
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l APT_LISTCHANGES_FRONTEND=none UCF_FORCE_CONFFOLD=1
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 O="-o APT::Status-Fd=1 -o DPkg::Lock::Timeout=300 -o Acquire::Retries=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+HOW="@HOW@"
 D=${TAPDECK_RUN_DIR:-/run/tapdeck}
-mkdir -p "$D" && L=$(mktemp "$D/install.XXXXXX") || exit 1
+mkdir -p "$D" && chmod 755 "$D" && L=$(mktemp "$D/install.XXXXXX") || exit 1
+export O HOW D L
 trap '' HUP
-work() {
-    apt-get $O --no-remove -y install "$@" && return 0
+@LEAVE_SESSION@
+steps() {
+    echo $$ > "$D/install.pid"; chmod 644 "$D/install.pid"
+    trap '[ "$(cat "$D/install.pid" 2>/dev/null)" != $$ ] || rm -f "$D/install.pid"' EXIT
+    apt-get $O $HOW -y install "$@" && return 0
     rc=$?
     # the package lists are older than what the servers have now: fetch them once, then try again
     grep -qiE 'unable to locate package|no installation candidate|404 +not found' "$L" || return $rc
     echo "@@REFRESH"
-    apt-get $O update || return $?
-    echo "@@TRY 2"
-    apt-get $O --no-remove -y install "$@"
+    # (one broken extra source is an error here, although all the others were refreshed: try again in any case)
+    apt-get $O update && echo "@@TRY 2"
+    apt-get $O $HOW -y install "$@"
 }
+# all of these become the next one: it stays the process that this script waits for
+work() { exec setsid $SCOPE bash -c "$(declare -f steps)"'; steps "$@"' tapdeck-install "$@"; }
 work @PACKAGES@ </dev/null >"$L" 2>&1 &
 tail -n +1 -f --pid=$! "$L"
 wait $!; rc=$?
 rm -f "$L"
 exit $rc
-"""
+""".replace("@LEAVE_SESSION@", LEAVE_SESSION)
 
 
-def install_script(packages):
-    bad = [p for p in packages if not PACKAGE.fullmatch(p)]
+def install_script(packages, how="--no-remove"):
+    """how: one more option for apt-get. --no-remove: adding a program must never take another one away."""
+    bad = [p for p in packages if not re.fullmatch(PACKAGE.pattern + "(:[a-z0-9]+)?", p)]        # name or name:arm64
     if bad or not packages:
         raise ValueError(f"not a package name: {bad}")
-    return SCRIPT.replace("@PACKAGES@", " ".join(packages))
+    return SCRIPT.replace("@HOW@", how).replace("@PACKAGES@", " ".join(packages))
 
 
 class InstallJob:
