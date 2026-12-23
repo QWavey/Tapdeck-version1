@@ -9,7 +9,7 @@ import tkinter as tk
 
 from . import anim, cliform, scripts
 from .pages_form import WARN, FormPage, cut, describe, naming, wrap
-from .ui import Button, Pressable, ScrollArea, draw_icon, round_rect, switch_off
+from .ui import Button, Pressable, ScrollArea, arm, draw_icon, round_rect, switch_off
 
 COMMON = 3                 # optional settings that are asked; more of the usual ones wait on the card
 OFFERED = 8                # settings on the card that are not used yet
@@ -82,7 +82,7 @@ def questions(spec, values, brief=()):
     Returns (asked, offered): offered are more of the common settings, for the card."""
     ways = spec["usages"]
     usage = min(int(values.get(cliform.USAGE) or 0), len(ways) - 1)
-    args, main, rest = cliform.arrange(spec, usage, values, brief)
+    args, main, rest = cliform.arrange(spec, usage, None, brief)       # (never by what is set: a question would vanish when it is switched off)
     must = ways[usage]["set"]
     asked = [{"id": cliform.USAGE, "kind": "usage", "repeat": False, "name": "Way to use it"}] if len(ways) > 1 else []
     asked += [o for o in main if o["id"] in must and must[o["id"]] is None]
@@ -145,7 +145,7 @@ class Chip(Pressable):
         self.name = cut(name if state != "off" else "+ " + name, app.f_small, 220)
         self.title = self.name
         self.value = cut(value, app.f_bold, 300) if value else ""
-        m = lambda f, t: int(app.root.tk.call("font", "measure", f, t))  # noqa: E731
+        m = lambda f, t: int(app.root.tk.call("font", "measure", f, "-displayof", app.root._w, t))  # noqa: E731  (see _measure)
         self.split = m(app.f_small, self.name)
         self.wide = 2 * self.PAD + self.split + (8 + m(app.f_bold, self.value) if self.value else 0)
         super().__init__(master, command=command, on_long=on_long, width=self.wide, height=46)
@@ -183,6 +183,7 @@ class GuidePage(FormPage):
         if not given:
             self.st["values"] = self.start_values()
             self.st["kept"] = dict(self.values())       # for "as last time"
+        self.ready_values()
         if self.st.get("step") is None:
             known = self.saved or given or self.last_key() in self.app.s["form_last"] or not self.asked()
             self.st["step"] = CARD if known and not cliform.missing(spec, self.values()) else 0
@@ -248,8 +249,10 @@ class GuidePage(FormPage):
         """A value changed."""
         if self.simple:
             FormPage.update(self)
-        else:
-            self.show()
+            return
+        self.show()
+        if self.view == "card":
+            arm(self.area.inner)                     # the chips changed places
 
     def fill(self):
         """(pages_form.py asks for this after another way to use it was chosen)"""
@@ -417,7 +420,7 @@ class GuidePage(FormPage):
 
     def more(self):
         """The full form, for now. (The button "All options" on a question is the one that is remembered.)"""
-        self.st.update(mode="all", scroll=0.0, open=False)
+        self.st.update(mode="all", scroll=0.0, open=False, from_card=True)
         self.app.refresh()
 
     def show_card(self):

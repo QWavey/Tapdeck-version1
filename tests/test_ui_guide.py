@@ -146,6 +146,76 @@ class GuideTests(GuideBase):
         self.press("Run")
         self.assertEqual((pg.view, pg.current()["id"]), ("ask", "url"), "what is missing is asked")
 
+    def test_more_options_and_back_keeps_the_answers(self):
+        app = self.app
+        pg = self.open("curl")
+        pg.set("url", "https://example.com")
+        pg.move("card")
+        self.press("More options")
+        self.pump(0.3)
+        self.assertFalse(hasattr(app.current_page, "view"))
+        app.back()
+        self.pump(0.3)
+        self.assertEqual((app.current_page.view, app.current_page.values()), ("card", {"url": "https://example.com"}))
+
+    def test_switching_off_stays_on_the_question(self):
+        pg = self.open("tar")
+        first = [q["id"] for q in pg.asked()]
+        pg.set("-v", True)
+        pg.set("-x", True)
+        self.assertEqual([q["id"] for q in pg.asked()], first, "what is set does not change what is asked")
+        pg.move("card")
+        self.assertIn("Verbose", " ".join(self.chips()))
+        pg.move(1)
+        pg.set("-c", True)
+        pg.set("-c", False)
+        self.assertEqual(pg.current()["id"], "-c")
+
+    def test_double_taps(self):
+        app = self.app
+        pg = self.open("curl")
+        pg.set("url", "x")
+        pg.move("card")
+        self.chips()["+ Silent"].command()
+        self.assertTrue(all(c.armed_at > time.monotonic() for c in self.chips().values()), "they changed places")
+        from tapdeck.ui import Row
+        pg.set("-o", ["/a", "/b"])
+        pg.ask_file(dict(pg.by_id("-o"), many=True), "Output")
+        self.assertTrue(all(r.armed_at > time.monotonic() for r in self._all(app.overlay) if isinstance(r, Row)))
+        app.close_overlay()
+
+    def test_a_text_that_looks_like_an_option_of_tk(self):
+        from tapdeck import cliform
+        from tapdeck.pages_form import cut, wrap
+        pg = self.open("ping")
+        pg.set("destination", "-d")
+        pg.set(cliform.EXTRA, "-displayof")
+        pg.move("card")
+        self.assertEqual(self.chips()["Destination"].value, "-d")
+        self.assertEqual((cut("-d", self.app.f_bold, 200), wrap("-di", self.app.f_bold, 200)), ("-d", ["-di"]))
+        from tapdeck.quick import clip_text
+        self.assertEqual(clip_text(self.app.root, "-d", self.app.f_bold, 100), "-d")
+
+    def test_delete_a_saved_form_leaves_it(self):
+        app = self.app
+        app.s.set("forms", [{"name": "mine", "tool": "curl", "sub": [], "values": {"url": "x"}}])
+        for how in ("chip", "walked", "all"):
+            app.s.set("forms", [{"name": "mine", "tool": "curl", "sub": [], "values": {"url": "x"}}])
+            app.home()
+            self.pump(0.3)
+            pg = self.open("curl", saved="mine")
+            if how == "chip":
+                pg.move("card", edit="url")
+            elif how == "walked":
+                pg.st["walked"] = True
+            else:
+                pg.more()
+                self.pump(0.3)
+                pg = app.current_page
+            pg.delete()
+            self.pump(0.3)
+            self.assertEqual((app.stack[-1][0], app.s["forms"]), ("home", []), how)
+
     def test_number_pad(self):
         import tkinter as tk
         app = self.app
@@ -236,6 +306,80 @@ class RunTests(GuideBase):
         self.assertEqual(app.current_page.head.cget("text"), "Failed (code 2)")
         self.press("Run as root")
         self.assertTrue(app.runs[-1].sess.command.startswith("sudo ping"))
+
+    def test_enter_at_the_very_end_does_not_start_it_again(self):
+        app = self.app
+        self.card()
+        run = self.start()
+        run.sess.alive = False                        # it has ended, Tapdeck does not know yet
+        self.assertTrue(key(app, "Return", "\r"))
+        self.pump(0.2)
+        self.assertEqual(len(app.runs), 1)
+        run.sess.alive = True
+        self.end(run)
+
+    def test_the_end_leaves_the_keyboard_to_a_dialog(self):
+        app = self.app
+        self.card()
+        run = self.start()
+        app.ask_text("Name", "", lambda t, d: None)
+        said = []
+        with mock.patch.object(app.root, "focus_set", lambda: said.append(1)):
+            self.end(run)
+        self.assertEqual(said, [])
+        app.close_overlay()
+
+    def test_change_has_the_settings_of_that_run(self):
+        app = self.app
+        self.card(destination="host-a")
+        first = self.start()
+        self.end(first, 2, "Operation not permitted\r\n")
+        self.press("Run as root")
+        self.end(app.runs[-1], 1)
+        self.press("Change")
+        self.pump(0.4)
+        self.assertTrue(app.current_page.command().startswith("sudo ping"))
+        app.current_page.set("destination", "host-b")
+        app.go("run", n=first.id)
+        self.pump(0.3)
+        app.run_change(first)
+        self.pump(0.4)
+        self.assertEqual(app.current_page.command(), "ping host-a")
+
+    def test_saved_output_and_root_know_the_password(self):
+        app = self.app
+        folder = app.script_folders()[0]
+        os.makedirs(folder)
+        with open(os.path.join(folder, "p.sh"), "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n# Title: P\n# Ask: PW | Password? | password\n")
+        pg = self.open(os.path.join(folder, "p.sh"))
+        pg.set("PW", "hunter22")
+        got = []
+        real = app.term_new
+        app.term_new = lambda *a, **k: (got.append(k.get("env")), real(*a, **k))[1]
+        run = self.start()
+        with run.sess.lock:
+            run.sess.stream.feed(b"it is hunter22\r\n")
+        app.current_page._save()
+        docs = os.path.join(app.files_backend.home(), "Documents")
+        saved = [f for f in os.listdir(docs) if f.startswith("tapdeck-P")]
+        with open(os.path.join(docs, saved[0]), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("it is •••", text)
+        self.end(run)
+        app.go("terminal")
+        self.pump(0.3)
+        app.current_page._elevate()
+        self.pump(0.3)
+        self.assertEqual((app.stack[-1][0], got), ("run", [{"PW": "hunter22"}] * 2))
+        self.assertIn("sudo --preserve-env=PW", app.runs[-1].sess.command)
+        # "Start again" after an install, when its tab is gone
+        self.end(app.runs[-1])
+        last = app.runs[-1].sess
+        app.term_close(last)
+        app.missing_restart(last)
+        self.pump(0.3)
+        self.assertEqual((app.stack[-1][0], got[-1]), ("run", {"PW": "hunter22"}))
 
     def test_missing_programs_are_offered_on_the_run_screen(self):
         app = self.app
@@ -393,6 +537,38 @@ class ListTests(GuideBase):
         self.press("Run anyway")
         self.assertEqual(len(app.runs), 1)
 
+    def test_yes_by_default(self):
+        app = self.app
+        folder = app.script_folders()[0]
+        os.makedirs(folder)
+        path = os.path.join(folder, "copy-all.sh")
+        head = "#!/bin/sh\n# Title: Backup\n# Ask: NAME | Name? | text | x\n"
+        ask = "# Ask: DRY | Only pretend? | yes/no | yes\n"
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(head + ask)
+        pg = self.open(path)
+        pg.move(1)
+        self.assertEqual((pg.value_box.text, pg.value_box.note), ("Yes", ""), "there was no last time")
+        pg.set("DRY", False)
+        pg.move("card")
+        self.start()
+        self.assertIn("DRY=no", app.runs[-1].sess.command)
+        pg = self.open(path)
+        self.assertIn("DRY=no", pg.command(), "a No is remembered")
+        pg.clear()
+        self.assertIn("DRY=yes", pg.command(), "an empty form is as the script has it")
+        # the question is new in a script that was used before
+        app.s.set("form_last", {path: {"tool": path, "sub": [], "values": {"NAME": "y"}, "cwd": ""}})
+        self.assertIn("DRY=yes", self.open(path).command())
+        # found by its file name, Enter opens it
+        app.go("forms", direction=0)
+        self.pump(0.5)
+        page = app.current_page
+        page.names = []
+        page.entry.insert(0, "copy-al")
+        page.open_first()
+        self.assertEqual(self.ready().tool, path)
+
     def test_four_entries(self):
         from tapdeck.pages_form import BigEntry
         app = self.app
@@ -406,6 +582,7 @@ class ListTests(GuideBase):
 class AskerTests(GuideBase):
     def ask(self, kind, **kw):
         got = []
+        self.app._last_touch = 0                      # (nobody touched anything for a while)
         req = dict({"kind": kind, "text": "Which one?", "default": ""}, **kw)
         self.app.asker.ask(req, None, got.append)
         self.pump(0.4)
@@ -419,6 +596,7 @@ class AskerTests(GuideBase):
         _, n = self.ask("ask-number", default="4")
         self.type_in("5")
         _, pick = self.ask("pick", choices=["red", "blue"])
+        self.pump(0.6)                                # (it takes no tap in its first moment)
         self.tap(self.find(Row, lambda r: r.title == "blue"))
         self.pump(0.2)
         self.assertEqual((got, n, pick), ([{"ok": True, "value": "Tux"}], [{"ok": True, "value": "5"}], [{"ok": True, "value": "blue"}]))
@@ -448,11 +626,51 @@ class AskerTests(GuideBase):
         b, two = self.ask("confirm")
         self.assertEqual((one, two), ([], []))
         app.asker.gone(a)
-        self.pump(0.8)
-        self.assertIsNotNone(app.overlay, "the second question comes")
+        self.until(lambda: app.overlay is not None)      # the second question comes
         self.press("Yes")
         self.assertEqual((one, two), ([], [{"ok": True}]))
         self.assertIsNone(app.overlay)
+
+    def test_never_under_busy_fingers(self):
+        from tapdeck import uiserver
+        from tapdeck.ui import Button
+        app, got = self.app, []
+        app.touched()                                 # you are typing somewhere
+        with mock.patch.object(uiserver, "QUIET", 60):
+            app.asker.ask({"kind": "confirm", "text": "Delete?", "default": ""}, None, got.append)
+            self.pump(0.5)
+            self.assertIsNone(app.overlay)
+        app._last_touch = 0
+        self.until(lambda: app.overlay is not None)
+        yes = self.find(Button, lambda b: b.text == "Yes")
+        yes.armed_at = time.monotonic() + 5
+        yes._down(None)
+        self.assertFalse(yes.pressed, "it opened under a finger that was on its way")
+        self.assertEqual(app.keynav.focus.text, "No")
+        app.keynav.press()                            # a stray Enter
+        self.until(lambda: got)
+        self.assertEqual(got, [{"ok": False}])
+
+    def test_keys_that_open_under_a_finger_type_nothing(self):
+        from tapdeck.ui import Key
+        self.ask("ask-number")
+        key = self.find(Key, lambda k: k.text == "5")
+        key.armed_at = time.monotonic() + 5
+        key._down(None)
+        self.assertEqual(key.master.master.winfo_exists(), 1)
+        import tkinter as tk
+        entry = next(w for w in self._all(self.app.overlay) if isinstance(w, tk.Entry))
+        self.assertEqual(entry.get(), "")
+
+    def test_a_list_of_files_scrolls_and_the_buttons_stay(self):
+        from tapdeck.ui import Button, ScrollArea
+        self.ask("confirm", text="Delete these files?\n" + "\n".join(f"file {i}" for i in range(60)))
+        h = self.app.root.winfo_height()
+        for name in ("Yes", "No"):
+            b = self.find(Button, lambda b: b.text == name)
+            self.assertLessEqual(b.winfo_rooty() - self.app.root.winfo_rooty() + b.winfo_height(), h)
+        self.assertTrue(self.find(ScrollArea, lambda a: str(a).startswith(str(self.app.overlay))).scrollable())
+        self.app.close_overlay()
 
     def test_only_own_terminals_may_ask(self):
         got = []

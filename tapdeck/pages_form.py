@@ -10,7 +10,7 @@ from .keynav import type_into
 from .numberpad import NumberPad
 from .pages_files import held_backspace
 from .pages_run import RunMixin
-from .ui import Button, Expander, Keyboard, Pressable, Row, ScrollArea, Segmented, Spinner, SwitchRow, draw_icon, switch_off, \
+from .ui import Button, Expander, Keyboard, Pressable, Row, ScrollArea, Segmented, Spinner, SwitchRow, arm, draw_icon, switch_off, \
     round_rect
 from . import anim
 
@@ -27,24 +27,30 @@ def _font(spec):
     return kept[spec]
 
 
+def _measure(spec):
+    """Width of a text. (The window is named, or Tk takes a text like "-d" for its own option -displayof.)"""
+    f = _font(spec)
+    return lambda text: f.measure(text, displayof=tk._default_root)
+
+
 def cut(text, font, width):
     """`text` shortened with … so that it is at most `width` px wide."""
-    f = _font(font)
-    if f.measure(text) <= width:
+    f = _measure(font)
+    if f(text) <= width:
         return text
     lo, hi = 0, len(text)
     while lo < hi:
         mid = (lo + hi + 1) // 2
-        lo, hi = (mid, hi) if f.measure(text[:mid] + "…") <= width else (lo, mid - 1)
+        lo, hi = (mid, hi) if f(text[:mid] + "…") <= width else (lo, mid - 1)
     return text[:lo].rstrip() + "…"
 
 
 def wrap(text, font, width, lines=2):
     """At most `lines` lines; the last one ends in … when there is more."""
-    f, out, words = _font(font), [], text.split()
+    f, out, words = _measure(font), [], text.split()
     while words and len(out) < lines - 1:
         n = 1
-        while n < len(words) and f.measure(" ".join(words[:n + 1])) <= width:
+        while n < len(words) and f(" ".join(words[:n + 1])) <= width:
             n += 1
         out.append(cut(" ".join(words[:n]), font, width))
         words = words[n:]
@@ -104,15 +110,16 @@ def pick(app, title, items, sub=""):
     top.pack(fill="x", padx=12, pady=(10, 4))
     Button(top, p, "Cancel", command=app.close_overlay, font=app.f_bold, height=48, width=110, bg=p["bar"]).pack(side="right")
     tk.Label(top, text=cut(title, app.f_title, 470), bg=p["bar"], fg=p["fg"], font=app.f_title, anchor="w").pack(side="left")
-    if sub:
-        tk.Label(ov, text=sub, bg=p["bar"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
-                 wraplength=600).pack(fill="x", padx=14, pady=(0, 4))
     area = ScrollArea(ov, bg=p["bar"])
     area.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+    if sub:                                         # (in the list: a long text must not push the choices away)
+        tk.Label(area.inner, text=sub, bg=p["bar"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
+                 wraplength=600).pack(fill="x", padx=4, pady=(0, 4))
     for label, below, fn in items:
         Row(area.inner, p, cut(label, app.f_bold, 540), cut(below, app.f_small, 540) if below else "", icon=None,
             font=app.f_bold, small=app.f_small, height=62 if below else 54, width=600, chevron=False, bg=p["bar"],
             command=lambda fn=fn: (app.close_overlay(), fn())).pack(fill="x")
+    arm(ov)
 
 
 def naming(o):
@@ -224,9 +231,20 @@ class FormPage:
             f = s["form_last"].get(self.last_key(), {})
             self.st["cwd"] = str(f.get("cwd") or "")
         vals = f.get("values")
-        if not f and self.is_script() and self.st["info"]["spec"]:      # a yes/no question that starts with yes
-            return {a["id"]: True for a in self.st["info"]["spec"]["usages"][0]["args"] if a.get("on")}
         return dict(vals) if isinstance(vals, dict) else {}
+
+    def yes_ids(self):
+        """A script's yes/no questions that start with yes. For these a No is stored as "no": a missing answer
+        means that it was never given."""
+        spec = self.st["info"]["spec"] if self.is_script() else None
+        return [a["id"] for a in spec["usages"][0]["args"] if a.get("on")] if spec else []
+
+    def ready_values(self):
+        """The values to start with, when there are none yet; and what a script answers with yes by itself."""
+        if self.st["values"] is None:
+            self.st["values"] = self.start_values()
+        for key in self.yes_ids():
+            self.st["values"].setdefault(key, True)
 
     def render(self):
         app, p, info = self.app, self.app.pal, self.st["info"]
@@ -235,8 +253,7 @@ class FormPage:
         for w in self.tools.winfo_children():
             w.destroy()
         self.fields, self.segs = {}, {}
-        if self.st["values"] is None:
-            self.st["values"] = self.start_values()
+        self.ready_values()
         self.spec = spec = info["spec"]
         listing = bool(spec and spec["subs"] and not self.plain)
         icons = [("dots", self.menu)]
@@ -370,9 +387,17 @@ class FormPage:
                              "sub": self.sub, "saved": self.saved, "plain": self.plain, "spec": self.spec,
                              "values": dict(self.values()), "root": self.st["root"], "cwd": self.st["cwd"]})
 
+    def on_back(self):
+        """After "More options" on the card: Back leads to the card again, with everything filled in."""
+        if not self.st.pop("from_card", None):
+            return False
+        self.st.update(mode="guided", step="card", edit=None, scroll=0.0)
+        self.app.refresh()
+        return True
+
     def switch_mode(self, mode):
         """Step by step or all options at once; remembered for this program."""
-        self.st.update(mode=mode, scroll=0.0)
+        self.st.update(mode=mode, scroll=0.0, from_card=False)
         self.app.s.set("form_mode", dict({k: v for k, v in self.app.s["form_mode"].items() if k != self.tool},
                                          **({self.tool: mode} if mode == "all" else {})))
         self.app.refresh()
@@ -548,6 +573,8 @@ class FormPage:
 
     # ---------------- changing values
     def set(self, key, value):
+        if key in self.yes_ids() and (value is None or value is False):
+            value = "no" if value is False else True        # (None: cleared, so as the script has it)
         if value in (None, "", [], False):
             self.values().pop(key, None)
         else:
@@ -620,6 +647,8 @@ class FormPage:
             as_is = secret or what["kind"] == "text" and not text.strip()      # a space alone is a value (cut -d ' ')
             self.set(key, shlex.split(text) if many else text if as_is else text.strip())
         app.ask_text(cut(name, app.f_bold, 380), cut(hint, app.f_small, 600), done, secret=secret, initial=start, validate=check)
+        if app.overlay is not None:
+            arm(app.overlay)                        # the keys lie where the button was
 
     def ask_file(self, what, name):
         key, cur = what["id"], self.values().get(what["id"])
@@ -752,9 +781,14 @@ class FormPage:
         if self.values() or self.st["root"] or self.st["cwd"]:
             acts.append(("Empty the form", "normal", self.clear))
         if self.saved:
-            acts.append(("Delete this saved form", "danger", lambda: (self.app.forget_form(self.saved), self.app.back())))
+            acts.append(("Delete this saved form", "danger", self.delete))
         acts.append(("All command forms", "normal", lambda: self.app.go("forms")))
         self.app.sheet(self.name(), self.st["info"]["why"] or "", acts, close_label="Close")
+
+    def delete(self):
+        self.app.forget_form(self.saved)
+        self.st.update(step=0, edit=None, from_card=False)      # Back has to leave the page, not go a question back
+        self.app.back()
 
     def clear(self):
         self.st.update(values={}, root=False, cwd="", saved_as=None)       # (a new one: not the form saved before)
@@ -897,9 +931,8 @@ class FormsPage:
         text = self.var.get().strip()
         if not text:
             return
-        mine = [x for x in self.mine() if text.lower() in x["name"].lower()]
+        mine, own = self.found(text)
         same = [x for x in mine if x["name"].lower() == text.lower()]
-        own = [x for x in self.scripts if text.lower() in x["title"].lower()]
         hits = cliform.find_programs(self.names or [], text, 1)
         if same or (mine and not hits and self.names is not None):
             x = (same or mine)[0]
@@ -908,6 +941,12 @@ class FormsPage:
             self.app.open_form(own[0]["path"])
         elif hits or self.names is None:
             self.app.open_form(hits[0] if hits else text)
+
+    def found(self, text):
+        """(saved forms, own scripts) that match: by their name, their program or their file."""
+        t = text.lower()
+        return ([x for x in self.mine() if t in x["name"].lower() or t in x["tool"].lower()],
+                [x for x in self.scripts if t in x["title"].lower() or t in os.path.basename(x["path"]).lower()])
 
     def mine(self):
         return [x for x in self.app.s["forms"] if isinstance(x, dict) and x.get("name") and x.get("tool")]
@@ -927,8 +966,7 @@ class FormsPage:
         if not t:
             self.start(f, row)
         else:
-            mine = [x for x in self.mine() if t in x["name"].lower() or t in x["tool"].lower()]
-            own = [x for x in self.scripts if t in x["title"].lower() or t in os.path.basename(x["path"]).lower()]
+            mine, own = self.found(t)
             if mine or own:
                 app._section(f, "Yours")
             for x in mine:

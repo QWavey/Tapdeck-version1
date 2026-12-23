@@ -221,6 +221,9 @@ class TerminalPage:
             self._wake()
             self._grab_keys()
             return
+        if getattr(s, "as_root", None):          # started from a form: it knows the whole command
+            s.as_root()
+            return
         if not sudo:
             cmd = cd + "sudo " + cmd[len(cd):]
         a.term_new(s.title if s.title.startswith("# ") else f"# {s.title}", cmd)
@@ -309,6 +312,7 @@ class TerminalPage:
         if s is None:
             return
         text = s.full_text() if hasattr(s, "full_text") else "\n".join(l.rstrip() for l in s.screen.display)
+        text = getattr(s, "clean", lambda t: t)(text)       # (a form's run: without the passwords filled in)
         folder = os.path.join(a.files_backend.home(), "Documents")
         if not os.path.isdir(folder):
             folder = a.files_backend.home()

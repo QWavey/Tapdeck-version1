@@ -96,9 +96,11 @@ class QuickTile(Pressable):
 
 def clip_text(widget, text, font, room):
     """The text, shortened with … when it is wider than `room` px (never cut in the middle of a letter)."""
-    if not font or widget.tk.call("font", "measure", font, text) <= room:
+    # (the window is named, or Tk takes a text like "-d" for its own option -displayof)
+    wide = lambda t: widget.tk.call("font", "measure", font, "-displayof", widget._w, t)  # noqa: E731
+    if not font or wide(text) <= room:
         return text
-    while text and widget.tk.call("font", "measure", font, text + "…") > room:
+    while text and wide(text + "…") > room:
         text = text[:-1]
     return text + "…"
 

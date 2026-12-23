@@ -170,7 +170,7 @@ class MissingMixin:
         return Watcher(self, title.removeprefix("# "), command) if self.s["offer_missing"] else None
 
     def missing_restart(self, sess):
-        if sess in self.sessions:
+        if sess in self.sessions or getattr(sess, "restart", None):
             self.term_restart(sess)
         else:
             self.term_new(sess.title, sess.command)

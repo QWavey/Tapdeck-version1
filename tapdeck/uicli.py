@@ -8,7 +8,7 @@
     tapdeck-ui log "copying pictures"          (shown in the coloured bar while the script runs)
 
 The answer is printed. Exit code 0 = answered / yes, 1 = cancelled / no, 2 = wrong use.
-Outside of Tapdeck the same questions are asked as plain text in the terminal."""
+pick takes up to 199 choices. Outside of Tapdeck the same questions are asked as plain text in the terminal."""
 import json
 import os
 import sys
@@ -125,6 +125,9 @@ def main(argv=None):
         print(__doc__)
         return 0
     req = request(argv)
+    if req is None and argv[:1] == ["pick"] and len(argv) - 1 > KINDS["pick"][1]:
+        print(f"tapdeck-ui pick: at most {KINDS['pick'][1] - 1} choices, these are {len(argv) - 2}", file=sys.stderr)
+        return 2
     if req is None:
         print(__doc__, file=sys.stderr)
         return 2

@@ -245,7 +245,7 @@ class MainPages(FormMixin, MissingMixin):
         """System → Terminal → Save each tab's output: keep it in ~/Documents/terminal-logs."""
         import time as _t
         try:
-            text = sess.full_text()
+            text = getattr(sess, "clean", lambda t: t)(sess.full_text())     # (without passwords filled into a form)
             if not text.strip():
                 return
             folder = os.path.join(self.files_backend.home(), "Documents", "terminal-logs")

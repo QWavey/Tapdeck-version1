@@ -782,6 +782,7 @@ class Session(_View):
     def close(self):
         """Hang up the program (like closing a terminal window)."""
         if self.alive and not self._over:
+            self.closed = True                   # whatever it exits with now: it was closed
             try:
                 os.killpg(self.pid, signal.SIGHUP)
             except OSError:
