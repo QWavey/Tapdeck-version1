@@ -17,6 +17,7 @@
 - Changed: Alt+Tab no longer switches away from Tapdeck (GNOME; XFCE in on-top mode).
 - Fixed: GNOME's dock no longer lies over Tapdeck, at once and also without "Stay on top".
 - Improved: every page was checked in pictures, at every text size: no cut or overlapping text, plain words, switches that can be seen when off.
+- Improved: quicker: Tapdeck starts faster, taps answer at once, and big folders, long lists and photos no longer hold up the screen.
 - Improved: search shows the best match first, and Open takes the first result in the list.
 - Improved: single packages and extras are installed safely in the background: closing Tapdeck or logging out no longer stops them halfway, and the power button asks first.
 - Improved: after a new kernel Tapdeck says that a reboot is needed.
