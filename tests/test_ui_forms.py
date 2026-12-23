@@ -227,6 +227,7 @@ class FormFixTests(FormBase):
         pg.set("--mode", None)
         self.assertEqual(seg.value, "")
         pg.pick_usage()
+        self.pump(0.5)                                      # (a list that just opened takes no tap for 0.4 s)
         self.tap(self.find(Row, lambda r: r.title.startswith("key -l")))
         self.assertTrue(pg.fields["-l"][0].value)
         self.assertIn("-l", pg.line.cget("text"))
