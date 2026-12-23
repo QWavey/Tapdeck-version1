@@ -46,15 +46,17 @@ class DiagPage:
         self.pad.pack(fill="x", padx=12, pady=4)
         self.pad.bind("<Key>", self._key)
         self.pad.bind("<ButtonPress-1>", lambda e: self._focus())
-        self.info = tk.Label(body, text="", bg=p["bg"], fg=p["fg"], font=app.f_small, anchor="nw", justify="left",
-                             wraplength=600)
-        self.info.pack(fill="both", expand=True, padx=12)
-        row = tk.Frame(body, bg=p["bg"])
+        row = tk.Frame(body, bg=p["bg"])         # (first: the buttons keep their place, the text scrolls)
         row.pack(fill="x", padx=12, pady=(0, 8), side="bottom")
         Button(row, p, "Test sound", icon="speaker", kind="primary", font=app.f_small, height=50, width=200,
                command=self._sound).pack(side="left", expand=True, fill="x", padx=(0, 6))
         Button(row, p, "Show terminal log", icon="doc", font=app.f_small, height=50, width=200,
                command=self._log).pack(side="left", expand=True, fill="x")
+        area = ScrollArea(body, bg=p["bg"])
+        area.pack(fill="both", expand=True, padx=12)
+        self.info = tk.Label(area.inner, text="", bg=p["bg"], fg=p["fg"], font=app.f_small, anchor="nw", justify="left",
+                             wraplength=590)
+        self.info.pack(fill="x")
         self.sound_text = "Sound: not tested yet"
         kbs = ["PocketTerm keyboard (sample)"] if app.preview else keyboards()
         if kbs is None:
@@ -65,6 +67,7 @@ class DiagPage:
         else:
             self.sys_text = "Keyboards the system sees: " + ", ".join(kbs) + \
                             " (if keys still don't arrive anywhere: reset button on the back)"
+        self._draw()
         self._focus()
         self._tick()
 
@@ -84,7 +87,8 @@ class DiagPage:
     def _draw(self):
         c = self.pad
         c.delete("all")
-        c.create_text(10, 24, anchor="w", text=" ".join(self.keys) or "(no keys yet)", fill=self.app.pal["fg"],
+        c.create_text(10, 24, anchor="w", text=" ".join(self.keys) or "(no keys yet)",
+                      fill=self.app.pal["fg" if self.keys else "mut"],
                       font=self.app.f_bold)
 
     def _tick(self):
@@ -97,9 +101,11 @@ class DiagPage:
             focus = "?"
         lines = [f"Keys received: {len(self.keys)}" + ("  ← if this stays 0 while you type, the desktop has "
                                                          "the keyboard, not Tapdeck" if not self.keys else ""),
-                 f"Keyboard focus in Tapdeck: {'none (the desktop has it)' if focus is None else focus}",
-                 f"On top: {app.s['on_top']} · full screen: {getattr(app, '_want_full', False)} · "
-                 f"app in front: {getattr(app, '_aside', False)}"]
+                 "Keyboard goes to: " + ("this page" if focus is self.pad else "the desktop, not Tapdeck" if focus is None
+                                         else "another part of Tapdeck"),
+                 " · ".join(f"{k}: {'yes' if v else 'no'}" for k, v in (
+                     ("Stays on top", app.s["on_top"]), ("full screen", getattr(app, "_want_full", False)),
+                     ("app in front", getattr(app, "_aside", False))))]
         for s in app.sessions:
             q = getattr(s, "_out", None)
             lines.append(f"Terminal '{s.title}': {'running' if s.alive else 'ended'} · keys waiting: "
@@ -107,7 +113,7 @@ class DiagPage:
         if not app.sessions:
             lines.append("Terminal: no session open")
         from . import term
-        lines.append(f"Terminal engine: {'pyte ' + os.path.dirname(term.pyte.__file__) if term.pyte else 'missing'}")
+        lines.append(f"Terminal engine: {'OK' if term.pyte else 'missing'}")
         lines.append(self.sys_text)
         lines.append(self.sound_text)
         self.info.configure(text="\n".join(lines))

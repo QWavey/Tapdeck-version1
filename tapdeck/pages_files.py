@@ -59,7 +59,7 @@ class FilesPage:
         if mount:
             Button(top, p, "Eject", icon="power", command=lambda: self._eject(mount), kind="primary",
                    font=app.f_small, height=44, width=100).pack(side="right")
-        tk.Label(top, text=_short(self.path, self.home), bg=p["bg"], fg=p["fg"], font=app.f_bold, anchor="w").pack(
+        tk.Label(top, text="Home" if self.path == self.home else _short(self.path, self.home), bg=p["bg"], fg=p["fg"], font=app.f_bold, anchor="w").pack(
             side="left", fill="x", expand=True, padx=10)
         for i, (label, ppath) in enumerate(fs.places()):
             if i % 5 == 0:                       # rows of five: every drive gets its button

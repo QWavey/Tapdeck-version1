@@ -514,7 +514,7 @@ class Tapdeck(MainPages):
         if pct <= 5 and 5 not in warned:
             warned.update((5, 15))
             self.notify(f"Battery {pct} %: the PocketTerm will switch off soon. Save your work or plug it in.",
-                        "Power off", lambda: self.go("sys_power"), seconds=15)
+                        "Shut down", lambda: self.go("sys_power"), seconds=15)
         elif pct <= 15 and 15 not in warned:
             warned.add(15)
             self.notify(f"Battery low: {pct} %. Plug in the charger soon.", seconds=8)
@@ -679,7 +679,7 @@ class Tapdeck(MainPages):
         self.sliding_in = bool(old is not None and direction and anim.ENABLED)   # heavy pages wait for it
         getattr(self, "page_" + page)(**kw)
         nav_active = {"home": "home", "search": "search", "system": "sys", "terminal": "term"}.get(
-            page, "sys" if page.startswith("sys_") or page == "setup" else None)
+            page, "sys" if page.startswith("sys_") or page in ("setup", "diag", "display") else None)
         self._build_nav(nav_active)
         if old is None or not direction or not anim.ENABLED:
             if old is not None:
@@ -1036,7 +1036,16 @@ class Tapdeck(MainPages):
         if picture:
             tk.Label(head, image=picture, bg=p["tile"]).pack(side="left", padx=(0, 10))
         tk.Label(head, text=title, bg=p["tile"], fg=p["fg"], font=self.f_title, anchor="w").pack(side="left", fill="x")
-        if sub:
+        if isinstance(sub, list):                # pairs, as two columns
+            grid = tk.Frame(box, bg=p["tile"])
+            grid.pack(fill="x", pady=(0, 8))
+            grid.columnconfigure(1, weight=1)
+            left = max(tkfont.Font(root=self.root, font=self.f_body).measure(a) for a, _ in sub) + 16
+            for i, (a, b) in enumerate(sub):
+                tk.Label(grid, text=a, bg=p["tile"], fg=p["fg"], font=self.f_body, anchor="w").grid(row=i, column=0, sticky="nw")
+                tk.Label(grid, text=b, bg=p["tile"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
+                         wraplength=600 - left).grid(row=i, column=1, sticky="ew", padx=(16, 0))
+        elif sub:
             tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small if (actions and "\n" not in sub) else self.f_body, anchor="w",
                      justify="left", wraplength=600).pack(fill="x", pady=(0, 8))
         if len(actions) > 4:
@@ -1570,8 +1579,15 @@ class Tapdeck(MainPages):
     def whats_new(self, since, title=None):
         """After an update: a short list of what changed. Tap anywhere or Got it to close."""
         from . import __version__, whatsnew
-        items = whatsnew.notes_since(since, __version__)
-        if not items or self.overlay is not None:
+        if self.overlay is not None:
+            return
+        f = tkfont.Font(root=self.root, font=self.f_body)
+        for n in range(10, 2, -1):               # as many as fit: the sheet does not scroll
+            items = whatsnew.notes_since(since, __version__, limit=n)
+            lines = sum(-(-f.measure("• " + i) // 560) for i in items)
+            if lines * f.metrics("linespace") <= self.root.winfo_height() - 160:
+                break
+        if not items:
             return
         self.sheet(title or f"Updated to Tapdeck {__version__}", "\n".join("• " + i for i in items), [], close_label="Got it")
         ov = self.overlay
@@ -1869,9 +1885,9 @@ class TextDialog:
         self.var = tk.StringVar(value=initial)
         self.secret = secret
         self.entry = tk.Entry(row, textvariable=self.var, font=app.f_title, bg=p["tile"], fg=p["fg"],
-                              insertbackground=p["acc"], relief="flat", highlightthickness=2,
+                              insertbackground=p["acc"], relief="flat", bd=8, highlightthickness=2,
                               highlightcolor=p["acc"], highlightbackground=p["line"], show="•" if secret else "")
-        self.entry.pack(side="left", fill="x", expand=True, ipady=6)
+        self.entry.pack(side="left", fill="x", expand=True)
         if secret:
             self.eye = Button(row, p, "Show", command=self.toggle_show, font=app.f_small, height=48, width=80, bg=p["bar"])
             self.eye.pack(side="left", padx=(6, 0))

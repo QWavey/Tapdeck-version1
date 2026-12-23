@@ -479,7 +479,9 @@ class Cover:
                      bg=p["tile"], fg="#f2a200", font=app.f_small, wraplength=540, justify="left", anchor="w").pack(
                          fill="x", pady=(10, 0))
         remember = CheckRow(box, p, "Remember my decision", app.f_body)
-        remember.pack(fill="x", pady=(12, 6))
+        remember.pack(fill="x", pady=(12, 0))
+        tk.Label(box, text="The button then does this at once. Change it in System → Power.", bg=p["tile"], fg=p["mut"],
+                 font=app.f_small, anchor="w", justify="left", wraplength=540).pack(fill="x", pady=(0, 6))
         Button(box, p, "Cancel", command=self.close_prompt, font=app.f_bold, height=56, width=400, bg=p["tile"]).pack(fill="x")
         self.remember = remember
         app._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.92)
