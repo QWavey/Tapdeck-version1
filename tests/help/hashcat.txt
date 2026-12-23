@@ -1,0 +1,22 @@
+hashcat (v6.2.6) starting in help mode
+
+Usage: hashcat [options]... hash|hashfile|hccapxfile [dictionary|mask|directory]...
+
+- [ Options ] -
+
+ Options Short / Long           | Type | Description                                          | Example
+================================+======+======================================================+=======================
+ -m, --hash-type                | Num  | Hash-type, references below (otherwise autodetect)   | -m 1000
+ -a, --attack-mode              | Num  | Attack-mode, see references below                    | -a 3
+ -V, --version                  |      | Print version                                        |
+ -h, --help                     |      | Print help                                           |
+     --quiet                    |      | Suppress output                                      |
+ -o, --outfile                  | File | Define outfile for recovered hash                    | -o outfile.txt
+     --outfile-format           | Str  | Outfile format to use, separated with commas         | --outfile-format=1,3
+
+- [ Attack Modes ] -
+
+  # | Mode
+ ===+======
+  0 | Straight
+  3 | Brute-force

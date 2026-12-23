@@ -103,6 +103,12 @@ class FilesPage:
                  pick["want"] == "folder" else ": tap a file, or This folder"), bg=p["bg"], fg=p["acc"], font=app.f_small,
                  anchor="w").pack(fill="x", padx=14)
 
+    def _take(self, e):
+        if self.picking["want"] == "folder" and not e["dir"]:
+            self.app.toast("That is a file: open a folder, then tap This folder")
+        else:
+            self.picking["done"](e["path"])
+
     def _pick_new(self):
         """A file that is still to be made, for example the archive to write."""
         self.app.ask_text("New name", f"In {_short(self.path, self.home)}", ok_label="Use it", validate=files.valid_name,
@@ -235,7 +241,7 @@ class FilesPage:
         """Tap on a file: show it inside Tapdeck when it can be shown, else the action menu."""
         from .pages_viewer import viewable
         if self.picking:
-            self.picking["done"](e["path"])
+            self._take(e)
         elif viewable(e):
             self.app.go("viewer", path=e["path"])
         else:
@@ -244,7 +250,7 @@ class FilesPage:
     def menu(self, e):
         app = self.app
         if self.picking:                          # hold = take it, a folder too
-            self.picking["done"](e["path"])
+            self._take(e)
             return
         k = files.kind(e)
         acts = []

@@ -1,0 +1,32 @@
+systemctl [OPTIONS...] COMMAND ...
+
+Query or send control commands to the system manager.
+
+Unit Commands:
+  list-units [PATTERN...]             List units currently in memory
+  is-active PATTERN...                Check whether units are active
+  status [PATTERN...|PID...]          Show runtime status of one or more units
+  set-property UNIT PROPERTY=VALUE... Sets one or more properties of a unit
+  start UNIT...                       Start (activate) one or more units
+  stop UNIT...                        Stop (deactivate) one or more units
+  restart UNIT...                     Start or restart one or more units
+  mount-image UNIT PATH [PATH [OPTS]]
+                                      Mount image for a service
+  service-log-level SERVICE [LEVEL]   Get/set logging threshold for service
+
+Manager State Commands:
+  daemon-reload                       Reload systemd manager configuration
+
+System Commands:
+  halt                                Shut down and halt the system
+  reboot                              Shut down and reboot the system
+
+Options:
+  -h --help              Show this help
+     --version           Show package version
+     --system            Connect to system manager
+  -H --host=[USER@]HOST  Operate on remote host
+  -t --type=TYPE         List units of a particular type
+     --no-pager          Do not pipe output into a pager
+
+See the systemctl(1) man page for details.

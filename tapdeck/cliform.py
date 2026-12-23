@@ -25,7 +25,7 @@ import tempfile
 import threading
 import time
 
-PARSER = 1                    # raise it when the parser changes: old remembered results are dropped
+PARSER = 2                    # raise it when the parser changes: old remembered results are dropped
 TIMEOUT = 5.0
 MAX_OUTPUT = 400 * 1024       # more than this is not a help text
 EXTRA, USAGE = "@extra", "@usage"      # value keys: free text at the end; which way to call it
@@ -38,8 +38,9 @@ NO_GUESSING = {"shutdown", "halt", "poweroff", "reboot", "init", "telinit"}
 def _help_env():
     env = dict(os.environ, TERM="dumb", COLUMNS="200", LINES="1000", MANWIDTH="160", LC_ALL="C.UTF-8",
                LANGUAGE="C", PAGER="cat", MANPAGER="cat", GIT_PAGER="cat", SYSTEMD_PAGER="cat", NO_COLOR="1")
-    for k in ("DISPLAY", "WAYLAND_DISPLAY", "LS_COLORS", "MAN_POSIXLY_CORRECT"):
+    for k in ("DISPLAY", "WAYLAND_SOCKET", "LS_COLORS", "MAN_POSIXLY_CORRECT"):
         env.pop(k, None)      # a graphical program that ignores --help must not open its window
+    env["WAYLAND_DISPLAY"] = "tapdeck-none"      # (without a name it would try the usual one, wayland-0)
     return env
 
 
@@ -231,9 +232,9 @@ def _opt(names, **kw):
     return o
 
 
-def _read_head(s, endings=False):
+def _read_head(s, endings=False, one=False):
     """Reads one option with all its names from the start of `s`: (option, rest) or (None, s).
-    endings: "-V[ersion]" means -V or -Version here (ip), not an optional value."""
+    endings: "-V[ersion]" means -V or -Version here (ip), not an optional value. one: only its first name."""
     o, pos, last = _opt([]), 0, ""
     while True:
         m = _NAME_RE.match(s, pos)
@@ -285,8 +286,13 @@ def _read_head(s, endings=False):
         o["_done"] = bool(o["meta"])
         m = re.compile(r"\s*(?:,\s*(?:or\s+)?|\|\s*|/\s*|\s+or\s+)(?:[A-Za-z], )?(?=-{1,2}[\w?\[])").match(s, pos) or \
             (len(o["names"]) == 1 and len(name) == 2 and re.compile(r" (?=--\w)").match(s, pos))      # htop: "-C --no-color"
-        if not m:
+        if not m or one:
             break
+        if o["meta"] and re.search(r"\bor\b", m[0]):       # hydra: "-p PASS or -P FILE" are two options
+            other = _read_head(s[m.end():], one=True)[0]
+            if other and other["meta"] and _bare(other["meta"]) != _bare(o["meta"]) and \
+                    other["names"][0].startswith("--") == name.startswith("--"):
+                break
         pos = m.end()
         if not s.startswith("-", pos):
             break
@@ -307,7 +313,8 @@ _NUMBER = {"n", "num", "number", "int", "integer", "count", "uint", "float", "fl
            "retries", "ttl", "timeout", "depth", "rounds", "blocks", "percent", "ms", "interval", "deadline",
            "jobs", "threads", "preload"}
 _IFACE = {"interface", "iface", "ifname", "netdev", "nic", "dev"}
-_SECRET = re.compile(r"pass(?:word|wd|phrase)|secret|(?:^|[-_:])token|api[-_]?key", re.I)
+_SECRET = re.compile(r"pass(?:word|wd|phrase)|(?:^|[-_:\s])pass(?:in|out)?(?![a-z])|secret|(?:^|[-_:\s])tokens?(?![a-z])|"
+                     r"bearer|api[-_]?key", re.I)
 
 
 def _bare(meta):
@@ -454,7 +461,10 @@ def _finish_option(o, terms):
         if (o["kind"] == "text" and o["many"]) or re.fullmatch(r"(?!INTEGER|FLOAT)[A-Z_]+( [A-Z_]+)+", o["meta"]):
             o["kind"], o["many"] = "words", False
         o["default"] = _default(text)
-        o["secret"] = bool(_SECRET.search(long + " " + o["meta"])) and o["kind"] == "text"
+        secret = bool(_SECRET.search(long + " " + o["meta"]))
+        if secret and o["kind"] == "iface":         # "the password of the wireless device"
+            o["kind"] = "text"
+        o["secret"] = secret and o["kind"] in ("text", "words")
     if o["tail"]:
         o["kind"] = "words"
     if re.search(r"(?:multiple|several) times|up to \d times|more than once|(?:can|may) be repeated|additive|"
@@ -489,23 +499,33 @@ def _flat(node):
     return node if isinstance(node, str) else " ".join(_flat(n) for n in node[1])
 
 
+_RUNS = re.compile(r"python[\d.]*|perl|ruby|node|bash|sh|java")
+
+
 class _Usage:
     """Reads one usage line. `known` maps option names to the options of the list below it."""
 
-    def __init__(self, line, skip, known, terms, literal, cluster):
+    def __init__(self, line, skip, known, terms, literal, cluster, name=""):
         self.known, self.terms, self.cluster = known, terms, cluster
         self.again = False
         self.opts, self.args, self.fixed, self.words, self.new = [], [], {}, [], []
         # one word written in pieces: [USER@]HOST[:PORT]/DIR
         line = re.sub(r"(?<=\w)\[(:\w+)\](?=/)", r"\1", re.sub(r"\[(\w+@)\](?=\w)", r"\1", line))
+        line = re.sub(r"(?<=\w)\((?:s|es)\)", "...", line)          # file(s): one or more
         tree = _tree(_tokens(line))
         if tree and isinstance(tree[0], str) and not tree[0].startswith("-"):
-            tree = tree[1:]                         # the program's own name
+            first, tree = os.path.basename(tree[0]), tree[1:]           # the program's own name
+            # "python3 tool …", "python3 -m tool …": the name comes after what runs it
+            if _RUNS.fullmatch(first) and not _RUNS.fullmatch(name) and tree and isinstance(tree[0], str):
+                if tree[0] in ("-m", "-jar"):
+                    tree = tree[2:]
+                elif re.match(r"[\w./~]", tree[0]) and tree[0] != "..." and not tree[0].isupper():
+                    tree = tree[1:]
         for word in skip:                           # git [options] clone …: options may stand in between
             if word in tree:
                 tree.remove(word)
         if literal:                                 # `ip link add …`: "add" is typed as it is
-            while tree and isinstance(tree[0], str) and re.fullmatch(r"[a-z][a-z-]*", tree[0]):
+            while tree and isinstance(tree[0], str) and re.fullmatch(r"[a-z][a-z-]*", tree[0]) and tree[1:2] != ["|"]:
                 self.words.append(tree.pop(0))
         self.literal = literal
         self.walk(tree, False, True)
@@ -549,7 +569,54 @@ class _Usage:
         if not optional:
             self.fixed[name] = value
 
-    def arg(self, word, optional, repeat):
+    def more_values(self, nodes, word, taken, top):
+        """How many of `nodes` are further values of the option before them, and no arguments:
+        -p PASSWORD [PASSWORD ...], --size WIDTH HEIGHT. taken: the value it has already."""
+        head = _read_head(word)[0]
+        o = self.known.get(head["names"][-1]) if head else None
+        if o is None:
+            return 0
+        words, used = [_bare(w) for w in o["meta"].split()], 0
+        if taken and words[:1] == [_bare(taken)]:
+            while used < len(nodes) and isinstance(nodes[used], str) and words[used + 1:used + 2] == [_bare(nodes[used])]:
+                used += 1
+        node = nodes[used] if used < len(nodes) else ""
+        if node and node[0] == "opt" and (not top or o["many"] or o["meta"].startswith("[")):
+            inside = [n for n in node[1] if n != "..."]
+            if inside and all(isinstance(n, str) and _bare(n) in words + [_bare(o["meta"]), _bare(taken)] for n in inside):
+                o["many"] = o["many"] or "..." in node[1]
+                used += 1
+        return used
+
+    def either(self, words, optional, repeat):
+        """a|b|c without brackets: one of them is needed, so it is a single field."""
+        if self.literal and all(re.fullmatch(r"[a-z][\w.-]*", w) for w in words):
+            self.arg("{" + ",".join(words) + "}", optional, repeat)
+            return
+        had = len(self.args)
+        self.arg(words[0], optional, repeat)
+        if len(self.args) > had:
+            self.args[-1]["name"] = " or ".join(map(_bare, words))[:40]
+
+    @staticmethod
+    def join_bars(nodes):
+        """Words joined by bars as one node ("alt", words); bars next to options and brackets stay."""
+        def plain(n):
+            return isinstance(n, str) and n not in ("|", "...") and not n.startswith("-")
+        out, i = [], 0
+        while i < len(nodes):
+            j = i
+            while plain(nodes[j]) and nodes[j + 1:j + 2] == ["|"] and j + 2 < len(nodes) and plain(nodes[j + 2]):
+                j += 2
+            before = out[-1] if out and isinstance(out[-1], str) else ""
+            if j > i and nodes[j + 1:j + 2] != ["|"] and before != "|" and not before.startswith("-"):
+                out.append(("alt", nodes[i:j + 1:2]))
+            else:
+                out += nodes[i:j + 1]
+            i = j + 1
+        return out
+
+    def arg(self, word, optional, repeat, kind="text"):
         choices = self.terms.get(_bare(word), []) or _split_choices(word)
         name = _bare(word).strip(",;")
         if not name or name.lower() in _IGNORED_WORDS or re.search(r"(?:^|[ _-])(?:options?|flags?)$", name, re.I):
@@ -565,7 +632,7 @@ class _Usage:
             old["repeat"] = True                    # FILE [FILE ...]
             return
         self.args.append({"id": name, "name": name, "required": not optional, "repeat": repeat, "help": "",
-                          "default": "", "choices": choices, "kind": "text"})
+                          "default": "", "choices": choices, "kind": kind})
 
     def walk(self, nodes, optional, top=False, repeat=False):
         parts, cur = [], []
@@ -600,7 +667,14 @@ class _Usage:
                 extra[0]["required"] = not optional
                 del self.args[had + 1:]
             return
-        nodes, i = [n for n in nodes if n != "|"], 0
+        # {target specification}: one placeholder of several words
+        words = nodes[:-1] if nodes[-1:] == ["..."] else nodes
+        if not top and not self.literal and len(words) > 1 and all(
+                isinstance(n, str) and re.fullmatch(r"[A-Za-z][\w-]*", n) and not n.isupper() and not _SUBWORD.fullmatch(n)
+                and n.lower() not in ("args", "arguments") for n in words):
+            self.arg(" ".join(words), optional, repeat or len(words) < len(nodes), "words")
+            return
+        nodes, i = [n for n in (self.join_bars(nodes) if top else nodes) if n != "|"], 0
         # [ mtu MTU ]: a setting without a dash (ip, nmcli, dd style)
         if not top and self.literal and len(nodes) == 2 and all(isinstance(n, str) for n in nodes) and \
                 re.fullmatch(r"[a-z][a-z0-9_-]*", nodes[0]) and re.match(r"<|[A-Z]", nodes[1]):
@@ -612,15 +686,20 @@ class _Usage:
             if n == "...":
                 i += 1
                 continue
-            if not isinstance(n, str):
+            if n[0] == "alt":
+                self.either(n[1], optional, again)
+                i += 1
+            elif not isinstance(n, str):
                 if not re.search(r"(?:^|[ _-])(?:options?|flags?)(?: \.\.\.)?$", _flat(n), re.I):
                     self.walk(n[1], optional or n[0] == "opt", repeat=again or _flat(n).endswith("..."))
                 i += 1
             elif n.startswith("-") and len(n) > 1 and n != "--":
                 follow = [x for x in nodes[i + 1:i + 2] if isinstance(x, str)]
                 self.again = repeat                 # [-i infile]...
-                i += 1 + self.option(n, follow, optional, top)
+                used = self.option(n, follow, optional, top)
                 self.again = False
+                i += 1 + used
+                i += self.more_values(nodes[i:], n, follow[0] if used else "", top)
             elif self.literal and self.args and re.fullmatch(r"[a-z][a-z-]*", n) and i + 1 < len(nodes) and \
                     isinstance(nodes[i + 1], str) and re.match(r"<|[A-Z]", nodes[i + 1]):
                 self.arg(nodes[i + 1], optional, False)     # … type TYPE: the word belongs to the value
@@ -689,6 +768,9 @@ def _definitions(text):
 
 
 _ROW = re.compile(r"^(\s+)(\[?<?[\w{][\w.+:,|/@-]*>?\]?(?:\.\.\.)?(?:,\s[\w-]+)*):?(?:\s{2,}|\s+-\s+)(\S.*)$")
+_PLACE = r"(?:\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\](?:\.\.\.)?|<[^<>\n]*>(?:\.\.\.)?|[A-Z][\w=|:.-]*)"
+# systemctl: "start UNIT...   Start (activate) one or more units"
+_ROW_ARGS = re.compile(rf"^\s+([a-z\d][\w.+:-]*)(?: {_PLACE})+(?:\s{{2,}}|\s+-\s+|(?<=\.\.\.) (?=[A-Z][a-z])|$)(\S.*)?$")
 _SUBWORD = re.compile(r"(?:sub-?)?commands?|cmd|action|verb|operation|object", re.I)
 
 
@@ -797,6 +879,10 @@ def parse_help(text, name="", sub=()):
                     subs.append([w, h])
                 elif not old[1]:
                     old[1] = h
+        elif not row and mode == "subs" and (r := _ROW_ARGS.match(raw)) and all(x[0] != r[1] for x in subs):
+            nxt = lines[i + 1] if i + 1 < len(lines) and not r[2] else ""       # its text is on the next line
+            if r[2] or len(nxt) - len(nxt.lstrip()) > ind + 4:
+                subs.append([r[1], r[2] or nxt.strip()])
 
     # `OPTIONS := { -V[ersion] | -s[tatistics] | -f[amily] { inet | inet6 } }`
     m = re.search(r"\bOPTIONS\s*:=\s*\{(.*?)\n?\s*\}\s*(?:\n\s*\n|\Z|\n[^\n]*:=)", text + "\n\n", re.S)
@@ -807,7 +893,7 @@ def parse_help(text, name="", sub=()):
                 w.strip() for w in g[1].split("|")) + "}", part.strip()), endings=True)
             if o:
                 opts.append(o)
-    if general and any(s[0] == sub[-1] for s in subs):
+    if (general or (sub and not ways)) and any(s[0] == sub[-1] for s in subs):
         # `apt-get update --help` prints the general help: nothing is known about this one's arguments
         ways, subs = [" ".join([name or "x"] + list(sub) + ["[arguments...]"])], []
     spec = _assemble(name, sub, ways, opts, subs if not general else [], arghelp, examples, terms)
@@ -822,6 +908,10 @@ def _option_line(s):
         o, after = _read_head(rest)
         if o is None:
             break
+        m = re.match(r"\s+or\s+(?=-)", after)
+        if m and not out and (more := _option_line(after[m.end():])):       # "-p PASS or -P FILE  the password"
+            o["help"] = more[-1]["help"]
+            return [o] + more
         m = re.match(r"\s(?:\{\} \+|;)(?=\s|$)", after)
         if m:                                       # find's -exec COMMAND ;
             o["tail"] = m[0].split()
@@ -835,6 +925,10 @@ def _option_line(s):
     if rest and len(out) > 1:                       # not such a line after all: the rest is its description
         o, after = _read_head(s)
         out, rest = [o], after
+    # hashcat: a table, "-m, --hash-type | Num | Hash-type, … | -m 1000"
+    m = re.match(r"\s*\|\s*([\w-]*)\s*\|\s*(.*?)\s*(?:\|.*)?$", rest) if len(out) == 1 and not out[0]["meta"] else None
+    if m:
+        out[0]["meta"], rest = m[1], m[2]
     help_ = _description(rest)
     if len(out) == 1 and help_:
         o = out[0]
@@ -928,7 +1022,7 @@ def _assemble(name, sub, ways, opts, subs, arghelp, examples, terms):
     literal = "<>" in bare or bool(re.search(r"(?<![\w-])[A-Z]{2,}\b", re.sub(r"\bOPTIONS?\b", "", bare)))
     usages = []
     for line in ways[:40]:
-        u = _Usage(line, sub, known, terms, literal, not single)
+        u = _Usage(line, sub, known, terms, literal, not single, name)
         out += u.new
         usages.append(u)
     # -Y sign / -Y verify: the same first option with another word each time is a fixed choice
@@ -964,13 +1058,14 @@ def _assemble(name, sub, ways, opts, subs, arghelp, examples, terms):
             h = arghelp.get(a["name"].lower(), "")
             a["help"], a["default"] = h, _default(h)
             a["choices"] = a["choices"] or _told_choices("", h)
-            a["kind"] = _kind("", a["name"], h, a["choices"])
+            kind = _kind("", a["name"], h, a["choices"])
+            a["kind"] = a["kind"] if kind == "text" else kind       # (text, or several words)
             two = len(u.args) > 1 and re.fullmatch(r"(?:dest|destination|target|dst|link_name)s?", a["name"], re.I)
             if a["kind"] == "text" and (two or re.fullmatch(r"(?:source|src)s?", a["name"], re.I)):
                 a["kind"] = "file"
             if re.fullmatch(r"command|cmd|expression|remote.command", a["name"], re.I) and not a["choices"]:
                 a["kind"] = "words"
-            a["secret"] = bool(_SECRET.search(a["name"])) and a["kind"] == "text"
+            a["secret"] = bool(_SECRET.search(a["name"])) and a["kind"] in ("text", "words")
         rows.append({"line": re.sub(r"\s+", " ", u_line(ways, usages, u)), "args": u.args, "set": fixed, "words": u.words,
                      "opts": [o["id"] for o in u.opts if id(o) not in dropped]})
     if not rows:
@@ -1072,11 +1167,18 @@ def _filled(v):
     return v not in (None, "", False, [], 0)
 
 
-def _split(text):
+def _home(path):
+    """~ as a shell reads it: the finished command quotes it, so the shell would leave it alone."""
+    return os.path.expanduser(path) if path == "~" or path.startswith("~/") else path
+
+
+def _split(text, home=True):
+    """The words of what was typed as in a terminal (a list, from an older version, is split already)."""
     try:
-        return shlex.split(text)
+        words = [str(x) for x in text] if isinstance(text, list) else shlex.split(str(text))
     except ValueError as exc:
         raise ValueError(f"A quote is not closed in: {text}") from exc
+    return [_home(w) for w in words] if home else words
 
 
 def _option_argv(o, v):
@@ -1085,27 +1187,30 @@ def _option_argv(o, v):
         if v == "no":
             return [o["neg"]] if o["neg"] else []
         return [names[0]] * (int(v) if o["repeat"] and not isinstance(v, bool) else 1)
+    path = _home if o["kind"] in ("file", "folder") else str
     if o["many"] and isinstance(v, list):
-        return [names[0]] + [str(x) for x in v if _filled(x)] if any(map(_filled, v)) else []
+        return [names[0]] + [path(str(x)) for x in v if _filled(x)] if any(map(_filled, v)) else []
     out = []
-    for one in v if isinstance(v, list) else [v]:
+    for one in v if isinstance(v, list) and o["kind"] != "words" else [v]:
         if not _filled(one) and one != 0:
             continue
         long = next((n for n in names if n.startswith("--")), None)
+        if o["kind"] != "words" and one is not True:
+            one = path(str(one))
         if one is True:                             # the value can be left out, and it is
             out.append(long or names[0])
         elif o["kind"] == "words":
-            out += [names[0]] + _split(str(one)) + o["tail"]
-        elif o["maybe"] or (str(one).startswith("-") and one != "-" and long and o["sep"] == "="):
+            out += [names[0]] + _split(one, home=not o["secret"]) + o["tail"]
+        elif o["maybe"] or (one.startswith("-") and one != "-" and long and o["sep"] == "="):
             # only glued on is it surely the value and not the next argument
             name = long or names[0]
-            out.append(name + ("=" if name.startswith("--") or o["sep"] == "=" else "") + str(one))
+            out.append(name + ("=" if name.startswith("--") or o["sep"] == "=" else "") + one)
         elif o["sep"] == "=" and len(names[0]) > 2:
             out.append(f"{names[0]}={one}")
         elif o["sep"] == "":
             out.append(f"{names[0]}{one}")
         else:
-            out += [names[0], str(one)]
+            out += [names[0], one]
     return out
 
 
@@ -1125,12 +1230,13 @@ def build(spec, values):
     dashes = not spec["single"] and not spec["last"] and any(n.startswith("--") for o in spec["opts"] for n in o["names"])
     for a in u["args"]:
         v = values.get(a["id"])
-        items = v if isinstance(v, list) else [v]
-        for one in [str(x) for x in items if _filled(x) or x == 0]:
+        items = v if isinstance(v, list) and a["kind"] != "words" else [v]
+        for one in [x for x in items if _filled(x) or x == 0]:
             args += [a["word"]] if a.get("word") else []
             if a["kind"] == "words":
-                args += _split(one)
+                args += _split(one, home=not a.get("secret"))
                 continue
+            one = _home(str(one)) if a["kind"] in ("file", "folder") else str(one)
             if one.startswith("-") and one != "-":
                 if dashes:
                     guard = True
@@ -1160,12 +1266,12 @@ def _together(parts, how):
     return out + rest
 
 
-def missing(spec, values):
-    """Names of what the chosen usage needs and is still empty."""
+def missing(spec, values, ids=False):
+    """Names (or ids) of what the chosen usage needs and is still empty."""
     u = spec["usages"][min(int(values.get(USAGE) or 0), len(spec["usages"]) - 1)]
     by = {o["id"]: o for o in spec["opts"]}
-    out = [label(by[k]) for k, v in u["set"].items() if v is None and k in by and not _filled(values.get(k))]
-    return out + [a["name"] for a in u["args"] if a["required"] and not _filled(values.get(a["id"]))]
+    out = [k if ids else label(by[k]) for k, v in u["set"].items() if v is None and k in by and not _filled(values.get(k))]
+    return out + [a["id" if ids else "name"] for a in u["args"] if a["required"] and not _filled(values.get(a["id"]))]
 
 
 def shown_command(tool, spec, values, hide=True):

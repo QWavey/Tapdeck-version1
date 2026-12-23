@@ -1,0 +1,11 @@
+Syntax: hydra [[[-l LOGIN|-L FILE] [-p PASS|-P FILE]] | [-C FILE]] [-e nsr] [-t TASKS] [server service]
+
+Options:
+  -R        restore a previous aborted/crashed session
+  -S        perform an SSL connect
+  -s PORT   if the service is on a different default port, define it here
+  -l LOGIN or -L FILE  login with LOGIN name, or load several logins from FILE
+  -p PASS  or -P FILE  try password PASS, or load several passwords from FILE
+  -C FILE   colon separated "login:pass" format, instead of -L/-P options
+  -t TASKS  run TASKS number of connects in parallel per target (default: 16)
+  -h        more command line options (COMPLETE HELP)
