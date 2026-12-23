@@ -38,7 +38,8 @@ class DiagPage:
         app._page_token = self.token
         body = app.body
         self.keys = []
-        tk.Label(body, text="Type on the keyboard now. Every key Tapdeck receives shows up here:", bg=p["bg"],
+        tk.Label(body, text="If you have connected a keyboard, type on it now. Every key shows up here:"
+                 if app.phone else "Type on the keyboard now. Every key Tapdeck receives shows up here:", bg=p["bg"],
                  fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", padx=12, pady=(4, 0))
         # a canvas that takes the keyboard, like the terminal does
         self.pad = tk.Canvas(body, height=48, bg=p["tile"], highlightthickness=2, highlightbackground=p["line"],
@@ -102,7 +103,7 @@ class DiagPage:
         except (tk.TclError, KeyError):
             focus = "?"
         lines = [f"Keys received: {len(self.keys)}" + ("  ← if this stays 0 while you type, the desktop has "
-                                                         "the keyboard, not Tapdeck" if not self.keys else ""),
+                                                         "the keyboard, not Tapdeck" if not self.keys and not app.phone else ""),
                  "Keyboard goes to: " + ("this page" if focus is self.pad else "the desktop, not Tapdeck" if focus is None
                                          else "another part of Tapdeck"),
                  " · ".join(f"{k}: {'yes' if v else 'no'}" for k, v in (

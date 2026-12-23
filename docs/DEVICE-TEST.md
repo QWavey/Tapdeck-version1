@@ -106,7 +106,8 @@ tapdeck --windowed
 
 ## 12. New in 1.12.1 – 1.12.7
 - [ ] Hold a terminal tab: Rename / Kill / Restart / Close work.
-- [ ] Files: typing filters the folder; Backspace / Esc clear it; Space still presses the marked row.
+- [ ] Files: typing filters the folder; Backspace / Esc clear it; Space still presses the marked row. The magnifier does the same by touch, also in a text file.
+- [ ] Phone: open a program, then get back with the button at the right edge, with "Keyboard over other programs" on and off. Type ä and € there and on the lock screen.
 - [ ] Text viewer: typing searches (Enter = next), A− / A+ change the size; picture viewer: ‹ › go through the folder.
 - [ ] Search "notes" finds a file in your home folder and opens it.
 - [ ] Join a hotel/café Wi-Fi with a login page: a notice offers Log in.

@@ -1200,7 +1200,8 @@ class UpdatePage:
             if shutil.which("gh") and not app.preview:
                 from . import terminal
                 acts.insert(0, ("Log in with gh (terminal)", "primary",
-                                lambda: terminal.open_in_terminal("GitHub login", "gh auth login", app.s["terminal"], "wait")))
+                                lambda: app.term_new("GitHub login", "gh auth login", force=True) if app.phone and app.term_usable()
+                                else terminal.open_in_terminal("GitHub login", "gh auth login", app.s["terminal"], "wait")))
         else:
             acts.append(("Try again", "primary", retry))
         app.sheet(title, msg, acts, close_label="Close", icon="wifi_off" if net else None)

@@ -196,6 +196,8 @@ class ViewerPage:
         tk.Label(bar, text=f"{lines} lines · {human_bytes(_size(self.path))}", bg=p["bg"], fg=p["mut"],
                  font=app.f_small).pack(side="left")
         self._mono = mono
+        self.find_btn = Button(bar, p, "", icon="search", font=app.f_small, height=50, width=56, command=self.ask_find)
+        self.find_btn.pack(side="right", padx=(0, 6))
         for label, d in (("A+", 2), ("A−", -2)):
             Button(bar, p, label, font=app.f_small, height=50, width=56,
                    command=lambda d=d: self._size(d)).pack(side="right", padx=(0, 6))
@@ -225,8 +227,23 @@ class ViewerPage:
         self._mark_matches()
         return True
 
+    def ask_find(self):
+        """The magnifier: the same without a real keyboard. While something is marked it ends the search."""
+        if getattr(self, "query", ""):
+            self.query = ""
+            self._mark_matches()
+            return
+
+        def find(text, dialog):
+            dialog.close()
+            self.query = text.strip()
+            self._mark_matches()
+        self.app.ask_text("Find in this text", "A word or a part of it", find, ok_label="Find")
+
     def _mark_matches(self):
         t, q, p = self.text, self.query, self.app.pal
+        self.find_btn.kind = "primary" if q else "normal"
+        self.find_btn.redraw()
         t.tag_remove("hit", "1.0", "end")
         t.tag_configure("hit", background=p["acc"], foreground=p["on_acc"])
         self.hits = []
@@ -244,10 +261,11 @@ class ViewerPage:
         lab = getattr(self, "find_lbl", None)
         if lab is None:
             lab = self.find_lbl = tk.Label(self.box, bg=p["bg"], fg=p["ink"], font=self.app.f_small, anchor="w")
+            lab.bind("<ButtonRelease-1>", lambda e: self._next_match())
         if q:
             n = f"{len(self.hits)}{'+' if len(self.hits) >= MAX_HITS else ''}"
-            lab.configure(text=f"Find “{q}”: {n} found" + (" · Enter = next" if self.hits else "")
-                          + " · Esc clears")
+            lab.configure(text=f"Find “{q}”: {n} found" + (" · tap here or Enter: next" if self.hits else "")
+                          + ("" if self.app.phone else " · Esc ends"))
             if not lab.winfo_ismapped():
                 lab.pack(fill="x", before=t)
             self._next_match()

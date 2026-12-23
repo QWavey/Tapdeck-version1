@@ -605,7 +605,8 @@ class QuickPanel(tk.Frame):
 
     def _ask_restart(self):
         app = self.app
-        app.confirm("Restart Tapdeck?", app.copy_note() + "Use this when Tapdeck is slow or stuck (also: Ctrl+Alt+R). "
+        app.confirm("Restart Tapdeck?", app.copy_note() + "Use this when Tapdeck is slow or stuck" +
+                    (". " if app.phone else " (also: Ctrl+Alt+R). ") +
                     "Programs running in Tapdeck's terminal tabs will be closed.", "Restart", app._restart)
 
 

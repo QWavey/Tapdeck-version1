@@ -220,7 +220,7 @@ class MainPages(FormMixin, MissingMixin):
         f = tkfont.Font(family=TerminalPage._mono(), size=-self.s["term_font"])
         cw, ch = max(1, f.measure("M")), max(1, f.metrics("linespace"))
         w = max(320, self.root.winfo_width() or 640) - 8
-        h = max(240, self.root.winfo_height() or 480) - self.bar_h() - self.nav_h() - 42 - 44 - 6
+        h = max(240, self.root.winfo_height() or 480) - self.bar_h() - self.nav_h() - 42 - self.key_h(38) - 12
         return max(20, w // cw), max(5, h // ch)
 
     def term_close(self, sess):
@@ -537,7 +537,7 @@ class MainPages(FormMixin, MissingMixin):
         ("shortcuts keys keyboard combo ctrl alt", "Keyboard shortcuts", "all keys at a glance", "kbd", "keys", ()),
     ]
 
-    pi = True            # is this a Raspberry Pi? (set by the app)
+    pi, phone = True, False         # is this a Raspberry Pi, a phone? (set by the app)
 
     def _open_found(self, path):
         from .pages_viewer import viewable
@@ -557,6 +557,7 @@ class MainPages(FormMixin, MissingMixin):
             return []
         # what only the PocketTerm has is not offered elsewhere
         missing = [] if self.pi else ["PocketTerm setup"] + ([] if self.has_fan() else ["Fan"])
+        missing += ["Keyboard shortcuts"] if self.phone else []
         hits = [a for a in self.ACTIONS if a[1] not in missing and (any(w.startswith(t) for w in a[0].split())
                                                                     or t in a[1].lower())]
         hits.sort(key=lambda a: (not a[1].lower().startswith(t), t not in a[1].lower()))      # "wi": Wi-Fi first
@@ -808,7 +809,8 @@ class MainPages(FormMixin, MissingMixin):
             ("Apps and tools", [("term", "Terminal settings", go("sys_term")), ("form", "Command forms", go("forms")),
                                 ("refresh", "Reload app list", self._reload)]
              + ([("setup", "PocketTerm setup", go("setup"))] if self.pi else [])),
-            ("Help", [("bell", "Notices", self.show_notices), ("kbd", "Shortcuts", self.show_shortcuts),
+            ("Help", [("bell", "Notices", self.show_notices)]
+             + ([] if self.phone else [("kbd", "Shortcuts", self.show_shortcuts)]) + [
                       ("diag", "Check keys & sound", go("diag")), ("info", "About", go("sys_about"))]),
         ]
         for title, items in groups:
@@ -849,7 +851,8 @@ class MainPages(FormMixin, MissingMixin):
                                   "while an app you opened is in front", self.s["on_top"], self._on_top,
                                   font=self.f_bold, small=self.f_small)
         self._top_row.pack(fill="x", pady=(0, 4))
-        tk.Label(f, text='With "Stay on top of everything" on, the Esc key and the buttons at the bottom still work. '
+        tk.Label(f, text='With "Stay on top of everything" on, ' + ("" if self.phone else "the Esc key and ") +
+                         "the buttons at the bottom still work. "
                          "You can switch it off here at any time.",
                  bg=p["bg"], fg=p["mut"], font=self.f_small, wraplength=self.wrap(580), justify="left", anchor="w").pack(fill="x", padx=4, pady=6)
         tk.Frame(f, bg=p["bg"], height=4).pack()
@@ -887,7 +890,8 @@ class MainPages(FormMixin, MissingMixin):
                              "on GNOME in every app. Off: apps get this key (a new line in chats)",
                              self.s["shift_enter"], lambda on: self.s.set("shift_enter", on),
                              font=self.f_bold, small=self.f_small)
-        keys_row.pack(fill="x", pady=(0, 6))
+        if not self.phone:
+            keys_row.pack(fill="x", pady=(0, 6))
 
         def edge_known(st):
             if isinstance(st, dict) and self._edge_row.winfo_exists():
@@ -1120,8 +1124,8 @@ class MainPages(FormMixin, MissingMixin):
         Segmented(f, p, [("auto", "Auto"), ("on", "On"), ("off", "Window")], self.s["fullscreen"],
                   lambda v: (self.s.set("fullscreen", v), self.apply_on_top()), font=self.f_bold).pack(fill="x")
         def build_tiles(body):
-            tk.Label(body, text="All A–Z and System always stay.", bg=p["bg"], fg=p["mut"], font=self.f_small,
-                     anchor="w").pack(fill="x", padx=4, pady=(4, 4))
+            tk.Label(body, text="All A–Z and System always stay. To move a tile, hold it on the home screen.", bg=p["bg"],
+                     fg=p["mut"], font=self.f_small, wraplength=self.wrap(580), justify="left", anchor="w").pack(fill="x", padx=4, pady=(4, 4))
             for name in self.home_tile_names():
                 SwitchRow(body, p, name, "", name not in self.s["hidden_tiles"],
                           lambda v, n=name: self.s.set("hidden_tiles", [x for x in self.s["hidden_tiles"] if x != n] + ([] if v else [n])),
@@ -1135,10 +1139,16 @@ class MainPages(FormMixin, MissingMixin):
                                 font=self.f_bold, small=self.f_small)
             osk_row.pack(fill="x", pady=(10, 0))
         if self.float_keys.available():
-            SwitchRow(f, p, "Keyboard over other programs", "a small button at the right edge opens Tapdeck's keyboard there",
+            SwitchRow(f, p, "Keyboard over other programs", "a small button at the right edge opens Tapdeck's keyboard there. " + (
+                          "The house on it leads back here; off: the button itself is the house" if self.ptos else
+                          "The house on it leads back here"),
                       self.float_keys.wanted(), lambda v: (self.s.set("float_keys", "on" if v else "off"),
                                                            self.float_keys.update()),
                       font=self.f_bold, small=self.f_small).pack(fill="x", pady=(10 if self.ptos else 4, 0))
+        elif self.ptos:
+            tk.Label(f, text="Tapdeck's keyboard over other programs needs the package libxtst6. The button at their right edge "
+                             "only leads back here for now.", bg=p["bg"], fg=p["mut"], font=self.f_small,
+                     wraplength=self.wrap(580), justify="left", anchor="w").pack(fill="x", padx=4, pady=(10, 0))
         self._section(f, "Tap sound")
         Segmented(f, p, [("off", "Off"), ("low", "Soft"), ("medium", "Medium"), ("high", "Loud")], self.s["tap_sound"],
                   lambda v: (self.s.set("tap_sound", v), v != "off" and __import__("tapdeck.sound", fromlist=["play"]).play(v)),
@@ -1288,8 +1298,8 @@ class MainPages(FormMixin, MissingMixin):
             ("key", "Forget sudo password", "Tapdeck keeps it in memory until you quit", self._forget_pw),
             ("refresh", "Restart Tapdeck", "reload the launcher",
              lambda: self._unless_copying("Restart Tapdeck", "Restart", self._restart)),
-            ("x", "Quit Tapdeck", "close the launcher", lambda: self._unless_copying("Quit Tapdeck", "Quit", self.shutdown)),
-        ]
+        ] + ([] if self.ptos else [              # (there Tapdeck is the desktop: nothing would be left)
+            ("x", "Quit Tapdeck", "close the launcher", lambda: self._unless_copying("Quit Tapdeck", "Quit", self.shutdown))])
         for icon, title, sub, cmd in rows:
             Row(f, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,
                 height=66, width=500, chevron=False).pack(fill="x")
