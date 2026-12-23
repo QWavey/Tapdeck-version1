@@ -253,7 +253,10 @@ class StoppedCopies(Base):
         self.w(f"b/{dead}/sub/x")
         before = sorted(os.listdir(self.b))
         root = os.path.realpath(self.d)
-        with mock.patch("tapdeck.files._alive", lambda pid: pid == 11):
+        real = os.listdir
+        with mock.patch("tapdeck.files._alive", lambda pid: pid in (11, 33)), \
+                mock.patch("tapdeck.rescue._is_tapdeck", lambda pid: pid == 11), \
+                mock.patch("tapdeck.files.os.listdir", lambda d: ["11", "33"] if d == "/proc" else real(d)):
             for mounts in ([], [(root, "ext4"), (self.b, "fuse.sshfs")]):      # unknown, or a share
                 with mock.patch("tapdeck.files._mounts", lambda: mounts):
                     self.assertEqual(files.clean_leftovers(self.b), 0)
