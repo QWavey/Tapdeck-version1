@@ -7,6 +7,7 @@ import re
 import shutil
 
 from .audio import Latest
+from .guard import XBlank
 from .privileged import run_user
 
 
@@ -311,13 +312,22 @@ def display_power_command(on):
     return None
 
 
+_timer = []                 # X11's own screen-off timer while the screen is off
+
+
 def display_power(on):
     """Without a way to switch it off, the black picture of the screen saver has to do."""
     cmd = display_power_command(on)
     if not cmd:
         return False, "not possible in this session"
     if cmd[0] == "xset" and not on:
+        if not _timer:
+            _timer.append(XBlank().read())
         run_user(["xset", "+dpms"])                 # may be off ("keep screen on"); no timer of its own
         run_user(["xset", "dpms", "0", "0", "0"])
     rc, out = run_user(cmd, timeout=8)
+    if on and _timer:
+        was = _timer.pop()
+        if was:
+            run_user(XBlank().write(was))
     return rc == 0, out

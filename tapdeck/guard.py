@@ -2,6 +2,10 @@
 
 A tiny shell process waits next to Tapdeck. It puts everything back as soon as Tapdeck is gone, also when
 Tapdeck crashed or was killed, so the desktop never stays changed without Tapdeck.
+
+After a power cut nobody is left to do that. So the same commands also wait on the disk, and an autostart entry
+runs them at the next login, with or without Tapdeck. A lock belongs to whoever changes or restores: the entry
+does nothing while a Tapdeck has it, and a Tapdeck that starts meanwhile waits until the entry is done.
 """
 import json
 import os
@@ -127,6 +131,13 @@ class Guard:
 
     def __init__(self, state=STATE):
         self.state, self.proc = state, None
+        base = os.path.splitext(state)[0]
+        self.restore, self.login, self.lock_file = base + ".sh", base + ".desktop", base + ".lock"
+        if state == STATE:
+            self.login = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                                      "autostart", "tapdeck-settings-restore.desktop")
+            self.lock_file = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or os.path.dirname(state), "tapdeck-settings.lock")
+        self.lock = None            # the open lock file; the waiting process holds it too
         self.before = {}            # id -> [setting's write command for the old value]
         self.inhibit = None         # what logind must leave to us, e.g. "handle-power-key"
         self.after = []             # extra commands to run after restoring
@@ -140,6 +151,33 @@ class Guard:
             return d if isinstance(d, dict) else {}
         except (OSError, ValueError):
             return {}
+
+    def _begin(self):
+        """Before the first change: wait for whoever still restores, then know what they could not put back."""
+        try:
+            import fcntl
+            os.makedirs(os.path.dirname(self.lock_file), exist_ok=True)
+            fh = None if self.lock else open(self.lock_file, "a")
+        except (ImportError, OSError):
+            fh = None
+        end = time.monotonic() + 20
+        while fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.lock = fh
+                break
+            except OSError:
+                if time.monotonic() > end:              # something hangs there: go on without
+                    fh.close()
+                    break
+                time.sleep(0.1)
+        self.wait_for_old()                             # (a Tapdeck before 1.15 had no lock)
+        self.before = self._load().get("before") or {}
+
+    def _unlock(self):
+        if self.lock:
+            self.lock.close()
+            self.lock = None
 
     def wait_for_old(self, seconds=3.0):
         """A Tapdeck that was just closed (restart, update) may still be restoring: let it finish first."""
@@ -156,8 +194,7 @@ class Guard:
         """wanted: {setting: value}. Values already remembered are never overwritten by our own.
         Returns the ids that were changed. Blocks; call it from a worker thread."""
         if self.proc is None:
-            self.wait_for_old()
-            self.before = self._load().get("before") or {}
+            self._begin()
         changed, todo = [], []
         if self.closed:
             return changed
@@ -186,8 +223,7 @@ class Guard:
         """Restore only these settings now (e.g. the user switched the feature off), and all whose id starts
         with `kind`."""
         if self.proc is None and not self.before:       # what a crashed Tapdeck or a power cut left
-            self.wait_for_old()
-            self.before = self._load().get("before") or {}
+            self._begin()
         for i in [*ids, *(i for i in self.before if kind and i.startswith(kind))]:
             cmd = self.before.get(i)
             if cmd and run_user(cmd, timeout=6)[0] == 0:
@@ -196,12 +232,36 @@ class Guard:
 
     def script(self):
         # At logout or power off everything gets a TERM at the same moment: ignore it and finish. When a
-        # value could not be put back any more, the state file stays and the next Tapdeck does it.
-        quiet = " >/dev/null 2>&1"
-        return "\n".join(["trap '' TERM HUP INT", "r=$(cat)", '[ "$r" = keep ] && exit 0', "ok=1"]
-                         + [line for c in self.before.values() for line in self._put_back(c)]
-                         + [shlex.join(c) + quiet for c in self.after]
-                         + ["[ $ok = 1 ] && rm -f " + shlex.quote(self.state)])
+        # value could not be put back any more, the files stay: the next login or the next Tapdeck does it.
+        return "\n".join(["trap '' TERM HUP INT", "r=$(cat)", '[ "$r" = keep ] && exit 0', self._put_all_back()])
+
+    def _put_all_back(self):
+        return "\n".join(["ok=1"] + [line for c in self.before.values() for line in self._put_back(c)]
+                         + [shlex.join(c) + " >/dev/null 2>&1" for c in self.after]
+                         + ["[ $ok = 1 ] && rm -f " + shlex.join([self.login, self.restore, self.state])])
+
+    def _for_next_login(self):
+        """On the disk before anything is changed: what the next login has to do after a power cut."""
+        # (again after a moment: right after login the desktop may not answer yet)
+        self._write(self.restore, "#!/bin/sh\n# Tapdeck changed these settings while it ran. This puts them back, then "
+                    f"deletes itself.\nfor try in 1 2 3; do\n{self._put_all_back()}\n[ $ok = 1 ] && exit 0\nsleep 2\ndone\nexit 1\n")
+        self._write(self.login, "[Desktop Entry]\nType=Application\nName=Put the desktop's settings back after Tapdeck\n"
+                    f'Exec=flock -n "{self.lock_file}" sh "{self.restore}"\nNoDisplay=true\n')
+
+    @staticmethod
+    def _write(path, text):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                if fh.read() == text:
+                    return
+        except (OSError, ValueError):
+            pass
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".new", "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())                       # (a power cut right after this)
+        os.replace(path + ".new", path)
 
     @staticmethod
     def _put_back(cmd):
@@ -220,24 +280,27 @@ class Guard:
                         "--why=Tapdeck asks what to do"] + argv
             try:
                 self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                             stderr=subprocess.DEVNULL, start_new_session=True)
+                                             stderr=subprocess.DEVNULL, start_new_session=True,
+                                             pass_fds=(self.lock.fileno(),) if self.lock else ())
             except OSError:
                 self.proc = None
             if self.proc:
-                os.makedirs(os.path.dirname(self.state), exist_ok=True)
-                tmp = self.state + ".new"
-                with open(tmp, "w", encoding="utf-8") as fh:
-                    json.dump({"pid": self.proc.pid, "before": self.before}, fh)
-                    fh.flush()
-                    os.fsync(fh.fileno())           # on the disk before anything is changed (power cut)
-                os.replace(tmp, self.state)
-        else:                                       # everything is given back: forget the old values
-            try:
-                os.remove(self.state)
-            except OSError:
-                pass
+                self._write(self.state, json.dumps({"pid": self.proc.pid, "before": self.before}))
+                try:
+                    if self.before:
+                        self._for_next_login()
+                except OSError:                     # (no autostart folder of ours: then the next Tapdeck does it)
+                    pass
+        if not self.before:                         # everything is given back: forget the old values
+            for path in (self.login, self.restore) + (() if self.proc else (self.state,)):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
         if old is not None:
             self._end(old, b"keep")
+        if self.proc is None:
+            self._unlock()
 
     @staticmethod
     def _end(proc, word=b""):
@@ -250,6 +313,7 @@ class Guard:
     def release(self, wait=0.0):
         """Tapdeck closes: the process puts everything back by itself."""
         proc, self.proc = self.proc, None
+        self._unlock()                                  # (the process still has it, until it is done)
         if proc is None:
             return
         self._end(proc)
