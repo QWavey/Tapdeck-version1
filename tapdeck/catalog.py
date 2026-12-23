@@ -55,6 +55,7 @@ class App:
     categories: list = field(default_factory=list)
     path: str = ""
     icon: str = ""        # name in the icon theme, or a file (appicons.py finds and loads it)
+    as_root: bool = False  # its own Exec line uses sudo or pkexec (known after start())
 
     @property
     def letter(self):
@@ -67,7 +68,9 @@ class App:
         return self.start()[1]
 
     def start(self):
-        """(what goes first, program): sh -c "cd /opt/x && ./x" -> ("cd /opt/x && ", "./x")."""
+        """(what goes first, program): sh -c "cd /opt/x && ./x" -> ("cd /opt/x && ", "./x").
+        self.as_root says afterwards whether the entry itself uses sudo or pkexec."""
+        self.as_root = False
         argv, first = split_command(self.command()), ""
         if len(argv) >= 2 and os.path.basename(argv[0]) == "exec-in-shell":     # Kali's own wrapper
             argv = ["sh", "-c", " ".join(argv[1:])]
@@ -80,6 +83,7 @@ class App:
         wrapped = False
         while argv and (argv[0] in ("sudo", "env", "pkexec") or "=" in argv[0] or (wrapped and argv[0].startswith("-"))):
             wrapped = wrapped or argv[0] in ("sudo", "env", "pkexec")
+            self.as_root = self.as_root or argv[0] in ("sudo", "pkexec")
             argv = argv[1:]
         return first, argv[0] if argv else ""
 

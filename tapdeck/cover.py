@@ -133,14 +133,25 @@ class Cover:
         other windows only if you want it to be."""
         if self.open():
             return
-        aside, self.was_aside = self.was_aside, False
-        if aside:
-            self.app.step_aside()
-            self.app._aside_cover = True         # the app is there, only the keyboard is still here
+        if self.was_aside:
+            # only after Tapdeck's own focus events: they would count as "you came back". (Until then
+            # was_aside stays: a cover that opens in between still goes back behind the app.)
+            self._after("aside", 100, self._step_back)
+            return
         try:
-            self.root.attributes("-topmost", bool(self.app.s["on_top"]) and not aside)
-            if aside:
-                self.root.lower()
+            self.root.attributes("-topmost", bool(self.app.s["on_top"]))
+        except tk.TclError:
+            pass
+
+    def _step_back(self):
+        if self.open():
+            return
+        self.was_aside = False
+        self.app.step_aside()
+        self.app._aside_cover = True             # the app is there, only the keyboard is still here
+        try:
+            self.root.attributes("-topmost", False)
+            self.root.lower()
         except tk.TclError:
             pass
 
@@ -188,7 +199,9 @@ class Cover:
         self.canvas, self.place_n = cv, 0
         cv.bind("<Configure>", lambda e: self._draw_clock(move=False))
         for w in (cv, f):                        # (f gets the taps on anything that opened under it)
-            w.bind("<ButtonRelease-1>", lambda e: self.wake())
+            w.bind("<ButtonRelease-1>", lambda e: self.wake() if not off or time.monotonic() - self.since > 0.6 else None)
+        if not self.locked and self.app.s["saver_lock"] and self.app.can_check_password():
+            self._after("arm", GRACE * 1000, lambda: self._remember(True))     # a restart must not skip the password
         cv.bind("<KeyPress>", lambda e: (self.wake(), "break")[1])
         cv.focus_force()
         if off:
@@ -298,6 +311,9 @@ class Cover:
         self._after("idle", 60000, self.show_saver)
         wait = self.blocked_until - time.monotonic()
         pw = self.var.get()
+        if wait > 0 and not self.busy:
+            self.msg.configure(text=f"Too many wrong tries. Try again in {int(wait) + 1} s", fg="#f0524f")
+            return
         if self.busy or not pw or wait > 0:
             return
         self.busy = True
@@ -370,6 +386,8 @@ class Cover:
 
     def close(self):
         """Back to Tapdeck (or the app that was in front)."""
+        if not self.locked:
+            self._remember(False)
         self._cancel()
         self.mode = None
         self.app._saver_on = False
@@ -396,6 +414,9 @@ class Cover:
         """The device's power button. Screen off or saver: it only wakes the device, like a phone."""
         if self.mode in ("saver", "off"):
             self.wake()
+            return
+        if getattr(self.app, "paste_busy", False) and self.app.s["power_button"] in ("poweroff", "reboot"):
+            self.show_prompt()                   # files are being copied: ask first
             return
         if self.prompt is not None:
             return
@@ -434,8 +455,9 @@ class Cover:
             BigChoice(row, p, icon, text, pick, app.f_bold, danger=what == "poweroff").grid(
                 row=0, column=i, sticky="ew", padx=(0 if i == 0 else 5, 0 if i == 2 else 5))
             row.columnconfigure(i, weight=1, uniform="c")
-        if app.update_running():
-            tk.Label(box, text="A system update is running. Shutting down now can damage the system: wait until it is done.",
+        if app.update_running() or getattr(app, "paste_busy", False):
+            tk.Label(box, text="A system update is running. Shutting down now can damage the system: wait until it is done."
+                     if app.update_running() else "Files are still being copied. Shutting down stops that.",
                      bg=p["tile"], fg="#f2a200", font=app.f_small, wraplength=540, justify="left", anchor="w").pack(
                          fill="x", pady=(10, 0))
         remember = CheckRow(box, p, "Remember my decision", app.f_body)

@@ -344,9 +344,18 @@ class DisplayPage:
 
         def saver(v):
             app.s.set("saver_secs", v)
-            app.apply_saver()
             self._adv_open = False
-            app.root.after(250, lambda: self.alive() and self.render())
+
+            def shown(st):                       # the desktop's own timer is back: read it again
+                if self.alive():
+                    if isinstance(st, dict) and "supported" in st:
+                        self.blank = st
+                    self.render()
+            if v:
+                app.apply_saver()
+                app.root.after(250, lambda: self.alive() and self.render())
+            else:
+                app.apply_saver(lambda _r: app.bg(app.screen.blanking, shown))
         Segmented(f, p, SAVER_OPTS, app.s["saver_secs"], saver, font=app.f_small, height=48).pack(fill="x")
         SwitchRow(f, p, "Ask for the password afterwards", "your login password, after more than 5 seconds",
                   app.s["saver_lock"], lambda v: app.s.set("saver_lock", v), font=app.f_bold,
@@ -404,6 +413,7 @@ class DisplayPage:
 
     def _bright(self, v, final):
         import time
+        self.bri["value"] = v                    # the page may be drawn again before it is read anew
         now = time.monotonic()
         if not final and now - getattr(self, "_last", 0) < 0.12:
             return
@@ -426,10 +436,15 @@ class DisplayPage:
     def _rotate(self, value):
         app = self.app
         old = self.rot["value"]
+        if getattr(self, "_turning", None):      # one at a time: a second tap would turn it back by itself
+            self.rot_seg.set_value(self._turning)
+            return
         if value == old:
             return
+        self._turning = value
 
         def applied(res):
+            self._turning = None
             ok, msg = res[0], str(res[1])
             if not ok:
                 app.toast(msg[:100] or "Rotation failed")
@@ -472,8 +487,10 @@ class DisplayPage:
 
     def _revert(self):
         app, old = self.app, self._revert_old
+        self._turning = old
 
         def done(res):
+            self._turning = None
             if res[0]:
                 self.rot["value"] = old
                 app.toast("Rotation turned back")

@@ -256,6 +256,8 @@ class Pressable(tk.Canvas):
             pass
 
     def _down(self, e):
+        if time.monotonic() < getattr(self, "armed_at", 0):
+            return                       # a question just opened under the finger: the second half of a double tap
         self.pressed = True
         self._long_fired = False
         if Pressable.tap_hook and self.command:

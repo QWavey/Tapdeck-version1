@@ -173,9 +173,16 @@ class Guard:
         # value could not be put back any more, the state file stays and the next Tapdeck does it.
         quiet = " >/dev/null 2>&1"
         return "\n".join(["trap '' TERM HUP INT", "r=$(cat)", '[ "$r" = keep ] && exit 0', "ok=1"]
-                         + [shlex.join(c) + quiet + " || ok=0" for c in self.before.values()]
+                         + [line for c in self.before.values() for line in self._put_back(c)]
                          + [shlex.join(c) + quiet for c in self.after]
                          + ["[ $ok = 1 ] && rm -f " + shlex.quote(self.state)])
+
+    @staticmethod
+    def _put_back(cmd):
+        """gsettings says "done" even when it could not save (at logout): read it again."""
+        yield shlex.join(cmd) + " >/dev/null 2>&1 || ok=0"
+        if cmd[:2] == ["gsettings", "set"] and len(cmd) == 5:
+            yield f'[ "$(gsettings get {shlex.quote(cmd[2])} {shlex.quote(cmd[3])} 2>/dev/null)" = {shlex.quote(cmd[4])} ] || ok=0'
 
     def _watch(self):
         """(Re)start the waiting process with the present list."""
@@ -198,7 +205,7 @@ class Guard:
                     fh.flush()
                     os.fsync(fh.fileno())           # on the disk before anything is changed (power cut)
                 os.replace(tmp, self.state)
-        elif old is not None:                       # everything is given back: forget the old values
+        else:                                       # everything is given back: forget the old values
             try:
                 os.remove(self.state)
             except OSError:

@@ -133,8 +133,10 @@ class Settings:
         self.data[k] = v
         self.save()
 
-    # not preferences but notes about what Tapdeck changed or showed: "Reset all settings" keeps them
-    KEEP = ("osk_disabled", "osk_asked", "kiosk", "rescue_key", "seen_version")
+    # not preferences but notes about what Tapdeck changed or showed, and things you made yourself (forms,
+    # saved commands): "Reset all settings" keeps them
+    KEEP = ("osk_disabled", "osk_asked", "kiosk", "rescue_key", "seen_version", "update_seen", "last_update",
+            "forms", "form_last", "snippets", "github_token")
 
     def reset(self):
         self.data = dict(DEFAULTS, **{k: self.data[k] for k in self.KEEP})

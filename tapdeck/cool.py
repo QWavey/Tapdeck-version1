@@ -21,13 +21,16 @@ class UserService:
         state = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
         if rc != 0 or state.get("LoadState") not in ("loaded", "masked"):
             return None                                   # not installed
-        return "off" if state["LoadState"] == "masked" else "on"
+        if state["LoadState"] == "masked":
+            return "off"
+        return "on" if state.get("ActiveState") in ("active", "activating", "reloading") else "stopped"
 
     def write(self, value):
         u = self.unit
         if value == "off":
             return ["systemctl", "--user", "mask", "--runtime", "--now", u]
-        # started again only when it belongs to this login anyway
+        if value == "stopped":                            # you had stopped it yourself
+            return ["systemctl", "--user", "unmask", "--runtime", u]
         return ["sh", "-c", f"systemctl --user unmask --runtime {u} && {{ systemctl --user start {u}; true; }}"]
 
 

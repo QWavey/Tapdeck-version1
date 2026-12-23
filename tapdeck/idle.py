@@ -65,6 +65,10 @@ def kept_awake():
         rc, out = run_user(["gdbus", "call", "--session", "--dest", "org.kde.Solid.PowerManagement.PolicyAgent",
                             "--object-path", "/org/kde/Solid/PowerManagement/PolicyAgent", "--method",
                             "org.kde.Solid.PowerManagement.PolicyAgent.HasInhibition", "4"], timeout=5)
+    elif "XFCE" in d:
+        rc, out = run_user(["gdbus", "call", "--session", "--dest", "org.freedesktop.PowerManagement", "--object-path",
+                            "/org/freedesktop/PowerManagement/Inhibit", "--method",
+                            "org.freedesktop.PowerManagement.Inhibit.HasInhibit"], timeout=5)
     else:
         return False
     return rc == 0 and "true" in out

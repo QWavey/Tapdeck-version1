@@ -137,7 +137,8 @@ class MainPages(FormMixin):
             if any(c.isspace() for c in cmd):
                 cmd = shlex.quote(cmd)
             cmd += " " + args
-        if o["root"] and not cmd.startswith("sudo "):
+        # (the sudo of the menu entry itself got lost when only its program was taken)
+        if (o["root"] or (args and app.as_root)) and not cmd.startswith("sudo "):
             cmd = "sudo " + cmd
         return first + cmd
 
@@ -735,7 +736,7 @@ class MainPages(FormMixin):
 
     def show_notices(self):
         log = getattr(self, "notice_log", [])
-        text = "\n".join(f"{t}  {msg.replace(chr(10), ' · ')}"[:110] for t, msg in log[:12]) or \
+        text = "\n".join(f"{t}  {msg.replace(chr(10), ' · ')}"[:90] for t, msg in log[:7]) or \
             "No notices since Tapdeck started."
         self.sheet("Recent notices", text, [], close_label="Close")
 
@@ -1174,6 +1175,8 @@ class MainPages(FormMixin):
         if self.update_running():
             text = "The system update is still running. Switching off now can break the system: better wait " \
                    "until it is done. " + text
+        if getattr(self, "paste_busy", False):
+            text = "Files are still being copied; that stops now. " + text
         self.confirm(title + "?", text, title, lambda: self._power(what), danger=True)
 
     def page_sys_power(self):

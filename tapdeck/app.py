@@ -63,6 +63,8 @@ class Tapdeck(MainPages):
             root.after(3000, lambda: _sound.warm(self.s["tap_sound"]))
         from .cover import Cover
         self.cover = Cover(self)          # screen saver, lock screen, power button window
+        root.protocol("WM_DELETE_WINDOW", self._close_asked)
+        self._focused = True
         self.touched()
         root.bind_all("<ButtonPress>", self.touched, add="+")
         root.bind_all("<KeyPress>", self.touched, add="+")
@@ -198,6 +200,9 @@ class Tapdeck(MainPages):
             pass
 
     def _regain_top(self, e=None, typed=False):
+        if not self._focused:
+            self._focused = True
+            self.touched()                       # you are back: the time until the screen saver starts anew
         wait = getattr(self, "_aside_until", 0) - time.monotonic()
         left, aside = getattr(self, "_left", False), getattr(self, "_aside", False)
         if wait > 0 and e is not None and aside and left:
@@ -278,6 +283,7 @@ class Tapdeck(MainPages):
         so its top bar shows. Check again in a moment and take the focus back at once."""
         if not self._has_focus():
             self._left = True
+        self.root.after(200, lambda: setattr(self, "_focused", self._has_focus()))
         if self.s["on_top"] and getattr(self, "_want_full", False) and not getattr(self, "_aside", False):
             if not getattr(self, "_refocus_job", None):
                 self._refocus_job = self.root.after(200, self._refocus)
@@ -304,7 +310,8 @@ class Tapdeck(MainPages):
         except (tk.TclError, KeyError):
             has_focus = True                    # a focused popup Tk doesn't know: leave it alone
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        covered = self.root.winfo_rooty() <= 0 and self.root.winfo_height() >= sh and self.root.winfo_width() >= sw
+        w, h = self.root.winfo_width(), self.root.winfo_height()       # (Tk doesn't learn that the screen was turned)
+        covered = self.root.winfo_rooty() <= 0 and min(w, h) >= min(sw, sh) and max(w, h) >= max(sw, sh)
         self._unfocused = 0 if (has_focus and covered) else max(getattr(self, "_unfocused", 0), 1) + 1
         if self._unfocused >= 3:                # ~3 s: not a passing blip
             self._unfocused = 0
@@ -533,6 +540,10 @@ class Tapdeck(MainPages):
                 page.stop()                       # e.g. a song playing in the file viewer
             except Exception:
                 pass
+        if not self.preview:
+            from . import files
+            if hasattr(files, "stop_copies"):
+                files.stop_copies()                # a copy still running: its half file goes, the original stays
         for name in ("_dog", "_hp", "_idle_watch", "_power_btn"):
             part = getattr(self, name, None)       # background watchers (a freeze watchdog that goes on
             if part is not None:                   # would end the process 10 s later)
@@ -956,8 +967,10 @@ class Tapdeck(MainPages):
         row.pack(fill="x")
         Button(row, p, "Cancel", command=self.close_overlay, font=self.f_bold, height=64, width=200, bg=p["tile"]).pack(
             side="left", expand=True, fill="x", padx=(0, 8))
-        Button(row, p, yes_label, command=lambda: (self.close_overlay(), on_yes()), kind="danger" if danger else "primary",
-               font=self.f_bold, height=64, width=200, bg=p["tile"]).pack(side="left", expand=True, fill="x")
+        yes = Button(row, p, yes_label, command=lambda: (self.close_overlay(), on_yes()), kind="danger" if danger else "primary",
+                     font=self.f_bold, height=64, width=200, bg=p["tile"])
+        yes.pack(side="left", expand=True, fill="x")
+        yes.armed_at = time.monotonic() + 0.4
         self._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.86)
 
     def sheet(self, title, sub, actions, close_label="Cancel", icon=None, picture=None):
@@ -1122,7 +1135,7 @@ class Tapdeck(MainPages):
         self._idle_watch = idle.IdleWatch(
             lambda: self.s["saver_secs"], lambda: self.call_soon(self._idle_now),
             # what Tapdeck saw itself; behind another app it can't know
-            own=lambda: None if getattr(self, "_aside", False) else time.monotonic() - self._last_touch,
+            own=lambda: None if getattr(self, "_aside", False) or not self._focused else time.monotonic() - self._last_touch,
             blocked=lambda: self.cover.mode is not None
             or getattr(self, "_awake_on", False) or getattr(getattr(self, "current_page", None), "proc", None) is not None)
         self._idle_watch.start()
@@ -1135,13 +1148,22 @@ class Tapdeck(MainPages):
         self.root.after(9000, self.apply_cool)
         self.root.after(1800, self.start_power_button)
 
+    def _close_asked(self):
+        """Alt+F4 or the desktop's "close": never a way past the lock screen."""
+        c = self.cover
+        if c.locked or (c.mode in ("saver", "off") and c.will_lock() and self.can_check_password()):
+            return
+        self.shutdown()
+
     def _idle_now(self):
         if self.cover.mode is None and self.s["saver_secs"]:
             self.cover.show_saver()
 
-    def apply_saver(self):
+    def apply_saver(self, done=None):
         """The desktop's screen saver and lock are off while Tapdeck's own is on (put back on quit)."""
         if self.preview or not getattr(self, "guard", None):
+            if done:
+                self.root.after(250, done, None)
             return
         on = self.s["saver_secs"] > 0
 
@@ -1157,7 +1179,7 @@ class Tapdeck(MainPages):
                     self.guard.give_back([st.id for st in want])
                 for cmd in tell:
                     run_user(cmd, timeout=6)
-        self.bg(work)
+        self.bg(work, done)
 
     def apply_settings(self):
         """Everything that runs follows the settings again (after "Reset all settings")."""
