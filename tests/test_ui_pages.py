@@ -466,8 +466,11 @@ class PageTests(unittest.TestCase):
             fh.write("Traceback: something went wrong here\n" * 200)
         with mock.patch("os.path.expanduser", lambda p: home):
             DiagPage._log(NS(app=app))
-        self.pump(0.4)
         box = app.overlay.winfo_children()[0]
+        for _ in range(100):                                  # it slides in, on a busy computer slowly
+            self.pump(0.1)
+            if box.winfo_height() > 1 and box.winfo_y() + box.winfo_height() <= app.root.winfo_height() + 1:
+                break
         self.assertGreaterEqual(box.winfo_y(), 0)
         self.assertLessEqual(box.winfo_y() + box.winfo_height(), app.root.winfo_height() + 1)
 
