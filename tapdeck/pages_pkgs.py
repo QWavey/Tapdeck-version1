@@ -1,16 +1,13 @@
 """Update → Packages: what is installed, which newer version there is, and an Install button for each."""
 import re
-import shlex
 import tkinter as tk
 
+from . import missing
 from .privileged import run_user
 from .ui import Button, Pressable, Spinner, round_rect
 
 PAGE = 40                       # rows drawn at once: Kali can have more than a thousand new packages
-NAME_RE = re.compile(r"^[a-z0-9][a-z0-9.+-]*(:[a-z0-9]+)?$")
-# never a question nobody sees, and wait a moment when another installer is at work
-APT = ("DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a UCF_FORCE_CONFFOLD=1 apt-get -o DPkg::Lock::Timeout=60 "
-       "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o Dpkg::Use-Pty=0")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9.+-]+(:[a-z0-9]+)?$")
 
 
 def upgradable():
@@ -32,8 +29,7 @@ def details(name):
 
 def install_script(names):
     """Root script: bring only these packages up to date (and what they need)."""
-    names = [n for n in names if NAME_RE.match(n)]
-    return f"{APT} install -y --only-upgrade {' '.join(map(shlex.quote, names))} </dev/null 2>&1"
+    return missing.install_script([n for n in names if NAME_RE.match(n)], "--only-upgrade")
 
 
 def changed_part(old, new):
@@ -47,8 +43,9 @@ def changed_part(old, new):
 
 
 def reason(out):
-    """The line of apt's output that says what went wrong."""
-    lines = [l.strip() for l in out.splitlines() if l.strip()]
+    """The line of apt's output that says what went wrong (in its last try)."""
+    lines = [l.strip() for l in re.split(r"^@@TRY.*$", out, flags=re.M)[-1].splitlines()]
+    lines = [l for l in lines if l and not l.startswith(("@@", "dlstatus:", "pmstatus:"))]
     return next((l[2:].strip() for l in lines if l.startswith("E:")), lines[-1] if lines else "it did not work")[:160]
 
 
@@ -78,12 +75,90 @@ class PackageRow(Pressable):
                          anchor="w", fill=p["acc"], font=a.f_small)
 
 
+class Installs:
+    """The packages that are installed one after the other. Kept on the app, not on the page: it goes on when you
+    leave the page, and the page shows it again when you come back."""
+
+    def __init__(self, app):
+        self.app = app
+        self.queue, self.now, self.state = [], None, {}        # state: package -> "done" | error text
+        self.tried = {}              # package -> the version that state is about
+        self.running = False         # something is really at work (not: Tapdeck still asks for the password)
+
+    def page(self):
+        page = self.app.current_page
+        return page if isinstance(page, PackagesPage) and page.alive() else None
+
+    def show(self, *names):
+        page = self.page()
+        for n in names if page else ():
+            page.slot(n)
+
+    def add(self, names, versions):
+        new = [n for n in names if n not in self.queue and n != self.now and self.state.get(n) != "done"]
+        self.queue += new
+        self.tried.update((n, versions.get(n)) for n in new)
+        self.show(*new)
+        self.next()
+
+    def drop(self):
+        gone, self.queue = self.queue, []
+        self.show(*gone)
+
+    def next(self):
+        app = self.app
+        if self.now is not None:
+            return
+        job = app.update_job
+        if getattr(app, "_update_starting", False) or \
+                job is not None and job.state == "running" and job.kind in ("update", "repair"):
+            self.drop()                              # the system update installs them all
+        if not self.queue:
+            self.running = False
+            return
+        name = self.now = self.queue.pop(0)
+        self.show(name)
+
+        def start():
+            self.running = True
+            app.root_runner.run(install_script([name]), on_done=lambda rc, out: self.done(name, rc, out))
+
+        def cancelled():
+            self.now, self.running = None, False
+            self.show(name)
+            self.drop()
+        app.as_root(f"install {name}", None, None, then=start, on_cancel=cancelled)
+
+    def done(self, name, rc, out):
+        app = self.app
+        self.now = None
+        self.state[name] = "done" if rc == 0 else reason(out)
+        if rc == 0:
+            app.s.set("updates_available", max(0, int(app.s["updates_available"] or 0) - 1))
+            job = app.update_job
+            if getattr(job, "upgradable", None):     # what "Only check" found
+                job.upgradable = [i for i in job.upgradable if i[0] != name]
+        page = self.page()
+        self.show(name)
+        if page and page.items:
+            page.count()
+        if rc != 0:
+            app.notify(f"{name}{'' if page else ' could not be installed'}: {self.state[name]}", seconds=8)
+        self.next()
+
+
 class PackagesPage:
+    queue = property(lambda self: self.jobs.queue)
+    now = property(lambda self: self.jobs.now)
+    state = property(lambda self: self.jobs.state)
+
     def __init__(self, app, items=None):
         self.app = app
+        if app.pkg_installs is None:
+            app.pkg_installs = Installs(app)
+        self.jobs = app.pkg_installs
         p = app.pal
         self.items, self.filter, self.shown = items, "", PAGE
-        self.queue, self.now, self.state = [], None, {}        # state: package -> "done" | error text
         self.slots = {}
         app.header("Packages", "")
         top = tk.Frame(app.body, bg=p["bg"])
@@ -106,6 +181,9 @@ class PackagesPage:
         if not self.alive():
             return
         self.items = items if isinstance(items, list) else []
+        for name, new, _ in self.items:
+            if name != self.now and self.jobs.tried.get(name, new) != new:
+                self.state.pop(name, None)           # there is a newer one since then
         self.render()
 
     def _visible(self):
@@ -118,15 +196,13 @@ class PackagesPage:
             w.destroy()
         self.slots = {}
         items = self._visible()
-        left = sum(1 for i in self.items if self.state.get(i[0]) != "done")
         self.all.pack_forget()
         self.find.pack_forget()
         if not self.items:
             self.info.configure(text="Every package has its newest version, as far as this device knows. "
                                      "“Only check” on the Update page asks the servers.")
             return
-        self.info.configure(text=(f"{len(items)} of {len(self.items)} match “{self.filter}”" if self.filter else
-                                  f"{left} package{'s' if left != 1 else ''} with a newer version"))
+        self.count()
         self.all.pack(side="right")
         self.find.pack(side="right", padx=(0, 6))
         for name, new, old in items[:self.shown]:
@@ -138,12 +214,17 @@ class PackagesPage:
             PackageRow(r, app, name, old, new, lambda n=name, o=old, v=new: self._details(n, o, v)).pack(
                 side="left", fill="x", expand=True)
             self.slots[name] = slot
-            self._slot(name)
+            self.slot(name)
         if len(items) > self.shown:
             Button(f, p, f"Show more ({len(items) - self.shown})", font=app.f_bold, height=54, width=400,
                    command=self._more).pack(fill="x", pady=8)
 
-    def _slot(self, name):
+    def count(self):
+        left = sum(1 for i in self.items if self.state.get(i[0]) != "done")
+        self.info.configure(text=(f"{len(self._visible())} of {len(self.items)} match “{self.filter}”" if self.filter else
+                                  f"{left} package{'s' if left != 1 else ''} with a newer version"))
+
+    def slot(self, name):
         """What stands beside a package: Install, a wheel, a tick, or Again."""
         slot = self.slots.get(name)
         if slot is None or not slot.winfo_exists():
@@ -182,7 +263,8 @@ class PackagesPage:
         app = self.app
 
         def show(d):
-            if not self.alive() or not isinstance(d, dict):
+            # (something else was opened meanwhile, maybe the password question: it stays)
+            if not self.alive() or app.overlay is not None or not isinstance(d, dict):
                 return
             err = self.state.get(name)
             lines = [d.get("text") or "", f"Installed: {old or 'no'}", f"New: {new}" + (f"   ({d['size']} to load)" if d.get("size") else "")]
@@ -193,47 +275,16 @@ class PackagesPage:
             app.sheet(name, "\n".join(x for x in lines if x), acts, close_label="Close")
         app.bg(lambda: app.pkg_backend.details(name) if app.preview else details(name), show)
 
-    # ---------------- installing, one after the other
     def install(self, names):
         app = self.app
         if app.update_job is not None and app.update_job.state == "running":
-            app.toast("The system update is running: it installs them all")
+            app.toast("The system update is running: it installs them all" if app.update_job.kind != "check" else
+                      "Tapdeck still looks for updates. Try again in a moment.")
             return
-        new = [n for n in names if n not in self.queue and n != self.now and self.state.get(n) != "done"]
-        self.queue += new
-        for n in new:
-            self._slot(n)
-        if self.now is None:
-            self._next()
-
-    def _next(self):
-        if self.now is not None or not self.queue:
+        if not self.jobs.running and app.update_running():       # extras of an app, or from before a restart
+            app.toast("Something else is being installed. Try again when it is finished.")
             return
-        name = self.now = self.queue.pop(0)
-        self._slot(name)
-
-        def done(rc, out):
-            self.now = None
-            self.state[name] = "done" if rc == 0 else reason(out)
-            if rc == 0:
-                self.app.s.set("updates_available", max(0, int(self.app.s["updates_available"] or 0) - 1))
-            if self.alive():
-                self._slot(name)
-                if rc != 0:
-                    self.app.notify(f"{name}: {self.state[name]}", seconds=8)
-                else:
-                    left = sum(1 for i in self.items if self.state.get(i[0]) != "done")
-                    if not self.filter:
-                        self.info.configure(text=f"{left} package{'s' if left != 1 else ''} with a newer version")
-            elif rc != 0:
-                self.app.notify(f"{name} could not be installed: {self.state[name]}", seconds=8)
-            self._next()
-
-        def cancelled():
-            waiting, self.queue, self.now = [name] + self.queue, [], None
-            for n in waiting:
-                self._slot(n)
-        self.app.as_root(f"install {name}", install_script([name]), done, on_cancel=cancelled)
+        self.jobs.add(names, {i[0]: i[1] for i in self.items})
 
     def _all(self):
         n = len(self._visible())
@@ -242,6 +293,7 @@ class PackagesPage:
                              lambda: self.install([i[0] for i in self._visible()]))
         else:
             # everything is what "Update now" does, in one go and with its self-repair
+            self.jobs.queue.clear()
             self.app.go("update")
             page = self.app.current_page
             if hasattr(page, "start"):
