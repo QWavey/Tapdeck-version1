@@ -719,7 +719,7 @@ class SwitchRow(tk.Frame):
         self.height = height
         text = tk.Frame(self, bg=pal["tile"])
         text.pack(side="left", fill="both", expand=True, padx=(14, 6))
-        self.title = tk.Label(text, text=title, bg=pal["tile"], fg=pal["fg"], font=font, anchor="w")
+        self.title = tk.Label(text, text=title, bg=pal["tile"], fg=pal["fg"], font=font, anchor="w", justify="left")
         self.title.pack(fill="x", pady=(10 if sub else 20, 0))
         self.sub = tk.Label(text, text=sub, bg=pal["tile"], fg=pal["mut"], font=small, anchor="w", justify="left")
         if sub:
@@ -737,12 +737,13 @@ class SwitchRow(tk.Frame):
             self.switch._toggle()
 
     def _fit(self, e=None):
-        """A long subtitle goes on in a second line, and the row grows with it."""
+        """A long text goes on in a second line, and the row grows with it."""
         w = self.title.master.winfo_width()
         if w < 50:
             return
+        self.title.configure(wraplength=w - 4)
         self.sub.configure(wraplength=w - 4)
-        need = self.title.winfo_reqheight() + self.sub.winfo_reqheight() + 20 if self.sub.cget("text") else 0
+        need = self.title.winfo_reqheight() + (self.sub.winfo_reqheight() + 20 if self.sub.cget("text") else 30)
         if max(self.height, need) != self.winfo_reqheight():
             self.configure(height=max(self.height, need))
 

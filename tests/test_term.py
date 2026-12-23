@@ -1059,9 +1059,9 @@ class HangupTests(unittest.TestCase):
         s = term.Session("Shell", "bash -mc 'sleep 987 & sleep 986 & echo up; sleep 985'", cols=40, rows=5)
         try:
             end = time.time() + 8
-            while len(jobs := term._session_members(s.pid)) < 3 and time.time() < end:
+            while len(jobs := term._session_members(s.pid)) < 2 and time.time() < end:
                 time.sleep(0.05)
-            self.assertGreaterEqual(len(jobs), 3)
+            self.assertGreaterEqual(len(jobs), 2)       # (bash itself becomes the last one)
         finally:
             self.assertTrue(s.kill())
         end = time.time() + 5

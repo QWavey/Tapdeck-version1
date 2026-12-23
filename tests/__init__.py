@@ -23,6 +23,8 @@ def _no_phone():
     from tapdeck import device
     real = device.is_phone
     device.is_phone = lambda *a: real(*a) if a else device.ptos()
+    area = device.safe_area                      # (nor the camera hole of the phone whose system is built here)
+    device.safe_area = lambda *a: area(*a) if a else area(os.devnull)
 
 
 _no_phone()
