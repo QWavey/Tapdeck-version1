@@ -9,6 +9,7 @@ from types import SimpleNamespace as NS
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tests import press  # noqa: E402
 
 try:
     import tkinter as tk
@@ -111,9 +112,8 @@ class PageTests(unittest.TestCase):
     def test_search_arrow_keys_walk_the_results(self):
         app = self.app
         entry = self.search("re", [("report.txt", "/home/kali/report.txt")])
-        entry.focus_force()
-        entry.event_generate("<Down>")
-        entry.event_generate("<Down>")
+        press(entry, "Down")
+        press(entry, "Down")
         rows = self.rows()
         self.assertIs(app.keynav.focus, rows[1])
         self.arrive()                                       # the file index: nothing jumps
@@ -122,11 +122,11 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.rows()[-1].title, "report.txt")
         fired = []
         rows[1].command = lambda: fired.append(1)
-        entry.event_generate("<Return>")
+        press(entry, "Return")
         self.pump(0.2)
         self.assertEqual(fired, [1])
-        entry.event_generate("<Up>")
-        entry.event_generate("<Up>")
+        press(entry, "Up")
+        press(entry, "Up")
         self.assertIsNone(app.keynav.focus, "above the first result is the text again")
 
     # ------------------------------------------------------------ settings

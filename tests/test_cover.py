@@ -13,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from tests import press  # noqa: E402
 from tapdeck import cool, guard, idle, pam, powerbutton as pb, screen, session  # noqa: E402
 
 try:
@@ -396,16 +397,12 @@ class CoverTests(unittest.TestCase):
         a.current_page.session().write = sent.append
         c.show_prompt()
         self.pump(0.3)
-        c.prompt.focus_force()
-        self.pump(0.3)
-        for k in ("a", "Return"):                              # Return chooses the first button
-            c.prompt.event_generate(f"<KeyPress-{k}>")
-            c.prompt.event_generate(f"<KeyRelease-{k}>")
+        press(c.prompt, "a", "Return")                         # Return chooses the first button
         self.assertEqual((sent, a.stack[-1][0]), ([], "terminal"))
         self.assertIs(a.keynav.focus, self.choice("Shut down"))
-        c.prompt.event_generate("<KeyPress-Right>")
+        press(c.prompt, "Right")
         self.assertIs(a.keynav.focus, self.choice("Sleep"))
-        c.prompt.event_generate("<KeyPress-BackSpace>")
+        press(c.prompt, "BackSpace")
         self.assertIsNone(c.prompt)
 
     def test_dialog_under_the_saver(self):

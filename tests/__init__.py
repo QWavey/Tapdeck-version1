@@ -16,3 +16,18 @@ def _quiet():
 
 
 HIDDEN = os.name == "nt" and not os.environ.get("TAPDECK_SHOW_TESTS") and _quiet()
+
+
+def press(widget, *keys):
+    """Key presses for `widget`. Other tests run beside this one and take the keyboard: get it back first."""
+    root = widget._root()
+    for key in keys:
+        for _ in range(60):
+            widget.focus_force()
+            root.after(20, root.quit)
+            root.mainloop()
+            if root.focus_get() is widget:
+                break
+        widget.event_generate(f"<KeyPress-{key}>")
+        if widget.winfo_exists():
+            widget.event_generate(f"<KeyRelease-{key}>")

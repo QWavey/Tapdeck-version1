@@ -290,20 +290,21 @@ class TapTests(unittest.TestCase):
         self.pump(0.4)
 
     def test_taps_that_rebuild_the_screen(self):
+        from tapdeck.pages_main import SysTile
         from tapdeck.ui import Button, NavButton, Row, Tile
         nav = lambda label: self.tap(self.find(NavButton, lambda b: b.label == label))
         for _ in range(2):
             self.tap(self.find(Tile, lambda t: t.label == "Update"))
             nav("Home")
             nav("System")
-            self.tap(self.find(Row, lambda r: r.title == "Look & feel"))
+            self.tap(self.find(SysTile, lambda t: t.label == "Look & feel"))
             self.tap(self.find(Button, lambda b: b.text == "Graphite"))   # rebuilds the whole window
             self.tap(self.find(Button, lambda b: b.text == "Dark"))
             self.pump(0.6)                      # the theme change rebuilt the whole window
             self.root.update_idletasks()
             nav("System")
             self.pump(0.3)
-            self.tap(self.find(Row, lambda r: r.title == "Power"))
+            self.tap(self.find(SysTile, lambda t: t.label == "Power"))
             self.tap(self.find(Row, lambda r: r.title == "Reboot"))
             self.tap(self.find(Button, lambda b: b.text == "Cancel"))    # destroys the dialog it sits in
             nav("Home")
