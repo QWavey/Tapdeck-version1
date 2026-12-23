@@ -265,10 +265,16 @@ class Guard:
 
     @staticmethod
     def _put_back(cmd):
-        """gsettings says "done" even when it could not save (at logout): read it again."""
-        yield shlex.join(cmd) + " >/dev/null 2>&1 || ok=0"
+        """gsettings says "done" even when it could not save (at logout): read it again. A setting that is gone
+        (its program was removed) counts as done, or the others would be put back at every login for ever."""
         if cmd[:2] == ["gsettings", "set"] and len(cmd) == 5:
-            yield f'[ "$(gsettings get {shlex.quote(cmd[2])} {shlex.quote(cmd[3])} 2>/dev/null)" = {shlex.quote(cmd[4])} ] || ok=0'
+            schema, key, value = map(shlex.quote, cmd[2:])
+            yield f"if gsettings range {schema} {key} >/dev/null 2>&1; then"
+            yield shlex.join(cmd) + " >/dev/null 2>&1"
+            yield f'[ "$(gsettings get {schema} {key} 2>/dev/null)" = {value} ] || ok=0'
+            yield "fi"
+        else:
+            yield shlex.join(cmd) + " >/dev/null 2>&1 || ok=0"
 
     def _watch(self):
         """(Re)start the waiting process with the present list."""

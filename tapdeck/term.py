@@ -116,15 +116,16 @@ class Screen(pyte.Screen if pyte else object):
 
     def set_mode(self, *modes, **kwargs):
         if kwargs.get("private"):
-            # 132 columns: like xterm, not unless asked for (`reset` sends it; it would clear the screen)
-            modes = [m for m in modes if m != 3]
+            # 3, 132 columns: like xterm, not unless asked for (`reset` sends it; it would clear the screen)
+            # 5, the whole screen reversed (a visual bell): pyte lost what was reversed before
+            modes = [m for m in modes if m not in (3, 5)]
             if any(m in ALT_SCREEN for m in modes):
                 self._to_alt()
         super().set_mode(*modes, **kwargs)
 
     def reset_mode(self, *modes, **kwargs):
         if kwargs.get("private"):
-            modes = [m for m in modes if m != 3]
+            modes = [m for m in modes if m not in (3, 5)]
             if any(m in ALT_SCREEN for m in modes):
                 modes += ALT_SCREEN
                 self._to_main()
@@ -203,6 +204,10 @@ class Screen(pyte.Screen if pyte else object):
             self.scroll_up()
         else:
             self.cursor.y = min(self.cursor.y + 1, self.lines - 1)
+
+    def next_line(self):
+        self.linefeed()
+        self.carriage_return()
 
     def reverse_index(self):
         if self.cursor.y == self._region()[0]:
@@ -357,6 +362,9 @@ class Stream(pyte.ByteStream if pyte else object):
     calls the normal command for private ones (ESC[>4;2m = "underline") or stops with an error.
     An error in one sequence never loses the text after it: it is kept in `failed`."""
     failed = None
+    if pyte:
+        escape = dict(pyte.ByteStream.escape, E="next_line")
+        events = pyte.ByteStream.events | {"next_line"}
 
     def __init__(self, screen):
         super().__init__(screen)
@@ -413,19 +421,26 @@ class Stream(pyte.ByteStream if pyte else object):
                 self._commands[final](*numbers, **kind)
             return
         fn = self._commands.get(final)
-        if fn:
-            fn(*(_style(numbers) if ":" in numbers else [min(int(n or 0), 9999) for n in numbers.split(";")]))
+        if fn and (final == "m" or ":" not in numbers):
+            fn(*(_style(numbers) if final == "m" and (":" in numbers or "8;" in numbers) else [min(int(n or 0), 9999) for n in numbers.split(";")]))
 
 
 def _style(numbers):
-    """Colours written with colons (38:2::255:0:0, 4:3 = wavy underline) in the plain form pyte knows."""
-    out = []
-    for part in numbers.split(";"):
-        sub = [int(n or 0) for n in part.split(":")]
+    """Colours in the plain form pyte knows: also those written with colons (38:2::255:0:0, 4:3 = wavy
+    underline). 38;5;0 to 15 are the normal colours, in our own shades. 58 (colour of the underline) is left out."""
+    out, parts, i = [], [[int(n or 0) for n in part.split(":")] for part in numbers.split(";")], 0
+    while i < len(parts):
+        sub, i = parts[i], i + 1
+        if sub in ([38], [48], [58]) and i < len(parts) and parts[i] in ([2], [5]):
+            n = 4 if parts[i] == [2] else 2
+            sub, i = sub + [x[0] for x in parts[i:i + n]], i + n
         if len(sub) == 1:
-            out += sub
+            out.append(min(sub[0], 9999))
         elif sub[0] in (38, 48) and len(sub) > 2:
-            out += sub[:2] + (sub[-3:] if sub[1] == 2 else sub[2:3])
+            if sub[1] == 5 and sub[2] < 16:
+                out.append(sub[0] - 8 + sub[2] + (52 if sub[2] > 7 else 0))
+            else:
+                out += sub[:2] + (sub[-3:] if sub[1] == 2 else sub[2:3])
         elif sub[0] == 4:
             out.append(4 if sub[1] else 24)
     return out or [10]                           # nothing known in it: a number pyte ignores (none = reset all)
@@ -719,7 +734,7 @@ class Session(_View):
                 pass
 
     def resize(self, cols, rows):
-        if (cols, rows) == (self.cols, self.rows) or cols < 10 or rows < 3:
+        if (cols, rows) == (self.cols, self.rows) or cols < 10 or rows < 2:
             return
         self.cols, self.rows = cols, rows
         with self.lock:
@@ -767,6 +782,12 @@ class Session(_View):
                     os.killpg(fg, signal.SIGKILL)
             except OSError:
                 pass
+            # ... what runs behind it (started with &) ...
+            for pid in _session_members(self.pid):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
             # ... then the shell / program itself
             for target in (lambda: os.killpg(self.pid, signal.SIGKILL), lambda: os.kill(self.pid, signal.SIGKILL)):
                 try:
@@ -791,6 +812,20 @@ class Session(_View):
                 except OSError:
                     pass
             self._hang_up()                      # reaches also programs we may not signal (sudo)
+
+
+def _session_members(leader):
+    """Every process of the session that `leader` started, without itself."""
+    out = []
+    for name in os.listdir("/proc") if os.path.isdir("/proc") else ():
+        if name.isdigit() and int(name) != leader:
+            try:
+                with open(f"/proc/{name}/stat", "rb") as fh:
+                    if int(fh.read().rsplit(b")", 1)[1].split()[3]) == leader:
+                        out.append(int(name))
+            except (OSError, ValueError, IndexError):
+                pass                             # just ended
+    return out
 
 
 class DemoSession(_View):
@@ -851,7 +886,7 @@ class DemoSession(_View):
             self.dirty = True
 
     def resize(self, cols, rows):
-        if (cols, rows) != (self.cols, self.rows) and cols >= 10 and rows >= 3:
+        if (cols, rows) != (self.cols, self.rows) and cols >= 10 and rows >= 2:
             self.cols, self.rows = cols, rows
             with self.lock:
                 resize_screen(self.screen, rows, cols)
@@ -945,15 +980,21 @@ def paste_bytes(text, bracketed):
     return text.replace("\n", "\r").encode("utf-8")
 
 
-def key_bytes(keysym, char, ctrl=False, alt=False, app_cursor=False):
+def key_bytes(keysym, char, ctrl=False, alt=False, app_cursor=False, shift=False):
     """Bytes a terminal sends for a key press."""
+    mod = 1 + (1 if shift else 0) + (2 if alt else 0) + (4 if ctrl else 0)
     if keysym in ARROWS:
-        mod = 1 + (2 if alt else 0) + (4 if ctrl else 0)
         if mod > 1:                                   # xterm: Ctrl+Left = ESC[1;5D, Alt+Up = ESC[1;3A
             return b"\x1b[1;%d%s" % (mod, ARROWS[keysym].encode())
         return (b"\x1bO" if app_cursor else b"\x1b[") + ARROWS[keysym].encode()
     if keysym in SPECIAL:
         out = SPECIAL[keysym]
+        if mod > 1 and out[-1:] == b"~":              # Ctrl+Delete = ESC[3;5~, Shift+F5 = ESC[15;2~
+            return out[:-1] + b";%d~" % mod
+        if mod > 1 and out[:2] == b"\x1bO":           # Shift+F4 = ESC[1;2S
+            return b"\x1b[1;%d" % mod + out[2:]
+    elif ctrl and keysym == "space":                  # (X11 sends no character with it)
+        out = b"\x00"
     elif ctrl and char and len(char) == 1 and char.isascii() and (char.isalpha() or char in "@[\\]^_ "):
         out = bytes([ord(char.upper()) & 0x1F]) if char != " " else b"\x00"
     elif ctrl and keysym and len(keysym) == 1 and keysym.isascii() and keysym.isalpha():

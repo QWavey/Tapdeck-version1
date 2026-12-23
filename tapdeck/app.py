@@ -1795,6 +1795,9 @@ class Tapdeck(MainPages):
             return "break"
         if switcher.on_key(self, e):
             return "break"
+        if e.keysym in ("r", "R") and e.state & 0x4 and e.state & (0x20000 if os.name == "nt" else 0x8):
+            self._restart()                      # (here, not only as a binding: the terminal takes every key)
+            return "break"
         if getattr(self, "_aside", False) and getattr(self, "_aside_cover", False):
             return "break"                       # meant for the app in front, not for the shell hidden behind it
         from . import sound

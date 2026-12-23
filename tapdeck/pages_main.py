@@ -791,7 +791,7 @@ class MainPages(FormMixin, MissingMixin):
         ("Backspace / Esc", "go back / close a dialog"),
         ("Tab / Shift+Tab", "next / previous item"),
         ("Type letters", "search apps and settings"),
-        ("Terminal", "keys go to the shell; hold text to copy"),
+        ("Terminal", "hold text to copy; Ctrl+Shift+V pastes"),
     ]
 
     def show_notices(self):

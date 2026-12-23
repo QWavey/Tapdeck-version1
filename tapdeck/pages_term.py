@@ -378,12 +378,27 @@ class TerminalPage:
         alt = bool(e.state & alt_mask) or self.alt
         if e.keysym in ("Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Caps_Lock"):
             return "break"
-        s = self.session()
-        data = term.key_bytes(e.keysym, e.char, ctrl=ctrl, alt=alt, app_cursor=bool(s and s.app_cursor()))
+        s, shift = self.session(), bool(e.state & 0x1)
+        if shift and self._shortcut(e.keysym, ctrl, s):
+            return "break"
+        data = term.key_bytes(e.keysym, e.char, ctrl=ctrl, alt=alt, app_cursor=bool(s and s.app_cursor()), shift=shift)
         if data:
             self._send(data)
             self._clear_mods()
         return "break"
+
+    def _shortcut(self, key, ctrl, s):
+        """What terminals keep for themselves: Ctrl+Shift+C / V, Shift+Insert, Shift+PgUp / PgDn."""
+        if ctrl and key in ("V", "v") or not ctrl and key in ("Insert", "KP_Insert"):
+            self._paste()
+        elif ctrl and key in ("C", "c"):
+            self._copy_mark() if getattr(self, "_sel", None) else self.app.toast("Hold on the text and drag to mark it first")
+        elif not ctrl and key in ("Prior", "Next", "KP_Prior", "KP_Next") and s is not None and s.screen.main is None:
+            s.scroll(-1 if "Prior" in key else 1)
+            self._idle = 0
+        else:
+            return False
+        return True
 
     def _softkey(self, key):
         if key in ("ctrl", "alt"):
@@ -650,7 +665,7 @@ class TerminalPage:
         s = self.session()
         w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
         if s and w > 20 and h > 20:
-            size = (max(20, (w - 8) // self.cw), max(5, (h - 6) // self.ch))
+            size = (max(20, (w - 8) // self.cw), max(2, (h - 6) // self.ch))     # (never more than fit)
             if size != (s.cols, s.rows) and getattr(self, "_sel", None):
                 self._sel = None                 # rows moved (keyboard opened/closed): drop the marking
                 self._show_mark()
@@ -744,14 +759,18 @@ class TerminalPage:
                     fg, bg = bg, fg
                 start, text = x, [data]
                 x += 1
+                odd = self._odd(data, bold)
                 while x < cols:
                     d2, f2, b2, bo2, r2, u2 = line[x]
+                    if odd and d2:
+                        break                    # what follows it stands in its own column again
                     nfg, nbg = colour(f2, TFG), colour(b2, TBG)
                     if r2:
                         nfg, nbg = nbg, nfg
                     if (nfg, nbg, bo2, u2) != (fg, bg, bold, under):
                         break
                     text.append(d2)
+                    odd = odd or self._odd(d2, bold)
                     x += 1
                 px, py = ox + start * self.cw, oy + y * self.ch
                 if bg != TBG:
@@ -760,7 +779,10 @@ class TerminalPage:
                 if t:
                     c.create_text(px, py, text=t, anchor="nw", fill=fg, font=self.bold if bold else self.font, tags=tag)
                     if under:
-                        c.create_line(px, py + self.ch - 2, px + len(t) * self.cw, py + self.ch - 2, fill=fg, tags=tag)
+                        n = len(text)            # in cells: a wide letter has two
+                        while text[n - 1] == " ":
+                            n -= 1
+                        c.create_line(px, py + self.ch - 2, px + n * self.cw, py + self.ch - 2, fill=fg, tags=tag)
         if gone and not getattr(self, "_selecting", False):
             self._sel = None                     # other text is there now: the marking would copy that
             self._show_mark()
@@ -774,6 +796,15 @@ class TerminalPage:
                           fill=self.app.pal["acc"], font=self.app.f_small, tags="overlay")
         if not s.alive:
             self._ended_bar(s)
+
+    def _odd(self, char, bold):
+        """Does the font draw this character wider or narrower than its cells (Chinese, emoji, many symbols)?"""
+        if char.isascii():
+            return False
+        known = self.__dict__.setdefault("_widths", {})
+        if (char, bold) not in known:
+            known[char, bold] = (self.bold if bold else self.font).measure(char) != self.cw * (2 if term._wide(char) else 1)
+        return known[char, bold]
 
     def _ended_bar(self, s):
         """What is shown at the bottom once the program has ended."""

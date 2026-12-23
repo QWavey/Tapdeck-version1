@@ -117,7 +117,7 @@ class GuardTests(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         d = self.dir.name
         with open(d + "/gsettings", "w") as fh:
-            fh.write(f'#!/bin/sh\nf="{d}/v-$2-$3"\ncase $1 in get) cat "$f" ;; set) [ -e "$f" ] && echo "$4" > "$f" ;; esac\n')
+            fh.write(f'#!/bin/sh\nf="{d}/v-$2-$3"\ncase $1 in get) cat "$f" ;; set) [ -e "$f" ] && echo "$4" > "$f" ;; range) [ ! -e "$f.gone" ] ;; esac\n')
         os.chmod(d + "/gsettings", 0o755)
         p = mock.patch.dict(os.environ, {"PATH": d + ":" + os.environ["PATH"]})
         p.start()
@@ -187,6 +187,14 @@ class GuardTests(unittest.TestCase):
         self.assertNotEqual(self.log_in().wait(20), 0)
         self.assertEqual(self.left(), ["state.desktop", "state.json", "state.sh"])
         os.rename(self.dir.name + "/away", self.dir.name + "/v-s-a")
+        self.assertEqual(self.log_in().wait(10), 0)
+        self.assertEqual((self.get("a"), self.left()), ("'interactive'", []))
+
+    def test_a_setting_that_is_gone_does_not_keep_the_entry_for_ever(self):
+        """Its program was removed while Tapdeck ran."""
+        self.power_cut("b")
+        os.remove(self.dir.name + "/v-s-b")
+        open(self.dir.name + "/v-s-b.gone", "w").close()
         self.assertEqual(self.log_in().wait(10), 0)
         self.assertEqual((self.get("a"), self.left()), ("'interactive'", []))
 

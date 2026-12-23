@@ -13,6 +13,8 @@
 - Changed: a tile with only one app opens that app's page at once, without a list.
 - Changed: Alt+Tab no longer switches away from Tapdeck (GNOME; XFCE in on-top mode).
 - Improved: every page was checked in pictures, at every text size: no cut or overlapping text, plain words, switches that can be seen when off.
+- Added: in the terminal, Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Shift+PgUp scrolls back, and Shift or Ctrl with arrows, Delete and F keys reach the program.
+- Fixed: in the terminal, the line you type on stays visible above the on-screen keyboard at every text size; Kill also stops what runs in the background of the tab; text after emoji and Chinese letters stays in its column.
 - Improved: search shows the best match first, and Open takes the first result in the list.
 - Improved: single packages and extras are installed safely in the background: closing Tapdeck or logging out no longer stops them halfway, and the power button asks first.
 - Improved: after a new kernel Tapdeck says that a reboot is needed.

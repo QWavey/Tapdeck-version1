@@ -23,6 +23,15 @@ class KeyTests(unittest.TestCase):
         self.assertEqual(term.key_bytes("ISO_Left_Tab", ""), b"\x1b[Z")
         self.assertEqual(term.key_bytes("KP_End", ""), b"\x1b[F")
 
+    def test_modifiers(self):
+        for key, mods, want in (("Right", {"shift": 1}, "[1;2C"), ("Left", {"ctrl": 1, "shift": 1}, "[1;6D"), ("Delete", {"ctrl": 1}, "[3;5~"),
+                                ("F4", {"shift": 1}, "[1;2S"), ("F5", {"shift": 1}, "[15;2~"), ("Next", {"ctrl": 1}, "[6;5~"),
+                                ("Delete", {"alt": 1}, "[3;3~"), ("F1", {}, "OP"), ("ISO_Left_Tab", {"shift": 1}, "[Z")):
+            self.assertEqual(term.key_bytes(key, "", **mods), b"\x1b" + want.encode(), (key, mods))
+        self.assertEqual(term.key_bytes("space", "", ctrl=True), b"\x00")
+        self.assertEqual(term.key_bytes("Return", "\r", shift=True), b"\r")
+        self.assertEqual(term.key_bytes("A", "A", shift=True), b"A")
+
     def test_ctrl_with_an_umlaut_is_no_control_code(self):
         """Ctrl+ä was Ctrl+D (closes the shell), Ctrl+ß an error."""
         for ch, name in (("ä", "adiaeresis"), ("ü", "udiaeresis"), ("ß", "ssharp")):
@@ -31,6 +40,22 @@ class KeyTests(unittest.TestCase):
 
 @unittest.skipIf(term.pyte is None, "pyte not installed")
 class ScreenTests(unittest.TestCase):
+    def test_colours_by_number(self):
+        s = term._screen(30, 4)
+        st = term._stream(s)
+        st.feed(b"\x1b[38;5;4ma\x1b[48;5;9mb\x1b[0;38;5;8mc\x1b[1;38;5;196;4md\x1b[0;31;58;2;1;0;0me\x1b[0;38;2;1;2;3mf\x1b[38:5:2mg")
+        cells = [s.buffer[0][x] for x in range(7)]
+        self.assertEqual([c.fg for c in cells], ["blue", "blue", "brightblack", "ff0000", "red", "010203", "green"])
+        self.assertEqual((cells[1].bg, cells[3].bold, cells[3].underscore, cells[4].underscore), ("brightred", True, True, False))
+        self.assertIsNone(st.failed)
+
+    def test_next_line_and_visual_bell(self):
+        s = term._screen(30, 4)
+        st = term._stream(s)
+        st.feed(b"ab\x1bEcd \x1b[7mstatus\x1b[0m\x1b[?5h\x1b[?5l")
+        self.assertEqual([x.rstrip() for x in s.display][:2], ["ab", "cd status"])
+        self.assertEqual((s.buffer[0][0].reverse, s.buffer[1][3].reverse), (False, True))
+
     def test_shrink_keeps_top_and_cursor(self):
         s = term._screen(30, 10)
         st = term._stream(s)
@@ -328,7 +353,7 @@ class EmulatorTests(unittest.TestCase):
         line = s.buffer[0]
         self.assertEqual([(line[x].underscore, line[x].fg) for x in range(3)],
                          [(True, "red"), (False, "red"), (False, "ff0010")])
-        self.assertEqual((line[3].bg, line[4].fg, shown(s)[0]), ("cd0000", "ff0010", "abcde"))
+        self.assertEqual((line[3].bg, line[4].fg, shown(s)[0]), ("red", "ff0010", "abcde"))
 
     def test_every_cut_gives_the_same_screen(self):
         data = ("\x1b[1;31mé✅\x1b[0m\x1b(0q\x1b(B\x1b]0;title\x07\x1b[>4;2mz\x1bPx\x1b\\"
@@ -554,6 +579,69 @@ class PageTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.app.shutdown()
         cls.cfg.cleanup()
+
+    def test_shortcuts_of_every_terminal(self):
+        from types import SimpleNamespace as NS
+        app = self.app
+        app.open_terminal()
+        self.pump(0.4)
+        page, sent = app.current_page, []
+        s = page.session()
+        key = lambda name, state=0, char="": page._key(NS(keysym=name, state=state, char=char))  # noqa: E731
+        real, s.write = s.write, sent.append
+        try:
+            app.root.clipboard_clear()
+            app.root.clipboard_append("one two")
+            key("V", 5, "\x16")
+            key("Insert", 1)
+            key("C", 5, "\x03")
+            self.assertEqual(sent, [b"one two"] * 2, "Ctrl+Shift+C never stops a program")
+            key("c", 4, "\x03")
+            key("Next", 4)
+            key("Right", 1)
+            self.assertEqual(sent[2:], [b"\x03", b"\x1b[6;5~", b"\x1b[1;2C"])
+        finally:
+            s.write = real
+        with s.lock:
+            s.stream.feed(b"line\r\n" * 200)
+        key("Prior", 1)
+        self.assertGreater(s.screen.back, 0)
+        key("Next", 1)
+        self.assertEqual(s.screen.back, 0)
+
+    def test_what_follows_odd_letters_stays_in_its_column(self):
+        app = self.app
+        app.open_terminal()
+        self.pump(0.4)
+        page = app.current_page
+        s = page.session()
+        real, page.font = page.font, None
+        page.font = type("F", (), {"measure": lambda self, t: 15 if ord(t) > 0x2E80 else page.cw * len(t), "__str__": lambda self: str(real)})()
+        page._widths = {}
+        try:
+            with s.lock:
+                s.stream.feed("\x1b[2J\x1b[H\u4f60\u597dab \u00e4\u2500x".encode())
+            page._rows = None
+            page._draw(s)
+            c = page.canvas
+            got = [(c.itemcget(i, "text"), round((c.coords(i)[0] - 4) / page.cw)) for i in c.find_withtag("r0") if c.type(i) == "text"]
+            self.assertEqual(got, [("\u4f60", 0), ("\u597d", 2), ("ab \u00e4\u2500x", 4)])
+        finally:
+            page.font, page._widths = real, {}
+            page._rows = None
+
+    def test_never_more_rows_than_fit(self):
+        app = self.app
+        app.open_terminal()
+        self.pump(0.4)
+        page = app.current_page
+        real, page.ch = page.ch, max(20, (page.canvas.winfo_height() - 6) // 3)
+        try:
+            page._fit()
+            self.assertLessEqual(page.session().rows * page.ch, page.canvas.winfo_height())
+        finally:
+            page.ch = real
+            page._fit()
 
     @classmethod
     def pump(cls, secs):
@@ -966,6 +1054,21 @@ class SessionEndTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "posix" and term.pyte is not None, "needs a pty (Linux)")
 class HangupTests(unittest.TestCase):
+    def test_kill_reaches_what_runs_in_the_background(self):
+        import time
+        s = term.Session("Shell", "bash -mc 'sleep 987 & sleep 986 & echo up; sleep 985'", cols=40, rows=5)
+        try:
+            end = time.time() + 8
+            while len(jobs := term._session_members(s.pid)) < 3 and time.time() < end:
+                time.sleep(0.05)
+            self.assertGreaterEqual(len(jobs), 3)
+        finally:
+            self.assertTrue(s.kill())
+        end = time.time() + 5
+        while term._session_members(s.pid) and time.time() < end:
+            time.sleep(0.05)
+        self.assertEqual(term._session_members(s.pid), [])
+
     def test_programs_in_tabs_react_to_hangup(self):
         """Regression (1.12.3-1.12.5): taking over from an old Tapdeck ignored SIGHUP, and apps started in
         tabs inherited that, so closing a tab left them running."""

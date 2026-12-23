@@ -110,6 +110,9 @@ class LiveTests(unittest.TestCase):
         from tapdeck import cover
         with open(cover.lock_file(), "w") as fh:
             fh.write("1")
+        login = mock.patch("tapdeck.pam.has_password", return_value=True)       # (whoever runs the tests may have none)
+        login.start()
+        self.addCleanup(login.stop)
         app = self.start()
         try:
             self.until(lambda: app.cover.mode == "lock", 3, "locked again right after the start")
