@@ -36,7 +36,7 @@ class QRTests(unittest.TestCase):
             qr.encode("x" * 300)
 
     def test_wifi_payload_escaping(self):
-        self.assertEqual(qr.wifi_payload("My;Net", "pa:ss"), "WIFI:T:WPA;S:My\;Net;P:pa\\:ss;;")
+        self.assertEqual(qr.wifi_payload("My;Net", "pa:ss"), "WIFI:T:WPA;S:My\\;Net;P:pa\\:ss;;")
         self.assertEqual(qr.wifi_payload("Cafe", None), "WIFI:T:nopass;S:Cafe;;")
 
     @unittest.skipUnless(HAVE_CV, "OpenCV not installed")
