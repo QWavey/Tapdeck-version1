@@ -18,8 +18,8 @@ class VolumeBar:
         self.box, self.job = None, None
 
     def key(self, keysym):
-        """True when it was a volume key."""
-        if keysym not in KEYS:
+        """True when it was a volume key. (PocketTerm OS listens to them itself, in every program.)"""
+        if keysym not in KEYS or self.app.ptos:
             return False
         now = time.monotonic()
         fresh, self.at = self.state is not None and now - self.at < 5, now

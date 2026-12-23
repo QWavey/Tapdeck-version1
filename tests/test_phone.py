@@ -350,12 +350,56 @@ class PhoneTests(Phone):
         c.show_saver()
         try:
             self.wait(lambda: c.canvas.winfo_height() > 1000)
-            c._draw_clock()
-            for i in c.canvas.find_all():
-                x1, _, x2, _ = c.canvas.bbox(i)
-                self.assertTrue(x1 >= 0 and x2 <= 640, (x1, x2))
+            with mock.patch("tapdeck.cover.time.strftime", lambda f: "00:00" if "H" in f else "Wednesday, 23 September"):
+                for _ in range(5):                                 # at each of its places
+                    c._draw_clock()
+                    boxes = [c.canvas.bbox(i) for i in c.canvas.find_all()]
+                    for x1, _, x2, _ in boxes:
+                        self.assertTrue(x1 >= 0 and x2 <= 640, (x1, x2))
+                    self.assertLess(boxes[-1][1] - boxes[0][3], 60, "date and battery keep to the clock")
         finally:
             c.close()
+
+    def test_lock_screen_uses_the_height(self):
+        a, c = self.app, self.app.cover
+        c.show_lock()
+        try:
+            self.wait(lambda: c.entry.winfo_height() > 1 and c.clock.winfo_height() > 1)
+            top = self.root.winfo_rooty()
+            kb = [w for w in c.win.winfo_children() if type(w).__name__ == "Keyboard"][0]
+            self.assertLess(c.clock.winfo_rooty() - top, 1422 * 0.4)
+            self.assertGreater(c.clock.winfo_height(), 100)
+            self.assertLess(kb.winfo_rooty() - (c.msg.winfo_rooty() + c.msg.winfo_height()), 40, "field and keyboard together")
+            self.assertEqual(kb.winfo_rooty() - top + kb.winfo_height(), 1422 - a.edge())
+            middle = c.clock.winfo_rootx() - self.root.winfo_rootx() + c.clock.winfo_width() / 2
+            self.assertAlmostEqual(middle, 320, delta=1)
+        finally:
+            c.unlock()
+
+    def test_bottom_bar(self):
+        a = self.app
+        a.go("home", reset=True, direction=0)
+        high = lambda: (a.nav.winfo_height(), a._nav_btns["home"].winfo_height())  # noqa: E731
+        self.wait(lambda: high() == (112, 96))
+        with mock.patch.dict(a.safe, corner=60):                   # the OS says how round the glass is
+            self.assertEqual(a.nav_h(), 126)
+        try:
+            self.root.geometry("640x480+0+0")
+            self.wait(lambda: high() == (74, 74))
+            self.assertEqual((a.edge(), a.free_top()), (0, 0))
+        finally:
+            self.root.geometry(self.SIZE + "+0+0")
+            self.wait(lambda: high() == (112, 96))
+
+    def test_a_section_with_one_app_opens_it(self):
+        from tapdeck.ui import Tile
+        a = self.app
+        self.assertLess({1}, {len(c.apps) for c in a.cats}, "the sample has both")
+        for cat in a.cats:
+            a.go("home", reset=True, direction=0)
+            {t.label: t for t in self.all(a.body) if isinstance(t, Tile)}[cat.label].command()
+            page, kw = a.stack[-1]
+            self.assertEqual((page, kw), ("category", {"key": cat.key}) if len(cat.apps) > 1 else ("app", {"app_id": cat.apps[0].id}))
 
     # ------------------------------------------------------------ edges of the screen
     def test_status_bar_keeps_clear_of_the_camera(self):
@@ -387,6 +431,10 @@ class PhoneTests(Phone):
         from tapdeck.preview import PreviewAudio
         a = self.app
         PreviewAudio.vol, PreviewAudio.muted, a.volume.state = 0.45, False, None
+        a._key_sound(types.SimpleNamespace(keysym="XF86AudioMute", widget=self.root, char="", state=0))
+        self.assertEqual(a.volume.todo, [], "PocketTerm OS does it itself")
+        a.ptos = False
+        self.addCleanup(setattr, a, "ptos", True)
         key = lambda k: a._key_sound(types.SimpleNamespace(keysym=k, widget=self.root, char="", state=0))  # noqa: E731
         self.assertEqual([key("XF86AudioRaiseVolume") for _ in range(3)], ["break"] * 3)
         self.wait(lambda: a.volume.box is not None and a.volume.box.winfo_ismapped())

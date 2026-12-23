@@ -220,7 +220,7 @@ class MainPages(FormMixin, MissingMixin):
         f = tkfont.Font(family=TerminalPage._mono(), size=-self.s["term_font"])
         cw, ch = max(1, f.measure("M")), max(1, f.metrics("linespace"))
         w = max(320, self.root.winfo_width() or 640) - 8
-        h = max(240, self.root.winfo_height() or 480) - self.bar_h() - 74 - 42 - 44 - 6
+        h = max(240, self.root.winfo_height() or 480) - self.bar_h() - self.nav_h() - 42 - 44 - 6
         return max(20, w // cw), max(5, h // ch)
 
     def term_close(self, sess):
@@ -350,7 +350,8 @@ class MainPages(FormMixin, MissingMixin):
                  ("form", "Command forms", f"{len(self.runs_going())} running" if self.runs_going() else "any program, step by step",
                   lambda: self.go("forms"))]
         for c in self.cats:
-            tiles.append((c.icon, c.label, self._n(len(c.apps)), lambda c=c: self.go("category", key=c.key)))
+            tiles.append((c.icon, c.label, self._n(len(c.apps)), lambda c=c: self.go("category", key=c.key) if len(c.apps) > 1 else
+                          self.go("app", app_id=c.apps[0].id)))              # (a list of one app: straight to it)
         tiles.append(("sliders", "System", "look, setup, power", lambda: self.go("system")))
         hidden = set(self.s["hidden_tiles"])
         tiles = [t for t in tiles if t[1] not in hidden or t[1] in ("All A–Z", "System")]

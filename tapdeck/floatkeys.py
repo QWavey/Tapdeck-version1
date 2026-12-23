@@ -249,6 +249,8 @@ class FloatKeys:
             key(text, lambda name=name: self.type(name), repeat=True)
         key("", self._home, now=False, icon="home")
         Keyboard(win, p, self.type, font=app.f_bold, small=app.f_small, key_h=app.key_h(42)).pack(fill="x")
+        if app.edge():
+            tk.Frame(win, bg=p["bar"], height=app.edge()).pack()
         self._put()
 
     def _put(self):

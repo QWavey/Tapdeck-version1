@@ -299,6 +299,7 @@ class Tapdeck(MainPages):
             self._full_watch = True
             self.root.bind("<Configure>", self._check_full, add="+")
             self.root.bind("<Configure>", self._rewrap, add="+")
+            self.root.bind("<Configure>", self._nav_fit, add="+")
             self._full_tick()
 
     wide = 640                   # px; the window's width that the texts are wrapped for
@@ -474,7 +475,7 @@ class Tapdeck(MainPages):
             self.status_bar.bind("<ButtonPress-1>", self._sb_press)
             self.status_bar.bind("<B1-Motion>", self._sb_drag)
             self.status_bar.bind("<ButtonRelease-1>", self._sb_release)
-        self.nav = tk.Frame(self.root, bg=p["bar"], height=74)
+        self.nav = tk.Frame(self.root, bg=p["bar"], height=self.nav_h())
         self.nav.pack(side="bottom", fill="x")
         self.nav.pack_propagate(False)
         self.stage = tk.Frame(self.root, bg=p["bg"])
@@ -498,6 +499,21 @@ class Tapdeck(MainPages):
         return px + 14 if self.tall() else px
 
     NAV_ORDER = ("back", "home", "search", "term", "sys")
+
+    def edge(self):
+        """Free space along the lower edge of an upright phone: the glass is round there."""
+        return min(48, max(16, self.safe["corner"] // 2)) if self.tall() else 0
+
+    def nav_h(self):
+        return 96 + self.edge() if self.tall() else 74
+
+    def _nav_fit(self, e):
+        """The window became upright, or wide again: the bottom bar has another height there."""
+        if e.widget is self.root and getattr(self, "_nav_btns", None) and self.nav.winfo_exists() and \
+                int(str(self.nav.cget("height"))) != self.nav_h():
+            self.nav.configure(height=self.nav_h())
+            self._nav_btns = None
+            self._build_nav(self._nav_active)
 
     def _nav_to(self, key, cmd):
         """Nav bar tap: the new page slides in from the side of the button (right of the current one:
@@ -527,14 +543,17 @@ class Tapdeck(MainPages):
                  ("search", "Search", lambda: self.go("search")), ("term", "Terminal", self.open_terminal),
                  ("sys", "System", lambda: self.go("system"))]
         self._nav_btns, self._nav_pal = {}, self.pal
+        high = self.nav_h() - self.edge()
+        font = self.f_nav if high == 74 else (self.f_nav[0], round(self.f_nav[1] * 1.3))
         for i, (icon, label, cmd) in enumerate(items):
             fn = cmd if icon == "back" else (lambda k=icon, c=cmd: self._nav_to(k, c))
-            b = NavButton(self.nav, self.pal, icon, label, command=fn, font=self.f_nav,
-                          active=(icon == active), width=100, height=74, draw_as="sliders" if icon == "sys" else None)
+            b = NavButton(self.nav, self.pal, icon, label, command=fn, font=font,
+                          active=(icon == active), width=100, height=high, draw_as="sliders" if icon == "sys" else None)
             b.grid(row=0, column=i, sticky="nsew")
             self.nav.columnconfigure(i, weight=1, uniform="nav")
             self._nav_btns[icon] = b
         self.nav.rowconfigure(0, weight=1)
+        self.nav.rowconfigure(1, minsize=self.edge())
         # a small handle: from here you can swipe up (switcher.py)
         tk.Frame(self.nav, bg=self.pal["line"]).place(relx=0.5, y=2, anchor="n", width=48, height=3)
 
@@ -974,6 +993,8 @@ class Tapdeck(MainPages):
         ov.place(relx=0, rely=0, relwidth=1, relheight=1)
         if self.free_top():
             tk.Frame(ov, bg=self.pal["bar"], height=self.free_top()).pack(side="top", fill="x")
+        if self.edge():
+            tk.Frame(ov, bg=self.pal["bar"], height=self.edge()).pack(side="bottom", fill="x")
         self.overlay = ov
         self.cover.hold()                 # it must not lie over the lock screen or the screen saver
         return ov
@@ -1072,16 +1093,17 @@ class Tapdeck(MainPages):
         t = tk.Label(self.root, text=text, bg=p["fg"], fg=p["bg"], font=self.f_bold, padx=16, pady=10,
                      wraplength=self.wrap(560))
         self._toast_w = t
+        way = 56 + self.nav_h()                  # from below the screen to right above the bottom bar
         t.place(relx=0.5, rely=1.0, anchor="s", y=40)
 
         def rise(k):
             if t.winfo_exists():
-                t.place_configure(y=40 - 130 * k)
+                t.place_configure(y=40 - way * k)
         anim.Animation(t, 220, rise)
 
         def leave():
             if t.winfo_exists():
-                anim.Animation(t, 200, lambda k: t.winfo_exists() and t.place_configure(y=-90 + 130 * k),
+                anim.Animation(t, 200, lambda k: t.winfo_exists() and t.place_configure(y=40 - way + way * k),
                                done=t.destroy)
         self.toast_job = self.root.after(2600, leave)
 
@@ -1147,7 +1169,7 @@ class Tapdeck(MainPages):
                 Button(box, p, label, command=lambda fn=fn: (self.close_overlay(), fn()), kind=kind, font=self.f_bold,
                        height=60, width=400, bg=p["tile"]).pack(fill="x", pady=3)
         Button(box, p, close_label, command=self.close_overlay, font=self.f_bold, height=56, width=400,
-               bg=p["tile"]).pack(fill="x", pady=(8, 0))
+               bg=p["tile"]).pack(fill="x", pady=(8, self.edge()))
         box.update_idletasks()
         self._slide_in(box, relx=0, rely=1.0, relwidth=1, anchor="sw")
 

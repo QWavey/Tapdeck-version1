@@ -240,8 +240,11 @@ class Cover:
             self.place_n += move
             fx, fy = spots[self.place_n % len(spots)]
             cv.delete("all")
+            if h > w:                            # upright screen: the time is 4.14 times as wide as its size
+                fx = 0.5 + (fx - 0.5) * 0.4
             x, y = w * fx, h * fy
-            h = min(h, w * 0.75)                 # upright screen: as wide as it may be
+            if h > w:
+                h = w * 0.20 / 0.27              # (the date and the battery keep to the clock)
             size = -int(h * 0.27)
             cv.create_text(x, y, text=time.strftime("%H:%M"), fill=p["acc"], font=(app.f_title[0], size, "bold"))
             cv.create_text(x, y + h * 0.18, text=time.strftime("%A, %d %B").replace(" 0", " "), fill="#8f9399", font=app.f_body)
@@ -293,28 +296,39 @@ class Cover:
             tk.Frame(f, bg=p["bar"], height=app.free_top()).pack()
         mid = tk.Frame(f, bg=p["bar"])
         mid.pack(fill="both", expand=True, padx=16)
-        self.clock = tk.Label(mid, text=time.strftime("%H:%M"), bg=p["bar"], fg=p["ink"], font=(app.f_title[0], -52, "bold"))
+        # upright screen: the clock in the free part above, the field right over the keyboard, where the thumbs are
+        tall = app.tall()
+        head = low = mid
+        if tall:
+            head, low = tk.Frame(mid, bg=p["bar"]), tk.Frame(f, bg=p["bar"])
+            head.place(relx=0.5, rely=0.45, anchor="center")
+        size = int(self.root.winfo_width() * 0.20) if tall else 52
+        self.clock = tk.Label(head, text=time.strftime("%H:%M"), bg=p["bar"], fg=p["ink"], font=(app.f_title[0], -size, "bold"))
         self.clock.pack(pady=(6, 0))
-        tk.Label(mid, text=time.strftime("%A, %d %B").replace(" 0", " "), bg=p["bar"], fg=p["mut"], font=app.f_small).pack()
+        tk.Label(head, text=time.strftime("%A, %d %B").replace(" 0", " "), bg=p["bar"], fg=p["mut"],
+                 font=app.f_title if tall else app.f_small).pack()
         Button(f, p, "Screen off", command=lambda: self.show_saver(off=True), font=app.f_small, height=42, width=104,
-               bg=p["bar"]).place(relx=1.0, x=-12, y=10 + app.free_top(), anchor="ne")
-        who = tk.Frame(mid, bg=p["bar"])
+               bg=p["bar"]).place(relx=1.0, x=-max(12, app.edge()), y=max(10, app.edge()) + app.free_top(), anchor="ne")
+        who = tk.Frame(low, bg=p["bar"])
         who.pack(pady=(8, 2))
         ic = tk.Canvas(who, width=30, height=30, bg=p["bar"], highlightthickness=0)
         draw_icon(ic, "lock", 1, 0, 28, p["ink"])
         ic.pack(side="left", padx=(0, 8))
         tk.Label(who, text=app.user_name(), bg=p["bar"], fg=p["fg"], font=app.f_bold).pack(side="left")
-        row = tk.Frame(mid, bg=p["bar"])
-        row.pack(fill="x", pady=(4, 0))
+        row = tk.Frame(low, bg=p["bar"])
+        row.pack(fill="x", pady=(12 if tall else 4, 0))
         self.var = tk.StringVar()
         self.entry = tk.Entry(row, textvariable=self.var, show="•", font=app.f_title, bg=p["tile"], fg=p["fg"], justify="center",
                               insertbackground=p["acc"], relief="flat", highlightthickness=2, highlightcolor=p["acc"],
                               highlightbackground=p["line"])
         self.entry.pack(fill="x", ipady=6)
-        self.msg = tk.Label(mid, text="Your login password", bg=p["bar"], fg=p["mut"], font=app.f_small)
-        self.msg.pack(pady=(2, 0))
-        Keyboard(f, p, self._key, font=app.f_bold, small=app.f_small, key_h=app.key_h(42),
-                 enter_label="Unlock").pack(side="bottom", fill="x")
+        self.msg = tk.Label(low, text="Your login password", bg=p["bar"], fg=p["mut"], font=app.f_small)
+        self.msg.pack(pady=(10 if tall else 2, 0))
+        kb = Keyboard(f, p, self._key, font=app.f_bold, small=app.f_small, key_h=app.key_h(42), enter_label="Unlock")
+        kb.pack(side="bottom", fill="x", pady=(0, app.edge()))
+        if tall:
+            kb.pack(before=mid)
+            low.pack(side="bottom", fill="x", padx=16, pady=(0, 24), after=kb)
         self.entry.bind("<KeyPress>", lambda e: self._after("idle", 60000, self.show_saver))
         self.entry.bind("<Return>", lambda e: (self._try(), "break")[1])
         self.entry.bind("<Escape>", lambda e: (self.show_saver(), "break")[1])
