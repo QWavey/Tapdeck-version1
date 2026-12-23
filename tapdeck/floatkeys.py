@@ -215,7 +215,10 @@ class FloatKeys:
         self.win.lift()
 
     def _screen(self):
-        return self.app.root.winfo_screenwidth(), self.app.root.winfo_screenheight()
+        root = self.app.root
+        if getattr(self.app, "_want_full", False) and root.winfo_width() > 100:
+            return root.winfo_width(), root.winfo_height()       # (Tk does not learn that the screen was turned)
+        return root.winfo_screenwidth(), root.winfo_screenheight()
 
     def _button(self):
         win = self._window("button")

@@ -35,6 +35,21 @@ class NoWindowTests(unittest.TestCase):
             self.assertIsNone(pages_pkgs.upgradable())
         self.assertIn("remove other programs", pages_pkgs.reason("Reading…\nE: Packages need to be removed but remove is disabled.\n"))
 
+    def test_never_locks_an_account_without_a_password(self):
+        import getpass
+        import subprocess
+        from tapdeck import pam
+        for out, want in (("kali P 2026-01-01 0 99999 7 -1\n", True), ("kali NP 2026-01-01\n", False), ("kali L 2026-01-01\n", False),
+                          ("", True), (OSError(), True)):
+            def run(*a, **k):
+                if isinstance(out, Exception):
+                    raise out
+                return SimpleNamespace(stdout=out)
+            pam.has_password.cache_clear()
+            with mock.patch.object(subprocess, "run", run), mock.patch.object(getpass, "getuser", lambda: "kali"):
+                self.assertIs(pam.has_password(), want, repr(out))
+        pam.has_password.cache_clear()
+
     def test_two_quick_presses_of_a_volume_key(self):
         from tapdeck.volume import VolumeBar
         asked = []
@@ -115,6 +130,20 @@ class WindowBugTests(unittest.TestCase):
         e = SimpleNamespace(widget=app.cover.prompt, keysym="Escape", char="", state=0, time=0)
         self.assertNotEqual(app._key_sound(e), "break")
         app.cover.close_prompt()
+
+    def test_lock_screen_follows_a_turned_screen(self):
+        app = self.app
+        shape = [False]
+        with mock.patch.object(app, "tall", lambda: shape[0]):
+            app.cover.lock_now()
+            self.until(lambda: app.cover.win.winfo_width() > 100, "there")
+            first = app.cover.win
+            shape[0] = True
+            first.event_generate("<Configure>", width=300, height=600)
+            self.until(lambda: app.cover.win is not first, "drawn anew for the upright screen")
+            self.assertEqual((app.cover.mode, app.cover.locked), ("lock", True))
+            self.pump(0.3)
+        app.cover.unlock()
 
     def test_kde_does_not_raise_the_wrong_window(self):
         app, did = self.app, []

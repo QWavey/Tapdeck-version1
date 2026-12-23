@@ -475,6 +475,8 @@ class Tapdeck(MainPages):
             self.status_bar.bind("<ButtonPress-1>", self._sb_press)
             self.status_bar.bind("<B1-Motion>", self._sb_drag)
             self.status_bar.bind("<ButtonRelease-1>", self._sb_release)
+        elif self.free_top():
+            tk.Frame(self.root, bg=p["bar"], height=self.free_top()).pack(side="top", fill="x")      # the camera's place
         self.nav = tk.Frame(self.root, bg=p["bar"], height=self.nav_h())
         self.nav.pack(side="bottom", fill="x")
         self.nav.pack_propagate(False)
@@ -1379,7 +1381,7 @@ class Tapdeck(MainPages):
             return True
         from . import pam
         import shutil
-        return pam.available() or shutil.which("sudo") is not None
+        return (pam.available() or shutil.which("sudo") is not None) and pam.has_password()
 
     def check_login(self, pw, done):
         """done(True/False) on the Tk thread."""

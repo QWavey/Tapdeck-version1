@@ -2,6 +2,7 @@
 password check (PAM). No root needed: PAM's helper may check your own password."""
 import ctypes
 import ctypes.util
+import functools
 import os
 
 PROMPT_ECHO_OFF = 1
@@ -50,6 +51,19 @@ def available():
     except (OSError, AttributeError, TypeError):
         return False
     return service() is not None
+
+
+@functools.lru_cache(maxsize=1)
+def has_password():
+    """False only when it is certain that this account has none to type (empty or locked: automatic login)."""
+    import getpass
+    import subprocess
+    try:
+        out = subprocess.run(["passwd", "-S", getpass.getuser()], capture_output=True, text=True, timeout=3,
+                             stdin=subprocess.DEVNULL).stdout.split()
+    except (OSError, KeyError, subprocess.SubprocessError):
+        return True
+    return len(out) < 2 or out[1] not in ("NP", "L", "LK")
 
 
 def check(user, password):

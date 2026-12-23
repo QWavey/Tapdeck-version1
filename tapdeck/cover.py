@@ -337,6 +337,12 @@ class Cover:
         self.entry.bind("<Escape>", lambda e: (self.show_saver(), "break")[1])
         self.entry.focus_force()
         self.busy = False
+
+        def other_shape(e):
+            """Turned while locked, or drawn before the window had its size (restart)."""
+            if e.widget is f and app.tall() != tall and not self.var.get():
+                self.root.after_idle(lambda: self.win is f and self.mode == "lock" and self.show_lock())
+        f.bind("<Configure>", other_shape)
         self._after("watch", 1000, self._watch)
         self._after("idle", 60000, self.show_saver)
 
