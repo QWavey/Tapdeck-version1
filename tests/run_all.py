@@ -48,7 +48,7 @@ def main():
     sys.stdout.reconfigure(errors="replace")      # Windows: not every character of a report can be printed
     ap = argparse.ArgumentParser()
     ap.add_argument("-j", type=int, default=max(2, min(10, (os.cpu_count() or 2) // 2)))
-    ap.add_argument("-x", default="", help="leave out tests whose name contains this")
+    ap.add_argument("-x", default="", help="leave out tests whose name contains one of these (a,b)")
     ap.add_argument("parts", nargs="*")
     a = ap.parse_args()
     try:
@@ -56,7 +56,7 @@ def main():
             times = json.load(fh)
     except (OSError, ValueError):
         times = {}
-    todo = sorted([u for u in units(a.parts) if not a.x or a.x not in u], key=lambda u: -times.get(u, 5))
+    todo = sorted([u for u in units(a.parts) if not any(x in u for x in a.x.split(",") if x)], key=lambda u: -times.get(u, 5))
     t0, ran, skipped, bad = time.time(), 0, 0, []
     with concurrent.futures.ThreadPoolExecutor(a.j) as ex:
         # (as they end: a failure shows up at once, not after the slowest one)
