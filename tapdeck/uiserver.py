@@ -202,19 +202,21 @@ class Asker:
 
     def show(self, req, who, done):
         from .numberpad import NumberPad
-        from .pages_form import cut, pick
+        from .pages_form import cut, pick, wrap
         app, kind, text = self.app, req["kind"], req["text"]
         value = lambda v: done({"ok": True, "value": v})  # noqa: E731
+        # a question that fits is the title; a long one goes below, whole, and who asks is the title
+        fits = "\n" not in text and cut(text, app.f_title, 460) == text
+        title, below = (text, who) if fits else (cut(who, app.f_title, 460), text)
         if kind == "ask-number":
-            NumberPad(app, cut(who, app.f_bold, 380), text, lambda t, d: (value(t.strip()), d.close()), initial=req["default"],
+            NumberPad(app, cut(who, app.f_bold, 380), "\n".join(wrap(text, app.f_small, 610, 3)), lambda t, d: (value(t.strip()), d.close()), initial=req["default"],
                       validate=lambda t: None if is_number(t.strip()) else "Type a number", needed=True)
         elif kind == "ask-text":
-            app.ask_text(cut(who, app.f_bold, 380), cut(text.replace("\n", " "), app.f_small, 600),
+            app.ask_text(cut(who, app.f_bold, 380), "\n".join(wrap(text, app.f_small, 600, 3)),
                          lambda t, d: (value(t), d.close()), initial=req["default"])
         elif kind == "pick":
-            pick(app, text.split("\n")[0], [(c, "", lambda c=c: value(c)) for c in req["choices"]], who)
+            pick(app, title, [(c, "", lambda c=c: value(c)) for c in req["choices"]], below)
         elif kind == "confirm":
-            app.sheet(cut(text.split("\n")[0], app.f_title, 600), "\n".join(text.split("\n")[1:]) or who,
-                      [("Yes", "primary", lambda: done({"ok": True}))], close_label="No")
+            app.sheet(title, below, [("Yes", "primary", lambda: done({"ok": True}))], close_label="No")
         else:
             app.sheet(cut(who, app.f_title, 600), text + "\n", [], close_label="OK")

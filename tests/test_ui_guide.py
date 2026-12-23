@@ -300,7 +300,7 @@ class RunTests(GuideBase):
             self.assertNotIn("hunter22", fh.read())
         n = len(app.runs)
         app.result_again(item)
-        self.ready()
+        self.until(lambda: getattr(app.current_page, "view", None))
         self.assertEqual((len(app.runs), app.current_page.view), (n, "card"), "without its password it only opens")
         app.result_again(dict(item, secret=False))
         self.until(lambda: len(app.runs) > n)
@@ -418,6 +418,16 @@ class AskerTests(GuideBase):
         self.press("OK")
         self.pump(0.2)
         self.assertEqual((yes, no, seen), ([{"ok": True}], [{"ok": False}], [{"ok": True}]))
+
+    def test_a_long_question_is_shown_whole(self):
+        import tkinter as tk
+        long = "Should the copies from last month really be deleted, although the server has not answered since yesterday evening?"
+        for kind, kw in (("confirm", {}), ("pick", {"choices": ["a", "b"]}), ("ask-text", {}), ("ask-number", {})):
+            self.ask(kind, text=long, **kw)
+            said = " ".join(" ".join(w.cget("text").split()) for w in self._all(self.app.overlay) if isinstance(w, tk.Label))
+            self.assertIn(long, said, kind)
+            self.app.close_overlay()
+            self.pump(0.4)
 
     def test_one_after_another_and_a_script_that_ends(self):
         app = self.app

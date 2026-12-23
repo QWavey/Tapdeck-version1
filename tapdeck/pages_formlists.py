@@ -3,7 +3,7 @@ import os
 import tkinter as tk
 
 from . import anim, runs, scripts
-from .pages_form import cut
+from .pages_form import cut, row_height
 from .pages_run import COLOUR
 from .ui import Button, Pressable, Row, round_rect
 
@@ -12,7 +12,7 @@ TITLE = {"favs": "Favourites", "last": "Used lately", "scripts": "My scripts", "
 
 def add_row(app, parent, title, sub, icon, fn, hold=None, right=""):
     Row(parent, app.pal, cut(title, app.f_bold, 480), cut(sub, app.f_small, 510), icon=icon, font=app.f_bold, small=app.f_small,
-        command=fn, on_long=hold, right_text=right, height=62 if sub else 56, width=600).pack(fill="x")
+        command=fn, on_long=hold, right_text=right, height=row_height(app, sub), width=600).pack(fill="x")
 
 
 def favourite_rows(app, parent, then):

@@ -32,7 +32,7 @@ def first_sentence(text):
 def wording(what):
     """(tag, question, help) for one question: small technical name, big plain words, one sentence."""
     if what["kind"] == "usage":
-        return "", "What do you want to do?", "The program can be used in these ways. What it asks next depends on it."
+        return "", "What do you want to do?", "What it asks next depends on this."
     kind, many = what["kind"], what["repeat"] or bool(what.get("many"))
     if what.get("question"):                       # a script asks in its own words
         return "", what["question"], ""
@@ -324,14 +324,18 @@ class GuidePage(FormPage):
                       fill=p["mut"])
         big = (app.f_title[0], round(app.f_title[1] * 1.18), "bold")
         lines = wrap(title, big, w - 8, 2)
-        line, small = -big[1] * 1.28, -app.f_body[1] * 1.35
-        below = wrap(help_, app.f_body, w - 8, max(1, int((h - 30 - line * len(lines)) / small))) if help_ else []
-        y = max(30, 24 + (h - 24 - line * len(lines) - small * len(below)) / 2)
+        if len(lines) > 1:                             # (smaller, so that the help still has room below it)
+            big = app.f_title
+            lines = wrap(title, big, w - 8, 2)
+        line, small = -big[1] * 1.22, -app.f_body[1] * 1.35
+        room = int((h - 28 - line * len(lines)) / small)
+        below = wrap(help_, app.f_body, w - 8, room) if help_ and room > 0 else []
+        y = max(26, 24 + (h - 24 - line * len(lines) - small * len(below)) / 2)
         for text in lines:
             c.create_text(2, y, text=text, anchor="nw", font=big, fill=p["fg"])
             y += line
         for text in below:
-            c.create_text(2, y + 4, text=text, anchor="nw", font=app.f_body, fill=p["mut"])
+            c.create_text(2, y + 2, text=text, anchor="nw", font=app.f_body, fill=p["mut"])
             y += small
 
     def show_question(self, what):

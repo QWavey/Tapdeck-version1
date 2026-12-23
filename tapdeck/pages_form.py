@@ -51,6 +51,13 @@ def wrap(text, font, width, lines=2):
     return out + ([cut(" ".join(words), font, width)] if words else [])
 
 
+def row_height(app, sub):
+    """A Row (ui.py) with two lines puts them at 38 % and 70 % of its height: large text needs a higher one."""
+    if not sub:
+        return 56
+    return max(62, round((_font(app.f_bold).metrics("linespace") + _font(app.f_small).metrics("linespace")) / 2 / 0.32) + 2)
+
+
 class Field(Pressable):
     """One option or argument: name, what it does (two lines), and its value or a switch on the right.
     A single canvas each, so that forms with a hundred options stay quick on the Pi."""
@@ -911,7 +918,7 @@ class FormsPage:
         t = self.var.get().strip().lower()
         row = lambda title, sub, icon, fn, hold=None: Row(
             f, p, cut(title, app.f_bold, 500), cut(sub, app.f_small, 510), icon=icon, font=app.f_bold, small=app.f_small, command=fn,
-            on_long=hold, height=60 if sub else 54, width=600).pack(fill="x")
+            on_long=hold, height=row_height(app, sub), width=600).pack(fill="x")
         if not t:
             self.start(f, row)
         else:
