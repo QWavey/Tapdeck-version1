@@ -339,7 +339,8 @@ class MainPages(FormMixin):
                  ("update", "Update", upd, lambda: self.go("update")),
                  ("chart", "Monitor", "CPU, heat, memory", lambda: self.go("monitor")),
                  ("folder", "Files", "home, downloads, USB", lambda: self.go("files")),
-                 ("form", "Command forms", f"{len(self.runs_going())} running" if self.runs_going() else "any program, step by step", lambda: self.go("forms"))]
+                 ("form", "Command forms", f"{len(self.runs_going())} running" if self.runs_going() else "any program, step by step",
+                  lambda: self.go("forms"))]
         for c in self.cats:
             tiles.append((c.icon, c.label, self._n(len(c.apps)), lambda c=c: self.go("category", key=c.key)))
         tiles.append(("sliders", "System", "look, setup, power", lambda: self.go("system")))

@@ -233,7 +233,7 @@ class FormPage:
         self.spec = spec = info["spec"]
         listing = bool(spec and spec["subs"] and not self.plain)
         icons = [("dots", self.menu)]
-        if spec and not listing and self.st.get("mode") == "all":
+        if spec and not listing:
             Button(self.tools, p, "Guided", command=lambda: self.switch_mode("guided"), font=app.f_small, height=48,
                    width=80).pack(side="left")
         if not listing:
@@ -263,6 +263,12 @@ class FormPage:
             app.root.after_idle(back_to)
             self.st["scroll"] = 0.0
         self.update()
+        self.run_if_asked()
+
+    def run_if_asked(self):
+        """"Run again" in the results: the form opens with the old values and starts by itself."""
+        if self.st.pop("again", None):
+            self.app.root.after(50, lambda: self.app.current_page is self and self.run())
 
     def _icon(self, b, icon, pressed):
         p, w, h = self.app.pal, b.winfo_width(), b.winfo_height()

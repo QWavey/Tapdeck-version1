@@ -11,7 +11,12 @@ from tapdeck import cliform  # noqa: E402
 
 @unittest.skipUnless(base.HAVE_TK, "needs Tk with a display")
 class FormBase(unittest.TestCase):
-    setUp, pump, find, tap, _all = (getattr(base.TapTests, n) for n in ("setUp", "pump", "find", "tap", "_all"))
+    pump, find, tap, _all = (getattr(base.TapTests, n) for n in ("pump", "find", "tap", "_all"))
+    MODE = "all"                                    # these tests are about the full form; the guided one: test_ui_guide.py
+
+    def setUp(self):
+        base.TapTests.setUp(self)
+        self.app.form_mode = lambda tool: self.MODE
 
     def tearDown(self):
         self.assertEqual(self.errors, [])
@@ -121,7 +126,7 @@ class FormTests(FormBase):
         pg.set("repo", "https://example.com/x.git")
         pg.save()
         self.type_in("My notes")
-        app.go("forms", direction=0)
+        app.go("formlist", view="favs", direction=0)
         self.pump(0.3)
         self.tap(self.find(Row, lambda r: r.title == "My notes"))
         self.ready()
@@ -267,7 +272,7 @@ class FormFixTests(FormBase):
         app.toast = lambda text, *a, **k: said.append(text)
         pg.save()
         self.type_in("my git")
-        self.assertEqual(said, ["Saved in My forms: my git"], "no password was left out")
+        self.assertEqual(said, ["Saved in Favourites: my git"], "no password was left out")
         pg = self.open("git", saved="my git")
         self.assertEqual(pg.command(), "git status")
         # the suggested name never replaces another form
@@ -320,7 +325,7 @@ class FormFixTests(FormBase):
         self.pump(0.5)
         page = app.current_page
         page.mark(1)
-        self.assertEqual(page.marked().title, "my scan")
+        self.assertEqual(page.marked().label, "Favourites")
         page.mark(-1)
         self.assertIsNone(page.marked())
         for k in "scxan":

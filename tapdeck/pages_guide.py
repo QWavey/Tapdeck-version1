@@ -45,8 +45,8 @@ def wording(what):
         elif plain and low in ("dest", "dst", "destination", "target", "to"):
             plain = "To where?"
         said = describe(what)
-        return name, plain or cliform.label(what), first_sentence(said) if what["help"] or not plain else ""
-    title, _ = naming(what)
+        return name, plain or named(what), first_sentence(said) if what["help"] or not plain else ""
+    title = named(what) if cliform.label(what) == naming(what)[0] else naming(what)[0]
     tag = "  ".join(what["names"][:3]) + (f"  {what['meta']}" if what["meta"] and len(what["meta"]) < 24 else "")
     help_ = first_sentence(what["help"])
     if kind == "switch" and 0 < len(help_) <= 64:   # what it does is a better question than its name
@@ -56,13 +56,19 @@ def wording(what):
     return tag, title, "" if help_.lower() == title.lower() else help_
 
 
+def named(what):
+    """cliform.label(), with the usual short forms in capitals."""
+    name = cliform.label(what)
+    return name.upper() if name.lower() in ("url", "uri", "ip", "id", "mac", "dns", "ssid", "pid", "uid") else name
+
+
 def short(what):
     """The name on a chip."""
     if what["kind"] == "usage":
         return "Way"
     if what.get("question"):
         return what["name"].replace("_", " ").capitalize() if len(what["question"]) > 22 else what["question"].rstrip("?: ")
-    name = cliform.label(what)
+    name = named(what)
     return first_sentence(naming(what)[0]) if "names" in what and name in what["names"] else name
 
 
@@ -178,14 +184,10 @@ class GuidePage(FormPage):
             self.st["values"] = self.start_values()
             self.st["kept"] = dict(self.values())       # for "as last time"
         if self.st.get("step") is None:
-            known = self.saved or given or self.st["kept"] or not self.asked()
+            known = self.saved or given or self.last_key() in self.app.s["form_last"] or not self.asked()
             self.st["step"] = CARD if known and not cliform.missing(spec, self.values()) else 0
         self.show()
-        if self.st.pop("again", None):                  # Run again, from the results
-            if cliform.missing(spec, self.values()):
-                self.app.toast("Something has to be filled in again")
-            else:
-                self.app.root.after(50, lambda: self.app.current_page is self and self.run())
+        self.run_if_asked()
 
     # ---------------- where we are
     def asked(self):
@@ -220,7 +222,7 @@ class GuidePage(FormPage):
         if what is None:
             self.run()
         elif self.is_needed(what):
-            self.app.toast("This one is needed")
+            self.change()                        # it can't be left out: fill it in
         elif self.st.get("edit"):
             self.move(CARD)
         else:
@@ -431,6 +433,7 @@ class GuidePage(FormPage):
         except ValueError as exc:
             text, col = str(exc), WARN
         self.line.configure(text="\n".join(self._two_lines(text, 590)), fg=col)
+        f.update_idletasks()                     # (laid out at once: no empty moment after every tap)
         self.preselect(self.next_btn)
 
     def chips(self):
@@ -504,8 +507,7 @@ class GuidePage(FormPage):
         if self.simple or not need:
             FormPage.run(self, sure)
         else:
-            self.move(CARD, edit=need[0])
-            self.app.toast("This one is still needed")
+            self.move(CARD, edit=need[0])        # (the question says that it is needed)
 
     def clear(self):
         self.st.update(step=None if self.simple else 0, edit=None, walked=True)

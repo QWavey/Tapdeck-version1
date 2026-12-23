@@ -88,6 +88,14 @@ EOF
 then ok "launcher $BIN/tapdeck"
 else rm -f "$BIN/tapdeck.new"; fail "could not write the launcher $BIN/tapdeck"; fi
 
+# lets your own scripts ask with Tapdeck's touch dialogs (tapdeck-ui --help)
+if cat > "$BIN/tapdeck-ui.new" <<EOF && chmod 755 "$BIN/tapdeck-ui.new" && mv -f "$BIN/tapdeck-ui.new" "$BIN/tapdeck-ui"
+#!/bin/sh
+cd "$DEST" && exec python3 -m tapdeck.uicli "\$@"
+EOF
+then ok "helper for scripts $BIN/tapdeck-ui"
+else rm -f "$BIN/tapdeck-ui.new"; fail "could not write $BIN/tapdeck-ui"; fi
+
 sed "s|@BIN@|$BIN/tapdeck|" "$SRC/data/tapdeck.desktop" > "$APPS/tapdeck.desktop" && ok "app menu entry"
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
 
