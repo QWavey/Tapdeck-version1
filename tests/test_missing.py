@@ -58,6 +58,9 @@ SAMPLES = {
     "list below": ("[-] The following required tools are not installed:\n\n    - hashcat (GPU cracking)\n    - john: passwords\n"
                    "    * tshark\n\nExiting.\n", {"hashcat": "program", "john": "program", "tshark": "program"}),
     "list below, bare": ("Missing dependencies:\nhashcat\njohn\n\nPlease read the manual\n", {"hashcat": "program", "john": "program"}),
+    "a closing word after an indented list": ("Required programs not found:\n  hashcat\n  john\nAborting.\n",
+                                              {"hashcat": "program", "john": "program"}),
+    "a closing word after a bare list": ("Required programs not found:\nhashcat\nExiting...\n", {"hashcat": "program"}),
     "sentence with several": ("Error: hydra, medusa and ncrack are not installed\n",
                               {n: "program" for n in ("hydra", "medusa", "ncrack")}),
     "python modules in a list": ("Missing required Python modules: requests, bs4\n", {"requests": "module", "bs4": "module"}),
@@ -87,6 +90,8 @@ HARMLESS = {
            "ERROR: Could not open requirements file. Please run pip install -r requirements.txt\n",
     "command line errors": "Error: Missing command.\nerror: the following arguments are required: target\nMissing command: specify a target\n",
     "a file": "./setup.sh: line 3: ./helper: No such file or directory\ncat: notes.txt: No such file or directory\n",
+    "node modules": "Error: Cannot find module 'dotenv'\nRequire stack:\n- /home/kali/x/index.js\n"
+                    "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'redis' imported from /home/kali/x/index.mjs\n",
     "a web server": "GET /admin 404 Not Found\n[+] /index.php (Status: 200)\n404 page not found\n",
     "please": "Please install the latest version from our web site\nPlease install it with the package manager\n",
 }
@@ -236,30 +241,95 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(job.state, "failed")
             self.assertIn(word, job.why)
 
-    @unittest.skipUnless(shutil.which("bash") and (os.name == "posix" or os.environ.get("TAPDECK_BASH_TESTS")), "needs bash")
-    def test_script_refreshes_the_lists_once(self):
-        with tempfile.TemporaryDirectory() as d:
-            d = d.replace("\\", "/")
-            with open(d + "/apt-get", "w", newline="\n") as fh:
-                fh.write('#!/bin/sh\necho "$*" >> "$T/calls"\ncase "$*" in *" update") touch "$T/new"; exit 0;; esac\n'
-                         '[ -e "$T/new" ] && [ -z "$NEVER" ] && { echo done; exit 0; }\n'
-                         'echo "E: Unable to locate package john"; exit 100\n')
-            os.chmod(d + "/apt-get", 0o755)
+    def test_other_ways_to_install(self):
+        script = missing.install_script(["curl", "libc6:arm64"], "--only-upgrade")
+        self.assertIn('HOW="--only-upgrade"', script)
+        self.assertIn("work curl libc6:arm64 <", script)
+        self.assertNotRegex(script, "@[A-Z_]+@")
+        self.assertRaises(ValueError, missing.install_script, ["a:b;c"])
 
-            def go(**env):
-                script = 'export T=$(cd "$T" && pwd); PATH="$T:$PATH"\n' + missing.install_script(["john"])
-                return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
-                                      env=dict(os.environ, T=d, TAPDECK_RUN_DIR=d + "/run", **env))
-            r = go()
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("@@REFRESH", r.stdout)
-            self.assertIn("done", r.stdout)
-            with open(d + "/calls") as fh:
-                calls = fh.read().splitlines()
-            self.assertEqual([c.split()[-1] for c in calls], ["john", "update", "john"])
-            self.assertTrue(all("--no-remove -y install" in c for c in (calls[0], calls[2])))
-            self.assertEqual(go(NEVER="1").returncode, 100)
-            self.assertEqual(os.listdir(d + "/run"), [])
+
+@unittest.skipUnless(shutil.which("bash") and (os.name == "posix" or os.environ.get("TAPDECK_BASH_TESTS")), "needs bash")
+class ScriptTests(unittest.TestCase):
+    """The install script with stand-ins for apt-get and systemd's programs."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="tapdeck-install-").replace("\\", "/")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        if os.name != "posix":
+            self.tool("setsid", 'exec "$@"')         # Git Bash has none
+
+    def tool(self, name, text):
+        with open(f"{self.dir}/{name}", "w", newline="\n") as fh:
+            fh.write("#!/bin/bash\n" + text + "\n")
+        os.chmod(f"{self.dir}/{name}", 0o755)
+
+    def popen(self, script, **env):
+        script = 'export T=$(cd "$T" && pwd); PATH="$T:$PATH"\n' + script
+        return subprocess.Popen(["bash", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                env=dict(os.environ, **{"T": self.dir, "TAPDECK_RUN_DIR": self.dir + "/run",
+                                                        "TAPDECK_SYSTEMD": self.dir + "/none", **env}))
+
+    def go(self, script, **env):
+        p = self.popen(script, **env)
+        out, err = p.communicate(timeout=120)
+        self.assertEqual(err, "")
+        return p.returncode, out
+
+    def lines(self, name):
+        with open(f"{self.dir}/{name}") as fh:
+            return fh.read().splitlines()
+
+    def test_one_broken_source_does_not_stop_the_second_try(self):
+        self.tool("apt-get", 'case "$*" in *" update") touch "$T/new"; echo "E: The repository x is not signed."; exit 100;; esac\n'
+                             '[ -e "$T/new" ] && exit 0\necho "E: Failed to fetch http://x/john.deb  404  Not Found"; exit 100')
+        rc, out = self.go(missing.install_script(["john"]))
+        self.assertEqual(rc, 0, out)
+
+    def test_single_packages_refresh_too(self):
+        from tapdeck.pages_pkgs import install_script
+        self.tool("apt-get", 'echo "$*" >> "$T/calls"\ncase "$*" in *" update") touch "$T/new"; exit 0;; esac\n'
+                             '[ -e "$T/new" ] && exit 0\necho "E: Failed to fetch http://x/curl.deb  404  Not Found"; exit 100')
+        self.assertEqual(self.go(install_script(["curl"]))[0], 0)
+        self.assertEqual([c.split()[-1] for c in self.lines("calls")], ["curl", "update", "curl"])
+        self.assertIn("--only-upgrade -y install curl", self.lines("calls")[0])
+
+    def test_runs_outside_of_the_session_and_says_so(self):
+        os.mkdir(self.dir + "/systemd")
+        self.tool("systemd-run", 'echo "$*" >> "$T/runs"\nwhile [ "${1#--}" != "$1" ]; do shift; done\nexec "$@"')
+        # the number in install.pid belongs to a process that updater.installing() knows as ours
+        self.tool("apt-get", 'tr "\\0" " " < "/proc/$(cat "$TAPDECK_RUN_DIR/install.pid")/cmdline" > "$T/who"; exit 7')
+        rc, _ = self.go(missing.install_script(["john", "sl"]), TAPDECK_SYSTEMD=self.dir + "/systemd")
+        self.assertEqual(rc, 7)
+        probe, run = [x for x in self.lines("runs") if x.startswith("--scope")]
+        self.assertTrue(probe.endswith("-- true"))
+        self.assertIn("--slice=system.slice -- bash -c steps", run)
+        self.assertIn("tapdeck-install john sl", " ".join(self.lines("who")))
+        self.assertEqual(os.listdir(self.dir + "/run"), [])
+
+    def test_goes_on_when_nobody_listens_any_more(self):
+        self.tool("apt-get", 'for i in $(seq 20); do echo "Unpacking $i"; sleep 0.1; done; echo yes > "$T/finished"')
+        p = self.popen(missing.install_script(["john"]))
+        p.stdout.readline()
+        p.stdout.close()                             # Tapdeck is gone
+        p.stderr.close()
+        p.wait(timeout=120)
+        self.assertEqual(self.lines("finished"), ["yes"])
+
+    def test_script_refreshes_the_lists_once(self):
+        self.tool("apt-get", 'echo "$*" >> "$T/calls"\ncase "$*" in *" update") touch "$T/new"; exit 0;; esac\n'
+                             '[ -e "$T/new" ] && [ -z "$NEVER" ] && { echo done; exit 0; }\n'
+                             'echo "E: Unable to locate package john"; exit 100')
+        script = missing.install_script(["john"])
+        rc, out = self.go(script)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("@@REFRESH", out)
+        self.assertIn("done", out)
+        calls = self.lines("calls")
+        self.assertEqual([c.split()[-1] for c in calls], ["john", "update", "john"])
+        self.assertTrue(all("--no-remove -y install" in c for c in (calls[0], calls[2])))
+        self.assertEqual(self.go(script, NEVER="1")[0], 100)
+        self.assertEqual(os.listdir(self.dir + "/run"), [])
 
 
 @unittest.skipUnless(HAVE_TK, "needs Tk with a display")
@@ -377,6 +447,65 @@ class MissingPageTests(unittest.TestCase):
         sess.on_output(b"zsh: command not found: arp-scan\r\n")
         self.wait(lambda: self.notes)
         self.assertEqual(self.notes[0][0], "arp-scan can be installed")
+
+    def test_shell_offers_only_the_new_command(self):
+        app = self.app
+        app.go("terminal")
+        sess = app.sessions[-1]
+        sess.on_output(b"sudo: arp-scan: command not found\r\n")
+        self.wait(lambda: self.notes)
+        sess.on_output(b"$ sudo iwpriv\r\nsudo: iwpriv: command not found\r\n")
+        self.wait(lambda: len(self.notes) == 2, 12)
+        self.assertEqual(self.notes[1][0], "iwpriv can be installed (package wireless-tools)")
+        self.assertEqual([i.package for i in sess.missing.items], ["wireless-tools"])
+
+    def test_installed_in_a_terminal_meanwhile(self):
+        app = self.app
+        app.missing_found["nmap"] = {"arp-scan": missing.Item("arp-scan"), "wireless-tools": missing.Item("wireless-tools")}
+        app.packages.have.add("arp-scan")
+        self.open_app("nmap")
+        self.wait(self.extras_row)
+        self.assertEqual(self.extras_row().text, "4 extras not installed")
+        app.missing_found["netdiscover"] = {"arp-scan": missing.Item("arp-scan")}
+        app.launch(self.app_named("netdiscover"))
+        self.wait(lambda: self.notes)
+        self.assertEqual([i.package for i in app.sessions[-1].missing.items], ["wireless-tools"])
+
+    def test_menu_offers_the_rest(self):
+        from tapdeck.pages_missing import CheckRow
+        app, shown = self.app, []
+        app.launch(self.app_named("netdiscover"))
+        self.wait(lambda: self.notes)
+        req, page = app.sessions[-1].missing, app.current_page
+
+        def entry():
+            shown.clear()
+            with mock.patch.object(app, "sheet", lambda title, sub, acts, **k: shown.extend(acts)):
+                page._more()
+            return next((fn for label, _, fn in shown if label == "Install what it misses"), None)
+        req.job = missing.InstallJob(["arp-scan"])
+        req.job.end(0)
+        req.items = [i for i in req.items if i.package != "arp-scan"]
+        req.ticked.clear()
+        entry()()
+        self.pump(0.4)
+        self.assertEqual([(r.title, r.on) for r in self.all(CheckRow)], [("wireless-tools", False)])
+        req.items = []
+        self.assertIsNone(entry(), "nothing is missing any more")
+
+    def test_ends_under_a_dialog(self):
+        app = self.app
+        self.open_app("nmap")
+        self.wait(self.extras_row)
+        self.extras_row().command()
+        self.pump(0.4)
+        self.button("Install 1").command()
+        self.pump(0.4)
+        app.sheet("X", "", [])
+        self.wait(lambda: self.notes)
+        self.assertIsNotNone(app.overlay)
+        app.close_overlay()
+        self.wait(lambda: self.button("Start nmap again"))
 
     def test_shell_that_asks_itself(self):
         self.app.go("terminal")
