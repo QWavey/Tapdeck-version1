@@ -630,7 +630,7 @@ class FormPage:
         # as many lines as fit above the buttons: the sheet grows upwards and can't be scrolled
         app = self.app
         room = app.root.winfo_height() - 104 - _font(app.f_title).metrics("linespace") - 66 * len(acts)
-        most = max(3, min(14, room // _font(app.f_body).metrics("linespace")))
+        most = max(3, min(40 if app.tall() else 14, room // _font(app.f_body).metrics("linespace")))
         first = wrap("  ".join(what.get("names", [])) + ("  " + what["meta"] if what.get("meta") else ""), app.f_body, app.wrap(580))
         last = wrap(f"Default: {what['default']}", app.f_body, app.wrap(580), 1) if what["default"] else []
         lines = first + wrap(what["help"], app.f_body, app.wrap(580), max(1, most - len(first) - len(last))) + last
@@ -742,7 +742,7 @@ class FormsPage:
         self.entry.pack(side="left", fill="x", expand=True, ipady=8)
         self.kb_btn = Button(top, p, "", icon="kbd", command=self.toggle_kb, font=app.f_bold, height=52, width=64)
         self.kb_btn.pack(side="left", padx=(8, 0))
-        self.kb = Keyboard(app.body, p, self.key, font=app.f_bold, small=app.f_small, key_h=40, enter_label="Open")
+        self.kb = Keyboard(app.body, p, self.key, font=app.f_bold, small=app.f_small, key_h=app.key_h(40), enter_label="Open")
         self.area = app.scroll()
         self.job = None
         self.var.trace_add("write", self.soon)

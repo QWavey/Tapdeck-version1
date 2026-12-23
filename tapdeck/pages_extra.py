@@ -22,7 +22,7 @@ class StatCard(tk.Frame):
         self.value.pack(fill="x")
         self.sub = tk.Label(self, text="", bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w")
         self.sub.pack(fill="x")
-        self.spark = Spark(self, p, height=40)
+        self.spark = Spark(self, p, height=90 if app.tall() else 40)
         self.spark.pack(fill="x", pady=(4, 0))
 
     def update(self, value, sub, frac, color):
@@ -250,7 +250,7 @@ class MonitorPage:
             self._load_procs()
 
     def _load_procs(self):
-        self.app.bg(lambda: self.app.monitor.top_processes(6), self._show_procs)
+        self.app.bg(lambda: self.app.monitor.top_processes(12 if self.app.tall() else 6), self._show_procs)
 
     def _show_procs(self, procs):
         if not self.adv or not self.adv["procs"].winfo_exists() or not isinstance(procs, list):
@@ -461,7 +461,7 @@ class DisplayPage:
         self._keep = False
         app.confirm("Keep this rotation?", f"Turning back in {left['n']} s…", "Keep", lambda: self._kept())
         ov = app.overlay
-        msg = [w for w in app.overlay.winfo_children()[0].winfo_children() if isinstance(w, tk.Label)][1]
+        msg = [w for w in app.overlay.winfo_children()[-1].winfo_children() if isinstance(w, tk.Label)][1]
         self._revert_old = old
 
         def tick():

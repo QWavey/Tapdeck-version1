@@ -177,7 +177,7 @@ class WifiPage:
         hs = st.get("hotspot")
         if st["nm"] and hs is not None and not mon:
             hsub = (f"sharing \"{hs['ssid']}\" from {self.iface}" if hs["active"]
-                    else ("others can join this PocketTerm" if not hs["exists"] else f"off · \"{hs['ssid']}\""))
+                    else (f"others can join this {app.device}" if not hs["exists"] else f"off · \"{hs['ssid']}\""))
             self.hs_row = SwitchRow(f, p, "Hotspot", hsub, hs["active"], self._hotspot, font=app.f_bold, small=app.f_small)
             self.hs_row.pack(fill="x", pady=(0, 4))
 
@@ -382,16 +382,17 @@ class WifiPage:
 
     def _ask_hotspot(self, then, on_cancel=None):
         app = self.app
+        call = app.device if app.device not in ("device", "phone") else "Tapdeck"
         suggestion = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(10))
 
         def got_name(name, dlg):
             dlg.close()
-            name = name.strip() or "PocketTerm"
+            name = name.strip() or call
             app.ask_text("Hotspot password", "At least 8 characters (a random one is filled in)", secret=False,
                          initial=suggestion, ok_label="Start", on_cancel=on_cancel,
                          validate=netmod.hotspot_password_error,
                          on_submit=lambda pw, d2: (d2.close(), then(name, pw)))
-        app.ask_text("Hotspot name", "What others see in their Wi-Fi list", initial=(self.st.get("hotspot") or {}).get("ssid") or "PocketTerm",
+        app.ask_text("Hotspot name", "What others see in their Wi-Fi list", initial=(self.st.get("hotspot") or {}).get("ssid") or call,
                      ok_label="Next", on_submit=got_name, on_cancel=on_cancel, validate=netmod.hotspot_name_error)
 
     def _start_hotspot(self, ssid, pw):
@@ -761,7 +762,7 @@ class BluetoothPage:
                 tk.Label(holder, text="Adapter details unavailable.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=6)
                 return
             bt = app.bt
-            SwitchRow(holder, p, "Visible to others", "discoverable: other devices can find this PocketTerm",
+            SwitchRow(holder, p, "Visible to others", f"discoverable: other devices can find this {app.device}",
                       info["discoverable"], lambda v: self._act(bt.set_discoverable, (v,), "Visible" if v else "Hidden"),
                       font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 4))
             SwitchRow(holder, p, "Accept pairing requests", "pairable", info["pairable"],
@@ -1030,7 +1031,7 @@ class UpdatePage:
                        width=200, command=self.toggle_log).pack(side="left", expand=True, fill="x")
         else:
             _card(app, self.box, "refresh", f"Step {max(1, job.step)} of {job.total}: {job.step_label}",
-                  ["Keep the PocketTerm powered. You can leave this page; it keeps going."])
+                  [f"Keep the {app.device} powered. You can leave this page; it keeps going."])
             self.bar = ProgressBar(self.box, p, height=16)
             self.bar.pack(fill="x", pady=(6, 4))
             self.bar.set(job.progress)

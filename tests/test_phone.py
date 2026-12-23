@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest import mock
@@ -11,7 +12,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import tests  # noqa: E402,F401  (hidden desktop)
-from tapdeck import device  # noqa: E402
+from tapdeck import device, floatkeys, powerbutton as pb  # noqa: E402
 
 try:
     import tkinter as tk
@@ -94,6 +95,50 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(read('{"top": 40, "corner": -3}'), {"top": 40, "corner": 0, "hole": None})
 
 
+class PowerButtonTests(unittest.TestCase):
+    def test_rule_knows_the_button_by_what_it_can_do(self):
+        import fnmatch
+        rule = pb.rule_script()
+
+        def heard(keys):
+            return any(fnmatch.fnmatchcase(keys, k) and f'ATTRS{{capabilities/key}}=="{k}"' in rule for k in pb.ONLY_POWER)
+        for keys in ("10000000000000 0", "14000000000000 0", "1c000000000000 0", "100000 0 0 0", "140000 0 0 0"):
+            self.assertTrue(heard(keys), keys)                    # power; with volume down; with both; 32 bit
+        for keys in ("4000000000000 0", "8000000000000 0", "10000000000000 4", "1000000000007 ff9f207ac14057ff febeffdfffefffff fffffffffffffffe",
+                     "1 0 10000000000000 0", "0"):
+            self.assertFalse(heard(keys), keys)                   # volume only, one more key, a keyboard
+
+    @unittest.skipUnless(os.name == "posix", "needs a fifo")
+    def test_short_and_long_press(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = d + "/event0"
+            os.mkfifo(path)
+            keep = os.open(path, os.O_RDWR)
+            got = []
+            li = pb.Listener(lambda: got.append("short"), find=lambda: [{"path": path, "readable": True}],
+                             on_long=lambda: got.append("long"))
+            li.start()
+
+            def send(value, wait, code=pb.KEY_POWER):
+                os.write(keep, pb.EVENT.pack(0, 0, 1, code, value))
+                time.sleep(wait)
+            time.sleep(0.2)
+            send(1, 0.15)
+            self.assertEqual(got, [], "not yet: it may become a long one")
+            send(0, 0.4)
+            self.assertEqual(got, ["short"])
+            send(1, 0.3)
+            send(1, 0.1, code=114)                                 # volume down is on the same device
+            self.assertEqual(got, ["short"])
+            time.sleep(0.4)
+            self.assertEqual(got, ["short", "long"], "while it is still held")
+            send(0, 0.3)
+            self.assertEqual(got, ["short", "long"], "letting go does nothing more")
+            li.stop()
+            time.sleep(0.1)
+            os.close(keep)
+
+
 class Phone(unittest.TestCase):
     """Tapdeck in a window as large as a phone's screen."""
     SIZE, DESKTOP = "640x1422", "PTOS"
@@ -132,6 +177,12 @@ class Phone(unittest.TestCase):
     def pump(cls, seconds):
         cls.root.after(int(seconds * 1000), cls.root.quit)
         cls.root.mainloop()
+
+    def wait(self, cond, seconds=8.0):
+        end = time.monotonic() + seconds
+        while not cond():
+            self.assertLess(time.monotonic(), end, "did not happen in time")
+            self.pump(0.05)
 
     def all(self, w=None):
         out = []
@@ -190,6 +241,261 @@ class WidthTests(Phone):
         finally:
             self.root.geometry("540x1200+0+0")
             self.pump(0.2)
+
+
+class PhoneTests(Phone):
+    def texts(self, where=None):
+        out = []
+        for w in self.all(where):
+            out += [w.cget("text")] if isinstance(w, tk.Label) else [
+                str(getattr(w, k)) for k in ("text", "title", "label", "sub") if isinstance(getattr(w, k, None), str)]
+        return " | ".join(out)
+
+    # ------------------------------------------------------------ PocketTerm OS
+    def test_only_what_the_phone_has(self):
+        a = self.app
+        self.assertTrue(a.phone and a.ptos)
+        for page, here, gone in (("system", ["Startup"], ["PocketTerm"]), ("sys_startup", ["Stay on top"], ["at login"]),
+                                 ("sys_look", ["Tap sound"], ["System on-screen keyboard"]),
+                                 ("sys_power", ["press it to switch the screen off", "restart the phone"], ["PocketTerm", "Pi 5"]),
+                                 ("wifi", ["join this phone"], ["PocketTerm"])):
+            with self.subTest(page):
+                a.go(page, reset=True, direction=0)
+                self.wait(lambda: here[0] in self.texts(a.body))
+                text = self.texts(a.body)
+                for t in here:
+                    self.assertIn(t, text)
+                for t in gone:
+                    self.assertNotIn(t, text)
+        with mock.patch("tapdeck.fan.find", lambda: {"hwmon": None, "cooling": None}):
+            vars(a).pop("_fan_there", None)
+            self.assertEqual([x for q in ("fan", "setup.sh", "pocketterm") for x in a.search_actions(q) if x[1] in ("Fan", "PocketTerm35 setup")], [])
+        titles = []
+        for i in range(5):
+            a.welcome(i)
+            titles.append(self.texts(a.overlay))
+        self.assertNotIn("On-screen keyboard", " ".join(titles))
+        self.assertIn("All set", titles[-1])
+
+    def test_no_bars_to_hide_and_no_question(self):
+        a = self.app
+        with mock.patch.object(a, "preview", False), mock.patch.object(a, "_desktop_bars") as bars:
+            a._bars_job = None
+            a.apply_on_top()
+            self.assertIsNone(a._bars_job)
+            bars.assert_not_called()
+
+    # ------------------------------------------------------------ power button
+    def test_short_press_locks_and_long_press_asks(self):
+        a, c = self.app, self.app.cover
+        try:
+            c.power_short()
+            self.pump(0.5)
+            self.assertEqual((c.mode, c.locked), ("off", True))
+            c.power_short()
+            self.assertEqual((c.mode, c.locked), ("lock", True), "awake, and the password is needed")
+            c.power_held()
+            self.assertIsNotNone(c.prompt, "also over the lock screen")
+            self.assertNotIn("Remember", self.texts(c.prompt))
+            c.close_prompt()
+            self.assertTrue(c.locked)
+            c.power_short()                                        # lock screen: off again
+            self.pump(0.5)
+            self.assertEqual(c.mode, "off")
+            c.power_held()                                         # from off: awake and the window
+            self.assertEqual((c.mode, c.prompt is not None), ("lock", True))
+        finally:
+            c.close_prompt()
+            c.unlock()
+        a.s.set("power_button", "poweroff")                        # kept from an older version: a phone asks anyway
+        with mock.patch.object(a, "_power") as power:
+            c.power_held()
+            power.assert_not_called()
+        c.close_prompt()
+        a.s.set("power_button", "ask")
+
+    # ------------------------------------------------------------ edges of the screen
+    def test_status_bar_keeps_clear_of_the_camera(self):
+        a = self.app
+        boxes = lambda: [a.status_bar.bbox(i) for i in a.status_bar.find_all()]  # noqa: E731
+        try:
+            for hole in ((300, 0, 40, 44), (30, 10, 36, 36)):      # in the middle; at the left
+                with self.subTest(hole):
+                    a.safe = {"top": 50, "corner": 28, "hole": hole}
+                    a.build()
+                    a.go("home", reset=True, direction=0)
+                    self.wait(lambda: a.status_bar.winfo_height() == 50)
+                    a._draw_status()
+                    for x1, y1, x2, y2 in boxes():
+                        self.assertTrue(x2 <= hole[0] + 1 or x1 >= hole[0] + hole[2] - 1, (x1, x2))
+                        self.assertTrue(x1 >= 20 and x2 <= 620)
+                    a.ask_text("Title", "Question", int)
+                    top = [w for w in self.all(a.overlay) if getattr(w, "text", "") == "Cancel"][0]
+                    self.wait(top.winfo_ismapped)
+                    self.assertGreaterEqual(top.winfo_rooty() - self.root.winfo_rooty(), 50)
+                    a.close_overlay()
+        finally:
+            a.safe = device.safe_area("/not/there")
+            a.build()
+            a.go("home", reset=True, direction=0)
+
+    # ------------------------------------------------------------ volume keys
+    def test_volume_keys(self):
+        from tapdeck.preview import PreviewAudio
+        a = self.app
+        PreviewAudio.vol, PreviewAudio.muted, a.volume.state = 0.45, False, None
+        key = lambda k: a._key_sound(types.SimpleNamespace(keysym=k, widget=self.root, char="", state=0))  # noqa: E731
+        self.assertEqual([key("XF86AudioRaiseVolume") for _ in range(3)], ["break"] * 3)
+        self.wait(lambda: a.volume.box is not None and a.volume.box.winfo_ismapped())
+        self.wait(lambda: round(PreviewAudio.vol, 2) == 0.6)       # none of the quick presses got lost
+        key("XF86AudioMute")
+        self.pump(0.2)
+        self.assertTrue(PreviewAudio.muted)
+        key("XF86AudioRaiseVolume")
+        self.pump(0.2)
+        self.assertEqual((round(PreviewAudio.vol, 2), PreviewAudio.muted), (0.65, False))
+        for _ in range(9):
+            key("XF86AudioRaiseVolume")
+        self.pump(0.3)
+        self.assertEqual(PreviewAudio.vol, 1.0)
+        self.pump(1.8)
+        self.assertFalse(a.volume.box.winfo_exists())
+        self.assertNotEqual(key("a"), "break")
+
+    # ------------------------------------------------------------ the keyboard over other programs
+    def fake_keys(self):
+        a, typed = self.app, []
+
+        class Keys:
+            def type(self, key, ctrl=False):
+                typed.append(("ctrl+" if ctrl else "") + key)
+
+            def close(self):
+                typed.append("closed")
+        f = a.float_keys
+        f.make, f.keys = Keys, None
+        self.addCleanup(lambda: (vars(a).update(_aside=False), f.stop(), vars(f).update(make=floatkeys.XKeys, keys=None)))
+        return a, f, typed
+
+    def tap(self, text, icon=None):
+        k = [w for w in self.all(self.app.float_keys.win) if getattr(w, "text", None) == text and
+             (icon is None or w.icon == icon)][0]
+        self.wait(lambda: k.winfo_width() > 5)
+        k.event_generate("<ButtonPress-1>", x=5, y=5)
+        k.event_generate("<ButtonRelease-1>", x=5, y=5)
+        self.pump(0.2)
+
+    def test_types_into_the_other_program(self):
+        a, f, typed = self.fake_keys()
+        f.update()
+        self.assertIsNone(f.win, "Tapdeck is in front: it has its own keyboard")
+        a.step_aside()
+        self.pump(0.2)
+        self.assertEqual(f.kind, "button")
+        self.assertTrue(f.win.overrideredirect())
+        f.open()
+        self.pump(0.2)
+        self.assertEqual(f.kind, "keys")
+        for key in ("Ctrl", "c", "c", "Esc", "↑", "⌫", "space", "Enter"):
+            self.tap(key)
+        self.assertEqual(typed, ["ctrl+c", "c", "Escape", "Up", "\b", " ", "\n"])
+        self.assertTrue(a._aside, "typing there does not bring Tapdeck back")
+        low = f.win.winfo_rooty()
+        self.tap("Move")
+        self.assertLess(f.win.winfo_rooty(), low)
+        f.flip()
+        self.tap("Hide")
+        self.assertEqual(f.kind, "button")
+        a.cover.show_lock()                                        # not over the lock screen
+        self.pump(0.2)
+        self.assertIsNone(f.win)
+        a.cover.unlock()
+        self.pump(0.4)
+        self.assertEqual(f.kind, "button", "back behind the program")
+        f.open()
+        self.tap("", icon="home")
+        self.assertFalse(a._aside)
+        self.assertIsNone(f.win)
+
+    def test_the_button_can_be_pushed_away(self):
+        a, f, typed = self.fake_keys()
+        a.step_aside()
+        self.pump(0.2)
+        tab, y = f.win.winfo_children()[0], f.y
+        at = lambda dy: {"x": 5, "y": 5, "rootx": 0, "rooty": 300 + dy}  # noqa: E731
+        tab.event_generate("<ButtonPress-1>", **at(0))
+        for dy in (5, 40, 90):
+            tab.event_generate("<B1-Motion>", **at(dy))
+        tab.event_generate("<ButtonRelease-1>", **at(90))
+        self.pump(0.2)
+        self.assertEqual((f.kind, f.y), ("button", y + 90), "pushed, not tapped")
+        f.move(99999)
+        self.assertLess(f.y, f._screen()[1])
+
+    def test_only_where_it_is_wanted_and_works(self):
+        a, f, _ = self.fake_keys()
+        self.assertTrue(f.wanted(), "on by itself on PocketTerm OS")
+        a.s.set("float_keys", "off")
+        a.step_aside()
+        self.pump(0.2)
+        self.assertIsNone(f.win)
+        a.s.set("float_keys", "auto")
+        with mock.patch.object(a, "ptos", False):
+            self.assertFalse(f.wanted(), "off by default elsewhere")
+        for problem in (OSError("libXtst.so.6: cannot open"), AttributeError("XTestFakeKeyEvent")):
+            f.make, f.keys = mock.Mock(side_effect=problem), None
+            f.update()
+            self.assertIsNone(f.win)
+            self.assertFalse(f.available())
+
+    # ------------------------------------------------------------ height
+    def test_height_is_used(self):
+        a = self.app
+        self.assertTrue(a.tall())
+        a.ask_text("Title", "Question", int)
+        self.pump(0.2)
+        self.assertGreaterEqual(min(w.winfo_height() for w in self.all(a.overlay) if isinstance(w, floatkeys.Key)), 54)
+        a.close_overlay()
+        a.open_quick()
+        self.wait(lambda: a.overlay.state == "open")
+        self.assertGreaterEqual(a.overlay.wifi.winfo_height(), 88)
+        a.overlay.hide()
+
+
+@unittest.skipUnless(HAVE_TK and floatkeys.usable(), "needs X11")
+class XTestTests(unittest.TestCase):
+    """The real thing: keys arrive in the window that has the focus."""
+
+    def test_every_kind_of_key(self):
+        try:
+            keys = floatkeys.XKeys()
+        except OSError as exc:
+            self.skipTest(str(exc))
+        root = tk.Tk()
+        try:
+            entry = tk.Entry(root)
+            entry.pack()
+            ctrl = []
+            entry.bind("<Control-k>", lambda e: ctrl.append(1))
+
+            def pump(ms):
+                root.after(ms, root.quit)
+                root.mainloop()
+            pump(500)
+            entry.focus_force()
+            pump(300)
+            text = "aB1 ~|\\{}@\u20ac\u00e4"                       # the last two are on no US keyboard
+            for c in text + "x\b":
+                self.assertTrue(keys.type(c))
+                pump(60)
+            keys.type("k", ctrl=True)
+            pump(200)
+            self.assertEqual((entry.get(), ctrl), (text, [1]))
+            spare = list(keys.spare.values())
+            self.assertTrue(spare)
+        finally:
+            keys.close()
+            root.destroy()
 
 
 class FullScreenTests(unittest.TestCase):

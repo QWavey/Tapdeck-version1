@@ -59,12 +59,14 @@ class DiagPage:
         kbs = ["PocketTerm keyboard (sample)"] if app.preview else keyboards()
         if kbs is None:
             self.sys_text = "Keyboards the system sees: can't tell"
+        elif not kbs and app.phone:
+            self.sys_text = "Keyboards the system sees: none. Tapdeck has its own on the screen."
         elif not kbs:
             self.sys_text = ("Keyboards the system sees: NONE. The keyboard isn't detected: press the reset "
                              "button on the back of the PocketTerm keyboard, or reconnect it.")
         else:
-            self.sys_text = "Keyboards the system sees: " + ", ".join(kbs) + \
-                            " (if keys still don't arrive anywhere: reset button on the back)"
+            self.sys_text = "Keyboards the system sees: " + ", ".join(kbs) + (
+                " (if keys still don't arrive anywhere: reset button on the back)" if app.pi else "")
         self._focus()
         self._tick()
 

@@ -132,7 +132,7 @@ class QuickPanel(tk.Frame):
         app, p = self.app, self.pal
         bg = p["tile"]
         head = tk.Frame(self.box, bg=bg, height=40)
-        head.pack(fill="x", pady=(6, 6))
+        head.pack(fill="x", pady=(6 + app.free_top(), 6))
         head.pack_propagate(False)
         self.clock = tk.Label(head, bg=bg, fg=p["fg"], font=app.f_title)
         self.clock.pack(side="left", padx=(2, 10))
@@ -145,12 +145,13 @@ class QuickPanel(tk.Frame):
         self.info = tk.Label(head, bg=bg, fg=p["mut"], font=app.f_small)
         self.info.pack(side="right", padx=(0, 6))
 
+        more = 14 if app.tall() else 0           # px: an upright phone has room for higher buttons
         row = tk.Frame(self.box, bg=bg)
         row.pack(fill="x")
         self.wifi = QuickToggle(row, p, "wifi", "Wi-Fi", self._tap_wifi, lambda: self.more("wifi"),
-                                font=app.f_bold, small=app.f_small, width=280, height=74)
+                                font=app.f_bold, small=app.f_small, width=280, height=74 + more)
         self.bt = QuickToggle(row, p, "bt", "Bluetooth", self._tap_bt, lambda: self.more("bluetooth"),
-                              font=app.f_bold, small=app.f_small, width=280, height=74)
+                              font=app.f_bold, small=app.f_small, width=280, height=74 + more)
         for i, t in enumerate((self.wifi, self.bt)):
             t.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
             row.columnconfigure(i, weight=1, uniform="q")
@@ -160,7 +161,7 @@ class QuickPanel(tk.Frame):
 
         self.prow = tk.Frame(self.box, bg=bg)
         self.prow.pack(fill="x", pady=(8, 0))
-        self.perf = Segmented(self.prow, p, perf.MODES, None, self._set_perf, font=app.f_small, height=42)
+        self.perf = Segmented(self.prow, p, perf.MODES, None, self._set_perf, font=app.f_small, height=42 + more)
 
         sc = tk.Frame(self.box, bg=bg)
         sc.pack(fill="x", pady=(10, 0))
@@ -169,7 +170,7 @@ class QuickPanel(tk.Frame):
                  ("refresh", "Restart", self._ask_restart), ("power", "Power", lambda: app.go("sys_power"))]
         for i, (icon, label, fn) in enumerate(tiles):
             cmd = self._capture if fn is None else (lambda fn=fn: self._leave(fn))
-            QuickTile(sc, p, icon, label, cmd, font=app.f_nav, width=60, height=64).grid(
+            QuickTile(sc, p, icon, label, cmd, font=app.f_nav, width=60, height=64 + more).grid(
                 row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 6, 0))
             sc.columnconfigure(i, weight=1, uniform="t")
         foot = self.foot = tk.Frame(self, bg=bg)
@@ -187,7 +188,8 @@ class QuickPanel(tk.Frame):
     def _slider_row(self, icon, on_change, on_icon):
         p = self.pal
         r = tk.Frame(self.box, bg=p["tile"])
-        r.pack(fill="x", pady=(8 if icon == "sys" else 2, 0))
+        gap = 8 if self.app.tall() else 0
+        r.pack(fill="x", pady=(8 + gap if icon == "sys" else 2 + gap, 0))
         b = Pressable(r, command=on_icon, width=44, height=44, bg=p["tile"])
         b.pal, b.icon, b.hot = p, icon, False
         b.draw = lambda pr: draw_icon(b, b.icon, 6, 7, 30, p["acc"] if b.hot else p["mut"])

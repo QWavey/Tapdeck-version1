@@ -36,6 +36,8 @@ class Tapdeck(MainPages):
         self.s = Settings()
         self.phone = device.is_phone()
         self.device = "PocketTerm" if self.preview and not device.ptos() else device.name()
+        self.pi = self.preview and not device.ptos() or device.is_pi()
+        self.ptos = device.ptos()
         self.safe = device.safe_area()
         anim.ENABLED = self.s["animations"]
         self.stack = []          # navigation history: list of (page_name, kwargs)
@@ -69,6 +71,10 @@ class Tapdeck(MainPages):
             root.after(3000, lambda: _sound.warm(self.s["tap_sound"]))
         from .cover import Cover
         self.cover = Cover(self)          # screen saver, lock screen, power button window
+        from .floatkeys import FloatKeys
+        self.float_keys = FloatKeys(self)
+        from .volume import VolumeBar
+        self.volume = VolumeBar(self)
         root.protocol("WM_DELETE_WINDOW", self._close_asked)
         self._focused = True
         self.touched()
@@ -85,7 +91,8 @@ class Tapdeck(MainPages):
         _term.LAUNCH_HOOKS.append(lambda: self.call_soon(self.step_aside))
         root.bind("<FocusIn>", self._regain_top, add="+")
         root.bind("<FocusOut>", self._lost_focus, add="+")
-        root.bind_all("<ButtonPress-1>", lambda e: self._regain_top(), add="+")   # a tap on Tapdeck = you're back
+        # a tap on Tapdeck = you're back (not on its keyboard over another program)
+        root.bind_all("<ButtonPress-1>", lambda e: self.float_keys.owns(e.widget) or self._regain_top(), add="+")
         self.apply_on_top()
         self._start_hotplug()
         self._start_rescue()
@@ -106,7 +113,7 @@ class Tapdeck(MainPages):
             root.after(600, self.welcome)
         elif last and last != __version__:
             root.after(900, lambda: self.whats_new(last))
-        elif not self.s["osk_asked"] and not self.preview:
+        elif not self.s["osk_asked"] and not self.preview and not self.ptos:
             root.after(1500, self.ask_osk)
 
     def _setup_backends(self):
@@ -157,7 +164,7 @@ class Tapdeck(MainPages):
                 self.root.lift()
         except tk.TclError:
             pass
-        if not self.preview:
+        if not self.preview and not self.ptos:       # (PocketTerm OS has no bars)
             # a moment later: at start the window comes first, and quick switching counts once
             if getattr(self, "_bars_job", None):
                 self.root.after_cancel(self._bars_job)
@@ -201,6 +208,7 @@ class Tapdeck(MainPages):
         self._aside_cover = False
         self._aside_until = time.monotonic() + 2.0
         self._aside = True                          # keys now belong to that app, not to "type to search"
+        self.root.after_idle(self.float_keys.update)
         if not self.s["on_top"]:
             try:
                 self.root.attributes("-topmost", False)
@@ -230,6 +238,7 @@ class Tapdeck(MainPages):
             was, self._aside = getattr(self, "_aside", False), False     # you came back to Tapdeck
             if was:
                 self._back_again()
+                self.float_keys.update()
         if self.s["on_top"] and time.monotonic() > getattr(self, "_aside_until", 0):
             try:
                 self.root.attributes("-topmost", True)
@@ -310,6 +319,13 @@ class Tapdeck(MainPages):
                     c.configure(wraplength=max(60, int(str(c.cget("wraplength"))) + more))
                 walk(c)
         walk(self.root)
+
+    def has_fan(self):
+        """(Looked for once: it is not plugged in later.)"""
+        if not hasattr(self, "_fan_there"):
+            from . import fan
+            self._fan_there = self.pi or any(fan.find().values())
+        return self._fan_there
 
     def tall(self):
         """An upright phone: far more height than the pages were made for."""
@@ -445,7 +461,7 @@ class Tapdeck(MainPages):
         self.pal = p = self.s.palette()
         self._fonts()
         self.root.configure(bg=p["bg"])
-        self.status_bar = tk.Canvas(self.root, height=32, bg=p["bar"], highlightthickness=0)
+        self.status_bar = tk.Canvas(self.root, height=self.bar_h(), bg=p["bar"], highlightthickness=0)
         if self.s["show_status"] or self.preview:
             self.status_bar.pack(side="top", fill="x")
             self.status_bar.bind("<Configure>", lambda e: self._draw_status())
@@ -460,6 +476,20 @@ class Tapdeck(MainPages):
         self.body = None
         if self.cover.mode is not None or self.cover.prompt is not None:
             self.cover.rebuilt()
+        self.float_keys.update()
+
+    def bar_h(self):
+        """The status bar goes down to where the screen is free of camera and corners."""
+        hole = self.safe["hole"]
+        return max(32, self.safe["top"], hole[1] + hole[3] if hole else 0)
+
+    def free_top(self):
+        """What opens over the whole screen starts this far down."""
+        return self.bar_h() if self.safe["top"] or self.safe["hole"] else 0
+
+    def key_h(self, px):
+        """Keys of the on-screen keyboard: an upright phone has the room for keys as high as a finger."""
+        return px + 14 if self.tall() else px
 
     NAV_ORDER = ("back", "home", "search", "term", "sys")
 
@@ -544,7 +574,7 @@ class Tapdeck(MainPages):
             return
         if pct <= 5 and 5 not in warned:
             warned.update((5, 15))
-            self.notify(f"Battery {pct} %: the PocketTerm will switch off soon. Save your work or plug it in.",
+            self.notify(f"Battery {pct} %: the {self.device} will switch off soon. Save your work or plug it in.",
                         "Power off", lambda: self.go("sys_power"), seconds=15)
         elif pct <= 15 and 15 not in warned:
             warned.add(15)
@@ -557,12 +587,19 @@ class Tapdeck(MainPages):
         c.delete("all")
         w = c.winfo_width()
         p = self.pal
-        c.create_text(12, 16, text=APP_NAME, anchor="w", fill=p["fg"], font=self.f_bold)
+        y = self.bar_h() / 2
         tw = self.root.tk.call("font", "measure", self.f_bold, APP_NAME)
-        left = 24 + tw + (94 if self.preview else 0)
+        corner, hole = self.safe["corner"], self.safe["hole"]
+        at = max(12, corner)
+        need = tw + (106 if self.preview else 12)
+        free = hole[0] + hole[2] + 8 if hole and hole[0] < w else 0      # right of the camera
+        if free and at + need > hole[0]:
+            at = max(at, free)                                           # no room left of it
+        c.create_text(at, y, text=APP_NAME, anchor="w", fill=p["fg"], font=self.f_bold)
+        left = max(at + need, free)
         if self.preview:
-            round_rect(c, 22 + tw, 6, 106 + tw, 26, 10, fill=p["acc"], outline="")
-            c.create_text(64 + tw, 16, text="PREVIEW", fill=p["on_acc"], font=self.f_nav)
+            round_rect(c, at + 10 + tw, y - 10, at + 94 + tw, y + 10, 10, fill=p["acc"], outline="")
+            c.create_text(at + 52 + tw, y, text="PREVIEW", fill=p["on_acc"], font=self.f_nav)
         parts, ssid = [], None
         st = self.status
         job = self.update_job
@@ -577,18 +614,19 @@ class Tapdeck(MainPages):
             parts.append(f"{st['temp']:.0f}°C")
         if self.s["show_clock"]:
             parts.append(time.strftime("%H:%M"))
+        w -= max(0, corner - 10)
         right = w - 30
         bat = st.get("battery")
         if bat is not None:                     # battery in the right corner: icon + percent
             col = "#f0524f" if bat <= 15 else (p["acc"] if st.get("charging") else p["fg"])
             tw = self.root.tk.call("font", "measure", self.f_status, f"{bat}%")
-            c.create_text(right, 16, text=f"{bat}%", anchor="e", fill=col, font=self.f_status)
+            c.create_text(right, y, text=f"{bat}%", anchor="e", fill=col, font=self.f_status)
             bx = right - tw - 30
-            c.create_rectangle(bx, 9, bx + 22, 23, outline=col, width=2)
-            c.create_rectangle(bx + 22, 13, bx + 25, 19, fill=col, outline="")
-            c.create_rectangle(bx + 3, 12, bx + 3 + max(1, round(16 * bat / 100)), 20, fill=col, outline="")
+            c.create_rectangle(bx, y - 7, bx + 22, y + 7, outline=col, width=2)
+            c.create_rectangle(bx + 22, y - 3, bx + 25, y + 3, fill=col, outline="")
+            c.create_rectangle(bx + 3, y - 4, bx + 3 + max(1, round(16 * bat / 100)), y + 4, fill=col, outline="")
             if st.get("charging"):
-                c.create_line(bx + 13, 10, bx + 9, 16, bx + 14, 16, bx + 10, 22, fill=p["bar"], width=2)
+                c.create_line(bx + 13, y - 6, bx + 9, y, bx + 14, y, bx + 10, y + 6, fill=p["bar"], width=2)
             right = bx - 12
         def wide():
             return self.root.tk.call("font", "measure", self.f_status, "   ".join(parts)) > right - left
@@ -597,8 +635,8 @@ class Tapdeck(MainPages):
         while len(parts) > 1 and wide():
             parts.pop(ssid if ssid is not None else 0)
             ssid = None
-        c.create_text(right, 16, text="   ".join(parts), anchor="e", fill=p["mut"], font=self.f_status)
-        c.create_line(w - 20, 13, w - 15, 18, w - 10, 13, fill=p["acc"], width=2, capstyle="round", joinstyle="round")
+        c.create_text(right, y, text="   ".join(parts), anchor="e", fill=p["mut"], font=self.f_status)
+        c.create_line(w - 20, y - 3, w - 15, y + 2, w - 10, y - 3, fill=p["acc"], width=2, capstyle="round", joinstyle="round")
         if self.s["show_clock"] and not getattr(self, "_clock_job", None):
             self._clock_job = self.root.after(15000, self._clock)
 
@@ -618,6 +656,7 @@ class Tapdeck(MainPages):
             part = getattr(self, name, None)       # background watchers (a freeze watchdog that goes on
             if part is not None:                   # would end the process 10 s later)
                 part.stop()
+        self.float_keys.stop()
         if getattr(self, "guard", None):
             self.guard.closed = True               # a change still on its way stops
             got = self._guard_lock.acquire(timeout=2)
@@ -919,6 +958,8 @@ class Tapdeck(MainPages):
         self.keys_to_overlay()
         ov = tk.Frame(self.root, bg=self.pal["bar"])
         ov.place(relx=0, rely=0, relwidth=1, relheight=1)
+        if self.free_top():
+            tk.Frame(ov, bg=self.pal["bar"], height=self.free_top()).pack(side="top", fill="x")
         self.overlay = ov
         self.cover.hold()                 # it must not lie over the lock screen or the screen saver
         return ov
@@ -1064,7 +1105,7 @@ class Tapdeck(MainPages):
         if sub:
             tk.Label(box, text=sub, bg=p["tile"], fg=p["mut"], font=self.f_small if (actions and "\n" not in sub) else self.f_body, anchor="w",
                      justify="left", wraplength=self.wrap(600)).pack(fill="x", pady=(0, 8))
-        if len(actions) > 4:
+        if len(actions) > (8 if self.tall() else 4):
             # many actions (e.g. the file menu): two columns so the sheet fits the 480 px screen
             grid = tk.Frame(box, bg=p["tile"])
             grid.pack(fill="x")
@@ -1095,22 +1136,26 @@ class Tapdeck(MainPages):
         ov.bind("<ButtonRelease-1>", lambda e: self.close_overlay() if e.widget is ov else None)
         box = tk.Frame(ov, bg="#ffffff", padx=14, pady=10)
         n = len(m) + 8                      # 4-module quiet zone each side
-        avail = max(160, min(self.root.winfo_height() - 150, 330))
+        tall = self.tall()                  # the text goes below it then
+        avail = max(160, min(self.root.winfo_width() - 60, 560) if tall else min(self.root.winfo_height() - 150, 330))
         cell = max(3, avail // n)
         cv = tk.Canvas(box, width=n * cell, height=n * cell, bg="#ffffff", highlightthickness=0)
-        cv.pack(side="left")
+        cv.pack(side="top" if tall else "left")
         for y, row in enumerate(m):
             for x, dark in enumerate(row):
                 if dark:
                     cv.create_rectangle((x + 4) * cell, (y + 4) * cell, (x + 5) * cell, (y + 5) * cell,
                                         fill="#000000", outline="")
         side = tk.Frame(box, bg="#ffffff")
-        side.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        side.pack(side="top" if tall else "left", fill="both", expand=True, padx=(12, 12 if tall else 0))
+        width = n * cell - 24 if tall else 200
         tk.Label(side, text=title, bg="#ffffff", fg="#141414", font=self.f_title, anchor="w", justify="left",
-                 wraplength=self.wrap(200)).pack(fill="x")
+                 wraplength=width).pack(fill="x")
         for line in lines:
             tk.Label(side, text=line, bg="#ffffff", fg="#333333", font=self.f_small, anchor="w", justify="left",
-                     wraplength=self.wrap(200)).pack(fill="x", pady=(4, 0))
+                     wraplength=width).pack(fill="x", pady=(4, 0))
+        if tall:
+            tk.Frame(side, bg="#ffffff", height=16).pack()
         Button(side, p, "Close", command=self.close_overlay, font=self.f_bold, height=56, width=180,
                bg="#ffffff").pack(side="bottom", fill="x")
         self._slide_in(box, relx=0.5, rely=0.5, anchor="center")
@@ -1322,7 +1367,9 @@ class Tapdeck(MainPages):
                 return
             if any(d["readable"] for d in devs):
                 if getattr(self, "_power_btn", None) is None:
-                    self._power_btn = pb.Listener(lambda: self.call_soon(self.cover.power_pressed))
+                    self._power_btn = pb.Listener(
+                        lambda: self.call_soon(self.cover.power_short), on_long=lambda: self.call_soon(self.cover.power_held)
+                    ) if self.phone else pb.Listener(lambda: self.call_soon(self.cover.power_pressed))
                     self._power_btn.start()
 
                 def take():
@@ -1334,12 +1381,15 @@ class Tapdeck(MainPages):
                                 run_user(cmd, timeout=6)
                 self.bg(take)
                 if asked:
-                    self.toast("Ready: press the power button to try it")
+                    self.toast("Ready. Press the power button: screen off. Hold it: the power window." if self.phone else
+                               "Ready: press the power button to try it")
             elif asked:
-                self.toast("The power button can't be read yet. Restart the PocketTerm once.")
+                self.toast(f"The power button can't be read yet. Restart the {self.device} once.")
             elif any(d["only_power"] for d in devs) and not self.s["power_asked"]:
                 self.s.set("power_asked", True)
-                self.notify("Tapdeck can ask what to do when you press the power button.", "Set up",
+                self.notify("Let Tapdeck use the power button? Press: screen off and locked. Hold: shut down, sleep, "
+                            "reboot." if self.phone else
+                            "Tapdeck can ask what to do when you press the power button.", "Set up",
                             self.setup_power_button, seconds=12)
         self.bg(pb.devices, found)
 
@@ -1571,7 +1621,7 @@ class Tapdeck(MainPages):
             Button(b, p, action_label, kind="primary", font=self.f_small, height=40, width=90, bg=p["tile2"],
                    command=lambda: (b.destroy(), action())).pack(side="right", padx=(8, 0))
         self._banner = b
-        top = 36 if (self.s["show_status"] or self.preview) else 4
+        top = self.bar_h() + 4 if (self.s["show_status"] or self.preview) else 4 + self.free_top()
         b.place(relx=0.5, y=-80, anchor="n", relwidth=0.94)
         anim.Animation(b, 220, lambda t: b.winfo_exists() and b.place_configure(y=-80 + (80 + top) * t))
         self.root.after(int(seconds * 1000), lambda: b.winfo_exists() and anim.Animation(
@@ -1613,6 +1663,8 @@ class Tapdeck(MainPages):
     def _key_sound(self, e):
         """The first to see every key: typing sounds, and nothing gets past the lock screen."""
         self.touched()
+        if self.volume.key(e.keysym):
+            return "break"
         if not self.cover.allows(e.widget):
             self.cover.hold(focus=True)          # something that opened under it took the keyboard
             return "break"
@@ -1735,7 +1787,7 @@ class Tapdeck(MainPages):
         self.confirm("Restarting in 30 s", "The update needs a restart. Unsaved work in other apps is lost.", "Restart now",
                      lambda: self._power("reboot"))
         ov = self.overlay
-        title = next(w for w in ov.winfo_children()[0].winfo_children() if isinstance(w, tk.Label))
+        title = next(w for w in ov.winfo_children()[-1].winfo_children() if isinstance(w, tk.Label))
 
         def tick():
             if self.overlay is not ov:                    # Cancel, or something else came up: not now
@@ -1885,7 +1937,8 @@ class TextDialog:
             self.eye.pack(side="left", padx=(6, 0))
         self.msg = tk.Label(ov, text="", bg=p["bar"], fg="#f0524f", font=app.f_small, anchor="w")
         self.msg.pack(fill="x", padx=14, pady=(2, 0))
-        self.kb = Keyboard(ov, p, self.key, font=app.f_bold, small=app.f_small, key_h=42, enter_label=ok_label)
+        self.kb = Keyboard(ov, p, self.key, font=app.f_bold, small=app.f_small, key_h=app.key_h(42),
+                           enter_label=ok_label)
         self.kb.pack(side="bottom", fill="x")
         self.entry.bind("<Return>", lambda e: self.submit())
         self.entry.bind("<Escape>", lambda e: (self.cancel(), "break")[1])

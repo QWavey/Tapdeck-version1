@@ -10,6 +10,7 @@ STEPS = ("hello", "look", "sound", "keyboard", "startup", "done")
 
 
 def run(app, i=0):
+    steps = [s for s in STEPS if s != "keyboard" or not app.ptos]       # (PocketTerm OS has no second one to ask about)
     p = app.pal
     ov = app._open_overlay()
 
@@ -17,20 +18,21 @@ def run(app, i=0):
         app.s.set("welcomed", True)
         app.s.set("osk_asked", True)
     app.overlay_cancel = seen             # Esc or Backspace closes the wizard for good, like "Skip wizard"
-    key = STEPS[i]
+    key = steps[i]
     box = tk.Frame(ov, bg=p["tile"], padx=20, pady=16)
     head = tk.Frame(box, bg=p["tile"])
     head.pack(fill="x")
     icon, title, text = {
-        "hello": ("az", "Welcome to Tapdeck", "Four quick choices and you're set. Everything can be changed later "
-                                              "in System."),
+        "hello": ("az", "Welcome to Tapdeck", f"{'Three' if app.ptos else 'Four'} quick choices and you're set. "
+                                              "Everything can be changed later in System."),
         "look": ("palette", "Look", "Pick a theme and an accent colour."),
         "sound": ("speaker", "Sounds", "A soft click when you tap or use the arrow keys."),
         "keyboard": ("kbd", "On-screen keyboard", "Tapdeck has its own keyboard. The desktop's keyboard can pop up "
                                                   "over Tapdeck: keep it or turn it off?"),
         "startup": ("power", "Startup", "You still log in with user and password."),
         "done": ("star", "All set", "Drag down from the top (or press ↑ on the top row) for quick settings. Hold an "
-                                    "app to favourite it. If Tapdeck ever hangs, press Ctrl+Alt+R: it restarts."),
+                                    "app to favourite it." + (
+                                        "" if app.phone else " If Tapdeck ever hangs, press Ctrl+Alt+R: it restarts.")),
     }[key]
     cv = tk.Canvas(head, width=52, height=52, bg=p["tile"], highlightthickness=0)
     draw_icon(cv, icon, 2, 2, 48, p["acc"])
@@ -65,8 +67,9 @@ def run(app, i=0):
                   "off" if app.s["osk_disabled"] else "keep",
                   lambda v: app.set_system_osk(v == "keep"), font=app.f_bold, height=52).pack(fill="x")
     elif key == "startup":
-        SwitchRow(body, p, "Open Tapdeck after login", "starts by itself once you are logged in",
-                  app._autostart_on(), app._autostart, font=app.f_bold, small=app.f_small, height=58).pack(fill="x")
+        if not app.ptos:                              # (there it is the desktop: it always starts)
+            SwitchRow(body, p, "Open Tapdeck after login", "starts by itself once you are logged in",
+                      app._autostart_on(), app._autostart, font=app.f_bold, small=app.f_small, height=58).pack(fill="x")
         SwitchRow(body, p, "Stay on top of everything", "full screen; steps aside for apps you open",
                   app.s["on_top"], lambda on: (app.s.set("on_top", on), app.apply_on_top()),
                   font=app.f_bold, small=app.f_small, height=58).pack(fill="x", pady=(4, 0))
@@ -76,11 +79,11 @@ def run(app, i=0):
 
     dots = tk.Canvas(box, height=14, bg=p["tile"], highlightthickness=0)
     dots.pack(fill="x", pady=(12, 0))
-    for j in range(len(STEPS)):
+    for j in range(len(steps)):
         dots.create_oval(4 + j * 20, 2, 14 + j * 20, 12, fill=p["acc"] if j == i else p["tile2"], outline="")
     row = tk.Frame(box, bg=p["tile"])
     row.pack(fill="x", pady=(10, 0))
-    last = i == len(STEPS) - 1
+    last = i == len(steps) - 1
 
     def finish():
         seen()
