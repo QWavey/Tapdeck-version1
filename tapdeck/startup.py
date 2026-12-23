@@ -143,7 +143,7 @@ def edge_block_status():
         # the setting, not `gnome-extensions list`: that one leaves out what waits for the next login
         rc, out = run_user(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], timeout=8)
         on = rc == 0 and KIOSK_UUID in out
-        return {"desktop": "gnome", "on": on, "note": _kiosk_note() if on else ""}
+        return {"desktop": "gnome", "on": on, "note": _kiosk_note() if on else "", "unknown": rc != 0}
     if "KDE" in d:
         tool = shutil.which("kreadconfig6") or shutil.which("kreadconfig5")
         if tool:
@@ -175,8 +175,15 @@ def edge_block(on):
         return True, "Desktop swipes are back"
     if st["desktop"] == "kde":
         tool = shutil.which("kwriteconfig6") or shutil.which("kwriteconfig5")
-        args = [tool, "--file", "kwinrc", "--group", "TouchEdges", "--key", "Top"]
-        rc, out = run_user(args + (["None"] if on else ["--delete"]), timeout=5)
+        key = lambda t, name: [t, "--file", "kwinrc", "--group", "TouchEdges", "--key", name]  # noqa: E731
+        # what you had set there yourself waits beside it, under a name that KDE does not know
+        rc, out = run_user(key(tool.replace("kwrite", "kread"), "Top" if on else "TapdeckTop"), timeout=5)
+        old = out.strip() if rc == 0 else ""
+        if on and old and old != "None":
+            run_user(key(tool, "TapdeckTop") + [old], timeout=5)
+        rc, out = run_user(key(tool, "Top") + (["None"] if on else [old] if old else ["--delete"]), timeout=5)
+        if old and not on and rc == 0:
+            run_user(key(tool, "TapdeckTop") + ["--delete"], timeout=5)
         for q in ("qdbus6", "qdbus"):
             if shutil.which(q):
                 run_user([q, "org.kde.KWin", "/KWin", "reconfigure"], timeout=5)
@@ -287,6 +294,8 @@ def follow_on_top(on, owner, full=False):
         st = edge_block_status()
         if st["desktop"] != "gnome":
             bars.take_over() if on else bars.give_back()
+            return owner, ""
+        if st.get("unknown"):           # GNOME did not answer: that is nobody's choice
             return owner, ""
         on = on or full
         copied = kiosk_copy() if st["on"] else None

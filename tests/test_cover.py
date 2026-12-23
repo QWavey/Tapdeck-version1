@@ -149,7 +149,77 @@ class GuardTests(unittest.TestCase):
         self.assertEqual((self.get("a"), self.get("b")), ("'nothing'", "uint32 300"))
         g.release(wait=3)
         self.until("a", "'interactive'")
-        self.assertFalse(os.path.exists(g.state))
+        self.assertEqual(self.left(), [], "nothing stays behind")
+
+    def left(self):
+        """Files of the guard, without the lock."""
+        time.sleep(0.3)
+        return sorted(n for n in os.listdir(self.dir.name) if n.startswith("state.") and n != "state.lock")
+
+    def power_cut(self, *more):
+        """A Tapdeck that changed `a` and is gone together with the process that waits beside it."""
+        code = ("import sys,time; sys.path.insert(0, %r); from tapdeck import guard; g = guard.Guard(%r); "
+                "g.take({guard.GSetting('s', k): \"'nothing'\" for k in %r}); print(g.proc.pid, flush=True); time.sleep(60)"
+                % (os.path.dirname(os.path.dirname(os.path.abspath(__file__))), self.dir.name + "/state.json", ["a", *more]))
+        p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        os.killpg(int(p.stdout.readline()), 9)
+        p.kill()
+        p.wait()
+        p.stdout.close()
+        self.assertEqual(self.get("a"), "'nothing'")
+
+    def log_in(self):
+        """What the desktop does with the autostart entry."""
+        import shlex
+        with open(self.dir.name + "/state.desktop") as fh:
+            line = next(x for x in fh if x.startswith("Exec="))
+        return subprocess.Popen(shlex.split(line[5:]))
+
+    def test_power_cut_is_repaired_at_login_without_tapdeck(self):
+        self.power_cut()
+        self.assertEqual(self.left(), ["state.desktop", "state.json", "state.sh"])
+        self.assertEqual(self.log_in().wait(10), 0)
+        self.assertEqual((self.get("a"), self.left()), ("'interactive'", []))
+
+    def test_what_can_not_be_put_back_is_tried_again_at_the_next_login(self):
+        self.power_cut()
+        os.rename(self.dir.name + "/v-s-a", self.dir.name + "/away")
+        self.assertNotEqual(self.log_in().wait(20), 0)
+        self.assertEqual(self.left(), ["state.desktop", "state.json", "state.sh"])
+        os.rename(self.dir.name + "/away", self.dir.name + "/v-s-a")
+        self.assertEqual(self.log_in().wait(10), 0)
+        self.assertEqual((self.get("a"), self.left()), ("'interactive'", []))
+
+    def test_the_login_entry_leaves_a_running_tapdeck_alone(self):
+        self.power_cut()
+        g = guard.Guard(self.dir.name + "/state.json")
+        g.take({self.a: "'nothing'"})
+        self.assertNotEqual(self.log_in().wait(10), 0)
+        self.assertEqual(self.get("a"), "'nothing'")
+        g.take({self.b: "uint32 0"})                       # (another process waits now: it has the lock, too)
+        self.assertNotEqual(self.log_in().wait(10), 0)
+        self.assertEqual((self.get("a"), self.get("b")), ("'nothing'", "uint32 0"))
+        g.release(wait=3)
+        self.until("a", "'interactive'")
+        self.until("b", "uint32 300")
+        self.assertEqual(self.left(), [])
+
+    def test_tapdeck_starts_while_the_login_entry_works(self):
+        self.power_cut("b")
+        with open(self.dir.name + "/gsettings") as fh:
+            text = fh.read()
+        with open(self.dir.name + "/gsettings", "w") as fh:
+            fh.write(text.replace("set) ", "set) sleep 0.7; "))
+        p = self.log_in()
+        time.sleep(0.3)
+        g = guard.Guard(self.dir.name + "/state.json")
+        g.take({self.a: "'nothing'"})                      # waits for it
+        self.assertEqual(p.wait(1), 0)
+        self.assertEqual((self.get("a"), self.get("b")), ("'nothing'", "uint32 300"))
+        self.assertEqual(list(g.before), [self.a.id])
+        g.release(wait=5)
+        self.until("a", "'interactive'")
+        self.assertEqual(self.left(), [])
 
     def test_killed_tapdeck_leaves_nothing_changed(self):
         code = ("import sys,time; sys.path.insert(0, %r); from tapdeck import guard; g = guard.Guard(%r); "
@@ -261,6 +331,19 @@ class SessionTests(unittest.TestCase):
                 self.assertEqual(screen.display_power_command(True), ["kscreen-doctor", "--dpms", "on"])
             with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "XFCE", "XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"}):
                 self.assertEqual(screen.display_power_command(False), ["xset", "dpms", "force", "off"])
+
+    def test_sleep_keeps_the_x11_timer(self):
+        ran, was = [], "600 300 yes 700 800 900 on"
+        with mock.patch.object(screen, "display_power_command", lambda on: ["xset", "dpms", "force", "on" if on else "off"]), \
+                mock.patch.object(screen, "run_user", lambda cmd, **k: (ran.append(cmd), (0, ""))[1]), \
+                mock.patch.object(screen.XBlank, "read", lambda self: was):
+            screen.display_power(False)
+            screen.display_power(False)                    # (twice: still the first one counts)
+            del ran[:]
+            screen.display_power(True)
+            self.assertEqual(ran, [["xset", "dpms", "force", "on"], guard.XBlank().write(was)])
+            screen.display_power(True)
+        self.assertEqual(len(ran), 3, "written back once")
 
     def test_gnome_without_gdm_cannot_lock(self):
         with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "GNOME"}):

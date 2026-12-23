@@ -1,6 +1,7 @@
 """install.sh and uninstall.sh in a temporary home (no packages, no sudo), and Tapdeck's own update around them."""
 import hashlib
 import http.client
+import json
 import os
 import re
 import shutil
@@ -254,6 +255,20 @@ class InstallTests(unittest.TestCase):
         time.sleep(0.3)
         for path in (icon, conf, self.app, self.auto, self.home + "/.local/bin/tapdeck", self.home + "/.cache/tapdeck"):
             self.assertFalse(os.path.exists(path), path)
+
+    @unittest.skipUnless(os.name == "posix", "needs Linux")
+    def test_uninstall_after_a_power_cut(self):
+        entry = self.home + "/.config/autostart/tapdeck-settings-restore.desktop"
+        cache = self.home + "/.cache/tapdeck"
+        for command, left in (('echo back > "$HOME/given"', []), ("exit 1", ["desktop-before.json", "desktop-before.sh"])):
+            self.old_version()
+            self.write(cache + "/desktop-before.json", json.dumps({"pid": 999999999, "before": {"x": ["sh", "-c", command]}}))
+            self.write(cache + "/desktop-before.sh", "old")
+            self.write(entry, "old")
+            self.assertEqual(self.sh("uninstall.sh"), 0, self.out)
+            self.assertEqual(sorted(os.listdir(cache)) if os.path.exists(cache) else [], left)
+            self.assertEqual(os.path.exists(entry), bool(left), "what did not work is done at the next login")
+        self.assertEqual(self.text(self.home + "/given"), "back\n")
 
     def test_uninstall_not_as_root(self):
         self.old_version()

@@ -137,7 +137,7 @@ class WifiPage:
         self.iface = cur["name"]
         app._wifi_iface = self.iface
         mon = cur["mode"] == "monitor"
-        hs_on = bool((st.get("hotspot") or {}).get("active"))
+        hs_on = bool((st.get("hotspot") or {}).get("active")) and cur["connection"] == netmod.HOTSPOT
         if hs_on and not mon:
             title, color = f"Hotspot \"{st['hotspot']['ssid']}\" is on", p["ink"]
         elif st["radio"] is False:
@@ -186,7 +186,7 @@ class WifiPage:
         self.mon_row.pack(fill="x", pady=(0, 4))
         hs = st.get("hotspot")
         if st["nm"] and hs is not None and not mon:
-            hsub = (f"sharing \"{hs['ssid']}\" from {self.iface}" if hs["active"]
+            hsub = (f"sharing \"{hs['ssid']}\" from {self.iface}" if hs_on else "on, from the other adapter" if hs["active"]
                     else (f"others can join this {app.device}" if not hs["exists"] else f"off · \"{hs['ssid']}\""))
             self.hs_row = SwitchRow(f, p, "Hotspot", hsub, hs["active"], self._hotspot, font=app.f_bold, small=app.f_small)
             self.hs_row.pack(fill="x", pady=(0, 4))
@@ -772,7 +772,9 @@ class BluetoothPage:
                 tk.Label(holder, text="Adapter details unavailable.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=6)
                 return
             bt = app.bt
-            SwitchRow(holder, p, "Visible to others", f"other devices can find this {app.device}",
+            mins = round((info.get("visible_secs") or 0) / 60)          # (0: until you switch it off)
+            SwitchRow(holder, p, "Visible to others", f"other devices can find this {app.device}" +
+                      (f", for {mins} minutes" if mins > 1 else ""),
                       info["discoverable"], lambda v: self._act(bt.set_discoverable, (v,), "Visible" if v else "Hidden"),
                       font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 4))
             SwitchRow(holder, p, "Accept pairing requests", "new devices may ask to connect", info["pairable"],

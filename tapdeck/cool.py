@@ -51,6 +51,13 @@ class Baloo:
         return [self._tool() or "balooctl6", "suspend" if value == "suspended" else "resume"]
 
 
+def what():
+    """The same in words, for the switch."""
+    if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
+        return "Pauses the desktop's file indexing while Tapdeck runs"
+    return "Pauses file indexing, animations and the app store's downloads of the desktop while Tapdeck runs"
+
+
 def settings():
     """{setting: value while Tapdeck runs}"""
     d = os.environ.get("XDG_CURRENT_DESKTOP", "").upper()

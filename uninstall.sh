@@ -54,8 +54,8 @@ if [ -f "$BARS" ]; then sh "$BARS" || true; fi
 [ -f "$BARS" ] || rm -rf "${BARS%/*}"
 for d in "$HOME/.cache/tapdeck" "${XDG_CACHE_HOME:-$HOME/.cache}/tapdeck"; do      # icons, sounds, logs
   [ -d "$d" ] || continue
-  # (this file is only there while a setting of the desktop could not be put back)
-  find "$d" -mindepth 1 -maxdepth 1 ! -name desktop-before.json -exec rm -rf {} +
+  # (these are only there while a setting of the desktop could not be put back: the next login does it)
+  find "$d" -mindepth 1 -maxdepth 1 ! -name 'desktop-before.*' -exec rm -rf {} +
   rmdir "$d" 2>/dev/null || true
 done
 rm -f "$HOME/.local/bin/tapdeck" "$HOME/.local/bin/tapdeck-ui" "$DATA/applications/tapdeck.desktop" \

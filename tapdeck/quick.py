@@ -505,8 +505,8 @@ class QuickPanel(tk.Frame):
         def done(res):
             ok, msg, script = res
             if not ok and script and final:
-                app.as_root("change the screen brightness", script, lambda rc, out: None,
-                            on_cancel=lambda: self.refresh("screen"))
+                app.as_root("change the screen brightness", script, lambda rc, out: rc and
+                            self._failed("screen", out, "Could not change the brightness"), on_cancel=lambda: self.refresh("screen"))
             elif not ok and final:
                 self._failed("screen", msg, "Could not change the brightness")
         self._latest("bright", lambda: app.screen.set_level(d["mode"], v), done)

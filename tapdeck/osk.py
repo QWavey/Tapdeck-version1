@@ -1,6 +1,7 @@
 """The desktop's own on-screen keyboard (GNOME, KDE/Maliit, onboard, squeekboard) can pop up over
 Tapdeck. Tapdeck has its own keyboard, so it offers (once) to turn the system one off."""
 import os
+import re
 import shutil
 import subprocess
 
@@ -15,7 +16,7 @@ def _kde_cfg():
 
 
 def detect():
-    """List of what is on: 'gnome', 'kde', 'onboard', 'squeekboard'."""
+    """List of what is on: 'gnome', 'kde=<its .desktop file>', 'onboard', 'squeekboard'."""
     on = []
     if shutil.which("gsettings"):
         rc, out = run_user(["gsettings", "get", "org.gnome.desktop.a11y.applications", "screen-keyboard-enabled"])
@@ -24,8 +25,9 @@ def detect():
     tool = _kde_cfg()
     if tool:
         rc, out = run_user([tool, "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod"])
-        if rc == 0 and out.strip():
-            on.append("kde")
+        # (fcitx and ibus are no keyboards on the screen: they write Chinese, Japanese …)
+        if rc == 0 and out.strip() and not re.search("fcitx|ibus", out, re.I):
+            on.append("kde=" + out.strip())
     for name in ("onboard", "squeekboard"):
         if shutil.which("pgrep"):
             rc, _ = run_user(["pgrep", "-x", name])
@@ -48,6 +50,11 @@ def _is_ours(auto, text):
         return fh.read() == text
 
 
+def _kde(which):
+    """KDE's entry in the list, or None ("kde" alone: noted by a Tapdeck before 1.15)."""
+    return next((w for w in which if w == "kde" or w.startswith("kde=")), None)
+
+
 def disable(which):
     """Turn off what detect() found. Returns (ok, message)."""
     errors = []
@@ -55,7 +62,7 @@ def disable(which):
         rc, out = run_user(["gsettings", "set", "org.gnome.desktop.a11y.applications", "screen-keyboard-enabled", "false"])
         if rc != 0:
             errors.append(out)
-    if "kde" in which:
+    if _kde(which):
         w = "kwriteconfig6" if shutil.which("kwriteconfig6") else "kwriteconfig5"
         rc, out = run_user([w, "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod", ""])
         if rc != 0:
@@ -90,8 +97,8 @@ def enable(which=None):
     if ("gnome" in which or not which) and shutil.which("gsettings"):
         rc, out = run_user(["gsettings", "set", "org.gnome.desktop.a11y.applications", "screen-keyboard-enabled", "true"])
         (done if rc == 0 else errors).append("gnome" if rc == 0 else out)
-    if "kde" in which or not which:
-        im = next((f for f in KDE_IM_FILES if os.path.exists(f)), None)
+    if _kde(which) or not which:
+        im = (_kde(which) or "")[4:] or next((f for f in KDE_IM_FILES if os.path.exists(f)), None)
         w = "kwriteconfig6" if shutil.which("kwriteconfig6") else ("kwriteconfig5" if shutil.which("kwriteconfig5") else None)
         if im and w:
             rc, out = run_user([w, "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod", im])
