@@ -31,6 +31,7 @@ jobs:
       - name: Self-healing update (breaks and repairs a real dpkg)
         run: TAPDECK_ROOT_TESTS=1 python3 -m unittest -v tests.test_heal_root
       - name: All tests as a normal user, with a display
+        if: always()                    # one run should tell everything
         run: |
           useradd -m tester && echo "tester:test-pw-1" | chpasswd
           cp -r . /home/tester/tapdeck && chown -R tester /home/tester/tapdeck

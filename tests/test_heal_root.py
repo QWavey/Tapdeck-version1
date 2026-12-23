@@ -83,6 +83,7 @@ class HealTests(unittest.TestCase):
            "mkdir -p /var/lib/tdtest")
         for f in os.listdir(self.repo):
             os.unlink(os.path.join(self.repo, f))
+        self.index()                    # (empty, but there: without a list the source counts as unreachable)
 
     def install(self, *debs):
         r = sh("dpkg -i " + " ".join(debs))
