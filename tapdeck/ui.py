@@ -322,26 +322,26 @@ class Pressable(tk.Canvas):
             self.on_long()
 
     def _up(self, e):
-        was = self.pressed
-        self.pressed = False
+        was, held = self.pressed, self._long_fired
+        self.pressed = self._long_fired = False
         self._cancel_long()
-        self._animate_press(0.0, 180)
-        if self._long_fired:
-            self._long_fired = False
-            return
-        if not was or (Pressable.gestures and Pressable.gestures.was_drag()):
-            return
         # only fire if the finger is still over the control
-        if 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height() and self.command:
+        fire = was and not held and not (Pressable.gestures and Pressable.gestures.was_drag()) and \
+            0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height() and self.command
+        if fire:
+            self.press_t = 1.0                 # a short tap is seen as well
+        self._animate_press(0.0, 180)
+        if fire:
             # Schedule on the root window, not on this widget: the command often rebuilds the
             # screen and destroys this very widget, and Tk can't free a callback owned by a
             # widget that is destroyed while the callback runs ("can't delete Tcl command").
             Pressable.last_tap = self          # the app keeps it lit while the next page slides in
-            self._root().after(40, self._fire)
+            # (Those 10 ms: long enough to paint it pressed before the command takes the time.)
+            self._root().after(10, self._fire)
 
     def _fire(self):
         """Run the command, unless this control vanished meanwhile (its page was replaced
-        within those 40 ms): a stale tap must not act on the new screen."""
+        within those 10 ms): a stale tap must not act on the new screen."""
         if self.command and self._alive():
             self.command()
         if Pressable.last_tap is self:
@@ -361,6 +361,8 @@ class Pressable(tk.Canvas):
     def redraw(self):
         if not self.winfo_exists():
             return  # page was left while something was still running
+        if self.winfo_width() <= 1:
+            return  # not laid out yet: <Configure> draws it as soon as it has a size
         self.delete("all")
         self.draw(self.pressed)
         if self.kb_focus:   # keyboard highlight (arrow keys)
@@ -433,8 +435,7 @@ class Row(Pressable):
     def set_picture(self, img):
         """Show this Tk image instead of the line icon (an app's own icon, see appicons.py)."""
         self.picture = img
-        if self.winfo_width() > 1:           # not laid out yet: it is drawn then anyway
-            self.redraw()
+        self.redraw()
 
     def draw(self, pressed):
         from .quick import clip_text
@@ -487,6 +488,7 @@ class Button(Pressable):
     def draw(self, pressed):
         p = self.pal
         w, h = self.winfo_width(), self.winfo_height()
+        pressed = pressed or self.press_t > 0.5          # (lit for a moment after a short tap or Enter too)
         if self.kind == "primary":
             fill, fg = (p["acc_dn"] if pressed else p["acc"]), p["on_acc"]
         elif self.kind == "danger":

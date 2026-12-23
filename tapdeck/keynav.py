@@ -74,30 +74,30 @@ class KeyNav:
         return self.app.overlay if self.app.overlay is not None else self.app.root
 
     def candidates(self):
-        res = []
+        """What the arrow keys can go to. self._at says where the middle of each one is: with 300 rows, asking
+        Tk about them again and again made a held arrow key run on after it was let go."""
+        root, res, self._at = self.app.root, [], {}
+        rx, ry, rw, rh = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height()
         # the closed quick panel is only 2 px high, but what is in it still counts as shown
         parked = getattr(self.app, "_quick", None)
 
-        def walk(w):
-            for c in w.winfo_children():
+        def walk(w, area):
+            """area: None outside a scroll area, else whether that is shown."""
+            for c in list(w.children.values()):
                 if c is parked:
                     continue
-                if isinstance(c, Pressable) and c.command and c.winfo_ismapped() and self._on_screen(c):
-                    res.append(c)
-                walk(c)
-        walk(self._scope())
+                if isinstance(c, Pressable) and c.command and area is not False and c.winfo_ismapped():
+                    x, y, cw, ch = c.winfo_rootx(), c.winfo_rooty(), c.winfo_width(), c.winfo_height()
+                    # (not beside the screen: pages sliding. Inside a scroll area every row counts: moving to
+                    # one scrolls it into view)
+                    if x + cw > rx and x < rx + rw and (area or 0 <= y - ry + ch // 2 <= rh):
+                        res.append(c)
+                        self._at[c] = x + cw / 2, y + ch / 2
+                walk(c, bool(c.winfo_ismapped()) if isinstance(c, ScrollArea) else area)
+        scope = self._scope()
+        area = self._area(scope)
+        walk(scope, None if area is None else bool(area.winfo_ismapped()))
         return res
-
-    def _on_screen(self, w):
-        root = self.app.root
-        x, y = w.winfo_rootx() - root.winfo_rootx(), w.winfo_rooty() - root.winfo_rooty()
-        if x + w.winfo_width() <= 0 or x >= root.winfo_width():
-            return False   # off-screen side (pages sliding)
-        area = self._area(w)
-        if area is None:
-            return 0 <= y + w.winfo_height() // 2 <= root.winfo_height()
-        # inside a scroll area every row counts: moving to one scrolls it into view
-        return area.winfo_ismapped()
 
     @staticmethod
     def _area(w):
@@ -106,10 +106,6 @@ class KeyNav:
                 return w
             w = getattr(w, "master", None)
         return None
-
-    @staticmethod
-    def _center(w):
-        return w.winfo_rootx() + w.winfo_width() / 2, w.winfo_rooty() + w.winfo_height() / 2
 
     # ---------------- moving
     def _set(self, w, sound=True):
@@ -128,10 +124,12 @@ class KeyNav:
             self._reveal(w)
             w.redraw()
 
-    def _valid(self):
+    def _valid(self, cands=None):
+        """cands: what candidates() just said."""
         f = self.focus
         try:
-            return f is not None and f.winfo_exists() and f.winfo_ismapped() and f in self.candidates()
+            return f is not None and f.winfo_exists() and f.winfo_ismapped() and \
+                f in (self.candidates() if cands is None else cands)
         except tk.TclError:
             return False
 
@@ -142,23 +140,22 @@ class KeyNav:
 
     def move(self, dx, dy):
         cands = self.candidates()
-        quick = self._quick()
+        quick, valid = self._quick(), self._valid(cands)
+        fx, fy = self._at[self.focus] if valid else (0, 0)
         # Down in the quick panel with nothing below (or nothing chosen yet) slides it back up
-        if quick and dy > 0 and (not self._valid() or
-                                 self._best(cands, *self._center(self.focus), dx, dy) is None):
+        if quick and dy > 0 and (not valid or self._best(cands, fx, fy, dx, dy) is None):
             quick["close"]()
             return
         # Up on the top row of a page slides the quick panel down, like swiping down
-        if dy < 0 and self.app.overlay is None and self._prompt() is None and self._valid() and \
-                self._best(cands, *self._center(self.focus), dx, dy) is None:
+        if dy < 0 and self.app.overlay is None and self._prompt() is None and valid and \
+                self._best(cands, fx, fy, dx, dy) is None:
             self.app.open_quick()
             return
         if not cands:
             return
-        if not self._valid():
-            self._set(sorted(cands, key=lambda c: (round(self._center(c)[1] / 20), self._center(c)[0]))[0])
+        if not valid:
+            self._set(min(cands, key=self._reading))
             return
-        fx, fy = self._center(self.focus)
         # stay inside the current scroll list while it has something in that direction;
         # only leave it (e.g. for the nav bar) at its end
         area = self._area(self.focus)
@@ -177,7 +174,7 @@ class KeyNav:
         for c in cands:
             if c is self.focus:
                 continue
-            cx, cy = self._center(c)
+            cx, cy = self._at[c]
             along = (cx - fx) * dx + (cy - fy) * dy          # distance in the arrow's direction
             if along <= 4:
                 continue
@@ -187,11 +184,15 @@ class KeyNav:
                 best, best_score = c, score
         return best
 
+    def _reading(self, c):
+        """Reading order: line by line, from the left."""
+        return round(self._at[c][1] / 20), self._at[c][0]
+
     def step(self, d):
-        cands = sorted(self.candidates(), key=lambda c: (round(self._center(c)[1] / 20), self._center(c)[0]))
+        cands = sorted(self.candidates(), key=self._reading)
         if not cands:
             return
-        i = cands.index(self.focus) if self._valid() else (-1 if d > 0 else 0)
+        i = cands.index(self.focus) if self._valid(cands) else (-1 if d > 0 else 0)
         self._set(cands[(i + d) % len(cands)])
 
     def press(self):
@@ -203,7 +204,7 @@ class KeyNav:
             w.redraw()
             w._animate_press(0.0, 200)
             Pressable.last_tap = w              # Back marks it again, like after a tap
-            self.app.root.after(60, w._fire)
+            self.app.root.after(15, w._fire)    # (painted pressed first)
         else:
             self._press_sound()
             self.step(1)
@@ -242,8 +243,8 @@ class KeyNav:
                 self._set(same[0], sound=False)
                 return
         rx, ry = self.app.root.winfo_rootx(), self.app.root.winfo_rooty()
-        best = min(cands, key=lambda c: (self._center(c)[0] - rx - x) ** 2 + (self._center(c)[1] - ry - y) ** 2)
-        cx, cy = self._center(best)
+        best = min(cands, key=lambda c: (self._at[c][0] - rx - x) ** 2 + (self._at[c][1] - ry - y) ** 2)
+        cx, cy = self._at[best]
         if abs(cx - rx - x) < 60 and abs(cy - ry - y) < 60:
             self._set(best, sound=False)
 

@@ -203,7 +203,7 @@ def directory_name(key, dirs=None):
 
 def build_categories(apps, dir_dirs=None):
     """Group apps into tiles. Numbered distro sections win over generic ones."""
-    cats = {}
+    cats, names = {}, {}             # names: section -> what its .directory file calls it (read once each)
     for app in apps:
         keys = []
         numbered = [c for c in app.categories if NUMBERED.match(c)]
@@ -212,7 +212,9 @@ def build_categories(apps, dir_dirs=None):
         if tops:
             for c in tops:
                 n, slug = NUMBERED.match(c).groups()
-                keys.append((c, directory_name(c, dir_dirs) or _pretty(slug), NUMBERED_ICONS.get(n, "tool")))
+                if c not in names:
+                    names[c] = directory_name(c, dir_dirs) or _pretty(slug)
+                keys.append((c, names[c], NUMBERED_ICONS.get(n, "tool")))
         else:
             for c in app.categories:
                 if c in MAIN_CATEGORIES:
