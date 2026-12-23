@@ -160,12 +160,20 @@ class MainPages(FormMixin, MissingMixin):
             if self.preview:
                 self.toast(f"Preview: would start {app.name}")
                 return
-            if terminal.syntax_error(cmd):
-                self.toast("The menu entry's command has a quoting mistake")
-                return
-            terminal.run_detached(["bash", "-c", cmd])
-            terminal.notify_launch()
-            self.toast(f"Starting {app.name}…")
+
+            def start():
+                if terminal.syntax_error(cmd):
+                    return False
+                terminal.run_detached(["bash", "-c", cmd])
+                return True
+
+            def started(ok):
+                if ok is not True:
+                    self.toast("The menu entry's command has a quoting mistake")
+                    return
+                terminal.notify_launch()
+                self.toast(f"Starting {app.name}…")
+            self.bg(start, started)
             return
         if self.s["apps_in"] == "tapdeck" and self.term_usable():
             self.term_new(app.name, cmd)
@@ -173,8 +181,8 @@ class MainPages(FormMixin, MissingMixin):
         if self.preview:
             self.toast(f"Preview: would run  {cmd}")
             return
-        ok, msg = terminal.open_in_terminal(app.name, cmd, self.s["terminal"], o["hold"] or self.s["hold"])
-        self.toast(f"{app.name}: {msg}" if ok else msg)
+        self.bg(lambda: terminal.open_in_terminal(app.name, cmd, self.s["terminal"], o["hold"] or self.s["hold"]),
+                lambda res: self.toast(f"{app.name}: {res[1]}" if res[0] else res[1]))
 
     # ------------------------------------------------------------ Tapdeck terminal
     def term_usable(self):
@@ -318,11 +326,8 @@ class MainPages(FormMixin, MissingMixin):
         if self.preview:
             self.toast("Preview: the desktop's terminal would open here")
             return
-        if command is None:
-            ok, msg = terminal.open_shell(self.s["terminal"])
-        else:
-            ok, msg = terminal.open_in_terminal(title, command, self.s["terminal"], self.s["hold"])
-        self.toast(msg)
+        self.bg(lambda: terminal.open_shell(self.s["terminal"]) if command is None else
+                terminal.open_in_terminal(title, command, self.s["terminal"], self.s["hold"]), lambda res: self.toast(res[1]))
 
     def open_terminal(self):
         if self.term_usable():

@@ -222,8 +222,8 @@ class FilesPageTests(unittest.TestCase):
         for n in ("a.png", "b.png"):
             _write_png(self.p(n), 640, 480)
         self.app.go("viewer", path=self.p("a.png"), direction=0)
-        self.pump(0.4)
         page = self.app.current_page
+        self.until(lambda: page.img is not None)
         self.root.update()
         self.assertLessEqual(page.fit_size[1], page.img_cv.winfo_height())
         self.assertLessEqual(page.img.height(), page.img_cv.winfo_height())

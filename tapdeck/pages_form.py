@@ -76,8 +76,9 @@ class Field(Pressable):
         super().__init__(master, command=command, on_long=on_long, width=width, height=height)
 
     def show(self, value, needed=False):
-        self.value, self.needed = value, needed
-        self.redraw()
+        if (value, needed) != (self.value, self.needed):      # (every switch asks all the fields of the page)
+            self.value, self.needed = value, needed
+            self.redraw()
 
     def draw(self, pressed):
         p, a = self.pal, self.app
@@ -488,9 +489,12 @@ class FormPage:
 
     def help_text(self, parent, lines=300):
         p, text = self.app.pal, self.st["info"]["text"].strip("\n").split("\n")
-        shown = "\n".join(text[:lines]) + (f"\n… {len(text) - lines} more lines" if len(text) > lines else "")
-        tk.Label(parent, text=shown, bg=p["tile"], fg=p["fg"], font=("DejaVu Sans Mono", self.app.f_small[1]), anchor="w",
-                 justify="left", wraplength=self.app.wrap(580), padx=10, pady=8).pack(fill="x", pady=(0, 10))
+        shown = text[:lines] + ([f"… {len(text) - lines} more lines"] if len(text) > lines else [])
+        box = tk.Frame(parent, bg=p["tile"], pady=8)
+        box.pack(fill="x", pady=(0, 10))
+        for i in range(0, len(shown), 20):       # (in pieces: Tk paints a label as a whole, for every step of scrolling)
+            tk.Label(box, text="\n".join(shown[i:i + 20]), bg=p["tile"], fg=p["fg"], font=("DejaVu Sans Mono", self.app.f_small[1]),
+                     anchor="w", justify="left", wraplength=self.app.wrap(580), padx=10, pady=0, bd=0).pack(fill="x")
 
     def advanced(self, body, rest):
         app, p = self.app, self.app.pal

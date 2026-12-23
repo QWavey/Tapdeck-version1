@@ -3,6 +3,7 @@ that is read ahead."""
 import os
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from unittest import mock
@@ -203,6 +204,89 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(self.rows("scan-"), [])
             page.render()                                # something was copied here
             self.assertEqual((self.rows("scan-"), read.call_count), (["scan-new.txt"], 1))
+
+    def test_keyboard_is_made_when_it_is_shown(self):
+        app = self.app
+        app.go("terminal", direction=0)
+        page = app.current_page
+        self.assertIsNone(page.kb.keys)
+        page._toggle_kb()
+        self.root.update()
+        self.assertEqual(len(page.kb.keys), 36)
+        keys = page.kb.keys
+        page._toggle_kb()
+        page._toggle_kb()
+        self.assertIs(page.kb.keys, keys, "made once")
+
+    def test_more_packages_are_added_below(self):
+        from tapdeck.pages_pkgs import PackageRow
+        from tapdeck.ui import Button
+        app = self.app
+        app.go("packages", items=[(f"pkg{i:03d}", "2", "1") for i in range(100)], direction=0)
+        rows = lambda: [w for w in self._all(app.body) if isinstance(w, PackageRow)]  # noqa: E731
+        more = lambda: [b for b in self._all(app.body) if isinstance(b, Button) and b.text.startswith("Show more")]  # noqa: E731
+        self.until(more)
+        first = rows()
+        self.assertEqual((len(first), more()[0].text), (40, "Show more (60)"))
+        more()[0]._fire()
+        self.until(more)
+        self.assertEqual((rows()[:40], len(rows()), more()[0].text), (first, 80, "Show more (20)"))
+        more()[0]._fire()
+        self.until(lambda: len(rows()) == 100)
+        self.assertEqual((more(), len(app.current_page.slots)), ([], 100))
+
+    def test_app_starts_in_the_background(self):
+        from tapdeck import terminal
+        app, tk_thread, seen = self.app, threading.get_ident(), []
+        ws = catalog.App("ws", "Wireshark", "", "wireshark", False)
+        app.toast = lambda text: seen.append(text)
+        with mock.patch.object(app, "preview", False), \
+                mock.patch.object(terminal, "syntax_error", lambda c: seen.append(threading.get_ident() == tk_thread)), \
+                mock.patch.object(terminal, "run_detached", seen.append), \
+                mock.patch.object(terminal, "notify_launch", lambda: seen.append("aside")):
+            app.launch(ws)
+            self.until(lambda: len(seen) == 4)
+            self.assertEqual(seen, [False, ["bash", "-c", "wireshark"], "aside", "Starting Wireshark…"])
+            del seen[:]
+            with mock.patch.object(terminal, "syntax_error", lambda c: "quote"):
+                app.launch(ws)
+                self.until(lambda: seen)
+            self.assertEqual(seen, ["The menu entry's command has a quoting mistake"])
+
+    def test_photo_is_opened_in_the_background(self):
+        from tapdeck import pages_viewer
+        from tapdeck.preview import _write_png
+        app, go_on, real, asked = self.app, threading.Event(), pages_viewer.decode_image, []
+        path = os.path.join(app.files_backend.root, "big.png")
+        _write_png(path, 1200, 900)
+        self.addCleanup(go_on.set)
+
+        def slow(*a):
+            asked.append(a[1:])
+            go_on.wait(20)
+            return real(*a)
+        with mock.patch.object(pages_viewer, "decode_image", slow):
+            app.go("viewer", path=path, direction=0)
+            page = app.current_page
+            self.until(lambda: page.wheel is not None)
+            page._toggle_zoom()                          # tapped too early: nothing happens
+            app.go("viewer", path=path, direction=0)     # the next one, the first is still being opened
+            left, page = page, app.current_page
+            go_on.set()
+            self.until(lambda: page.img is not None)
+            self.assertIsNone(left.img)
+            self.assertEqual(len(asked), 2)
+            self.assertIsNone(page.wheel)
+            self.assertTrue(page.img_cv.find_all())
+            fit = page.img
+            page._toggle_zoom()
+            self.until(lambda: page.zoomed)
+            self.assertEqual((page.img.width(), page.img.height()), (1200, 900))
+            page._toggle_zoom()
+            self.assertIs(page.img, fit)
+            page._toggle_zoom()
+            self.assertTrue(page.zoomed, "the large one is kept")
+            self.assertEqual(asked[2:], [(4096, 4096)])
 
     def test_short_tap_is_seen(self):
         from tapdeck.ui import Button

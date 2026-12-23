@@ -5,12 +5,13 @@ import os
 import shutil
 import stat
 import subprocess
+import threading
 import tkinter as tk
 
 from . import files
 from .monitor import human_bytes
 from .pages_files import held_backspace
-from .ui import Button
+from .ui import Button, Spinner
 
 TEXT_LIMIT = 256 * 1024          # show at most this much of a big log file
 NEVER_TEXT = {".xz", ".gz", ".zip", ".7z", ".bz2", ".zst", ".tar", ".img", ".iso", ".deb", ".bin", ".so", ".dtbo",
@@ -85,7 +86,8 @@ def viewable(entry):
 class ViewerPage:
     def __init__(self, app, path):
         self.app, self.path = app, path
-        self.proc = None
+        self.proc = self.wheel = None
+        self.gone = self.loading = False
         p = app.pal
         name = os.path.basename(path)
         app.header(name if len(name) < 34 else name[:32] + "…")
@@ -107,7 +109,12 @@ class ViewerPage:
         Button(bar, p, "Open with app", icon="chev", font=app.f_small, height=50, width=180,
                command=self._open_app).pack(side="right")
         body = app.body                          # this page's frame (app.body points to the next page later)
-        body.bind("<Destroy>", lambda e: self.stop() if e.widget is body else None, add="+")
+
+        def left(e):
+            if e.widget is body:
+                self.gone = True
+                self.stop()
+        body.bind("<Destroy>", left, add="+")
 
     # ---------------- text
     def _text(self, bar):
@@ -117,10 +124,8 @@ class ViewerPage:
         except OSError as exc:
             self._message(f"Can't read it: {exc.strerror or exc}")
             return
-        from tkinter import font as tkfont
-        fams = set(tkfont.families(app.root))
-        mono = next((f for f in ("DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "Consolas", "Courier New")
-                     if f in fams), "TkFixedFont")
+        from .pages_term import TerminalPage
+        mono = TerminalPage._mono()
         t = tk.Text(self.box, bg=p["tile"], fg=p["fg"], font=(mono, -app.s["viewer_font"]), relief="flat",
                     wrap="word", padx=10, pady=8, highlightthickness=0, insertwidth=0, cursor="")
         t.insert("1.0", text + ("\n\n… (only the first 256 KB are shown)" if cut else ""))
@@ -230,16 +235,10 @@ class ViewerPage:
         t.tag_remove("hit", "1.0", "end")
         t.tag_configure("hit", background=p["acc"], foreground=p["on_acc"])
         self.hits = []
-        if q:
-            start = "1.0"
-            while len(self.hits) < MAX_HITS:
-                pos = t.search(q, start, stopindex="end", nocase=True)
-                if not pos:
-                    break
-                end = f"{pos}+{len(q)}c"
-                t.tag_add("hit", pos, end)
-                self.hits.append(pos)
-                start = end
+        if q:                                    # (all in two calls: one letter can be there thousands of times)
+            self.hits = [str(i) for i in t.tk.splitlist(t.tk.call(t, "search", "-all", "-nocase", "--", q, "1.0", "end"))][:MAX_HITS]
+            if self.hits:
+                t.tag_add("hit", *(x for pos in self.hits for x in (pos, f"{pos}+{len(q)}c")))
         self.hit_i = -1
         lab = getattr(self, "find_lbl", None)
         if lab is None:
@@ -283,12 +282,8 @@ class ViewerPage:
         self.box.update_idletasks()
         w = max(200, self.box.winfo_width() or app.root.winfo_width() - 20)
         h = max(150, self.box.winfo_height() or app.root.winfo_height() - 200)
-        img, why = load_image(self.path, w, h)
-        if img is None:
-            self._message(why)
-            return
-        self.img = img                         # keep a reference, or Tk drops the picture
         self.fit_size = (w, h)
+        self.img = None
         cv = tk.Canvas(self.box, bg=p["bg"], highlightthickness=0)
         cv.pack(fill="both", expand=True)
         self.img_cv, self.zoomed = cv, False
@@ -313,8 +308,43 @@ class ViewerPage:
         cv.bind("<B1-Motion>", move)
         cv.bind("<ButtonRelease-1>", up)
 
+        def ready(img, why):
+            if img is None:
+                cv.destroy()
+                self._message(why)
+                return
+            self.img = img                     # keep a reference, or Tk drops the picture
+            self._place_image()
+        self._load(w, h, ready)
+
+    def _load(self, w, h, ready):
+        """A photo takes the Pi up to a second: it is opened in the background, under a wheel. ready(image, reason)"""
+        app, cv = self.app, self.img_cv
+        self.loading = True
+
+        def wheel():                           # (not for the quick ones)
+            if self.loading and self.wheel is None and cv.winfo_exists():
+                self.wheel = Spinner(cv, app.pal, 34)
+                self.wheel.place(relx=0.5, rely=0.5, anchor="center")
+
+        def work():
+            with _decoding:
+                return None if self.gone else decode_image(self.path, w, h)
+
+        def done(res):
+            self.loading = False
+            if self.wheel is not None:
+                self.wheel.destroy()
+                self.wheel = None
+            if cv.winfo_exists():
+                ready(*load_image(self.path, w, h, res))
+        app.root.after(150, wheel)
+        app.bg(work, done)
+
     def _place_image(self):
         cv = self.img_cv
+        if self.img is None:
+            return                             # still on its way
         cv.delete("all")
         cw, ch = cv.winfo_width(), cv.winfo_height()
         if self.zoomed:
@@ -328,13 +358,17 @@ class ViewerPage:
 
     def _toggle_zoom(self):
         """Fit to the screen ↔ the picture's real pixels (bigger pictures only)."""
-        w, h = self.fit_size
+        if self.img is None or self.loading:
+            return
         if not self.zoomed:
             # at most 4096 px a side: a 100 MP photo at full size would freeze the Pi or run it out of memory
             full = getattr(self, "full_img", None)
-            if full is None:
-                full, why = load_image(self.path, 4096, 4096)
-                self.full_img = full
+            if full is None and not getattr(self, "full_failed", False):
+                def ready(img, why):
+                    self.full_img, self.full_failed = img, img is None
+                    self._toggle_zoom()
+                self._load(4096, 4096, ready)
+                return
             if full is None or (full.width() <= self.img.width() and full.height() <= self.img.height()):
                 return                         # already shown at full size
             self.fit_img, self.img, self.zoomed = self.img, full, True
@@ -473,12 +507,15 @@ def _size(path):
         return 0
 
 
-def load_image(path, max_w, max_h):
-    """(PhotoImage, "") fitted into max_w x max_h, or (None, reason). PNG/GIF work with plain Tk;
-    JPEG and others need Pillow (python3-pil, python3-pil.imagetk)."""
+_decoding = threading.Lock()     # one photo at a time: some of them take hundreds of MB while they are opened
+
+
+def decode_image(path, max_w, max_h):
+    """The slow part of load_image, for a worker thread: (Pillow picture, "") or (None, reason; "" = plain Tk may
+    still know it)."""
     ext = os.path.splitext(path)[1].lower()
     try:
-        from PIL import Image, ImageTk
+        from PIL import Image, ImageTk  # noqa: F401
         with Image.open(path) as im:
             try:
                 im.draft("RGB", (max_w, max_h))     # JPEG: decode at reduced size (big photos open fast)
@@ -490,7 +527,7 @@ def load_image(path, max_w, max_h):
             except Exception:                   # broken note: show it as it is
                 pass
             im.thumbnail((max_w, max_h))
-            return ImageTk.PhotoImage(im.convert("RGBA") if im.mode not in ("RGB", "RGBA") else im.copy()), ""
+            return (im.convert("RGBA") if im.mode not in ("RGB", "RGBA") else im.copy()), ""
     except ImportError:
         if ext in PIL_EXT:
             return None, "Showing this picture needs Pillow: sudo apt install python3-pil python3-pil.imagetk"
@@ -499,6 +536,18 @@ def load_image(path, max_w, max_h):
             return None, f"Can't show this picture ({exc})"
     if ext == ".svg":
         return None, "SVG pictures can't be shown here; use Open with app."
+    return None, ""
+
+
+def load_image(path, max_w, max_h, decoded=None):
+    """(PhotoImage, "") fitted into max_w x max_h, or (None, reason). PNG/GIF work with plain Tk;
+    JPEG and others need Pillow (python3-pil, python3-pil.imagetk). decoded: what decode_image said."""
+    im, why = decoded or decode_image(path, max_w, max_h)
+    if im is not None:
+        from PIL import ImageTk
+        return ImageTk.PhotoImage(im), ""
+    if why:
+        return None, why
     try:
         img = tk.PhotoImage(file=path)
     except tk.TclError as exc:

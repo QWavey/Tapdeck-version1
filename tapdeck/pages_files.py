@@ -297,18 +297,16 @@ class FilesPage:
             self.app.toast(f"Preview: {e['name']} would open in nano")
             return
         from . import terminal
-        ok, msg = terminal.open_in_terminal(e["name"], "${EDITOR:-nano} " + shlex.quote(e["path"]),
-                                            self.app.s["terminal"], "close")
-        self.app.toast(msg)
+        self.app.bg(lambda: terminal.open_in_terminal(e["name"], "${EDITOR:-nano} " + shlex.quote(e["path"]),
+                                                      self.app.s["terminal"], "close"), lambda res: self.app.toast(res[1]))
 
     def _terminal_here(self, path):
         if self.app.preview:
             self.app.toast("Preview: a terminal would open here")
             return
         from . import terminal
-        ok, msg = terminal.open_in_terminal("Terminal", f"cd {shlex.quote(path)} && exec \"${{SHELL:-bash}}\" -l",
-                                            self.app.s["terminal"], "close")
-        self.app.toast(msg)
+        self.app.bg(lambda: terminal.open_in_terminal("Terminal", f"cd {shlex.quote(path)} && exec \"${{SHELL:-bash}}\" -l",
+                                                      self.app.s["terminal"], "close"), lambda res: self.app.toast(res[1]))
 
     def _eject(self, mount):
         app = self.app

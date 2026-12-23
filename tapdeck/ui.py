@@ -891,7 +891,12 @@ class Keyboard(tk.Frame):
         self.pal, self.on_key, self.font, self.small, self.key_h = pal, on_key, font, small, key_h
         self.enter_label = enter_label
         self.layout, self.caps, self._shift_t = "lower", False, 0.0
-        self.render()
+        self.keys = None
+
+    def pack(self, *args, **kw):
+        if self.keys is None:            # 41 keys: made when they are first shown (many pages never show them)
+            self.render()
+        super().pack(*args, **kw)
 
     def render(self):
         for w in self.winfo_children():
