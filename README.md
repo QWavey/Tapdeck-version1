@@ -254,7 +254,8 @@ tapdeck/
   cliform.py    help text of a program -> description of a form
   pages_form.py Command forms: the full form, the start page
   pages_guide.py the same form as one question at a time, and the card with Run
-  pages_run.py  the run screen, starting runs, keeping results
+  formstart.py  opening forms, starting runs, keeping results (what the rest of Tapdeck uses)
+  pages_run.py  the run screen
   pages_formlists.py favourites, used lately, own scripts, results
   runs.py       state of a run, why it failed, kept results
   scripts.py    own scripts: reads the lines at their top

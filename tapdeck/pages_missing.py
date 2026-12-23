@@ -3,7 +3,7 @@ banner over a terminal tab, and the page with check marks that installs them."""
 import time
 import tkinter as tk
 
-from . import anim, missing
+from . import anim             # (missing.py is large: only read when something needs it)
 from .ui import Button, Pressable, ProgressBar, Row, ScrollArea, SwitchRow, round_rect
 
 
@@ -13,7 +13,8 @@ class Watcher:
     LOOKS = (3000, 9000, 21000)         # ms after the start, and once more when the program ends
 
     def __init__(self, app, title, command):
-        self.app, self.title, self.command = app, title, command
+        from . import missing
+        self.app, self.title, self.command, self.missing = app, title, command, missing
         self.sess = None
         self.head, self.tail, self.full, self.seen = bytearray(), b"", False, 0
         self.offered, self.known, self.quiet_until, self.waiting = set(), set(), 0.0, False
@@ -31,9 +32,9 @@ class Watcher:
             return
         if not self.full:
             self.head += data
-            self.full = len(self.head) > missing.HEAD_BYTES or time.monotonic() > self.until
+            self.full = len(self.head) > self.missing.HEAD_BYTES or time.monotonic() > self.until
         else:
-            self.tail = (self.tail + data)[-missing.TAIL_BYTES:]
+            self.tail = (self.tail + data)[-self.missing.TAIL_BYTES:]
 
     def _soon(self):
         # something that prints "not found" all the time must not keep the Pi busy
@@ -55,7 +56,7 @@ class Watcher:
                 data += b"\n" + self.tail
         if not data.strip():
             return
-        packages = app.packages
+        packages, missing = app.packages, self.missing
 
         def work():
             wants = missing.find(data)
@@ -128,6 +129,7 @@ class CheckRow(Pressable):
         self.on_change(self.item.package, self.on)
 
     def draw(self, pressed):
+        from .missing import size_text
         from .quick import clip_text
         p, w, h = self.pal, self.winfo_width(), self.winfo_height()
         round_rect(self, 0, 3, w, h - 3, 12, fill=anim.mix(p["tile"], p["tile2"], self.press_t), outline="")
@@ -135,7 +137,7 @@ class CheckRow(Pressable):
         round_rect(self, 14, y, 42, y + 28, 8, fill=p["acc"] if self.on else p["tile2"], outline="" if self.on else p["mut"])
         if self.on:
             self.create_line(20, y + 14, 26, y + 21, 36, y + 8, fill=p["on_acc"], width=4, capstyle="round", joinstyle="round")
-        size = missing.size_text(self.item.size)
+        size = size_text(self.item.size)
         room = w - 58 - 14
         if size:
             self.create_text(w - 14, h * 0.34, text=size, anchor="e", fill=p["mut"], font=self.small)
@@ -154,7 +156,7 @@ class MissingMixin:
             if self.preview:
                 from .preview import PreviewPackages as cls
             else:
-                cls = missing.Packages
+                from .missing import Packages as cls
             self._packages = cls()
         return self._packages
 
@@ -224,6 +226,7 @@ class MissingMixin:
 
     # ------------------------------------------------------------ the page
     def page_missing(self, req):
+        from .missing import size_text
         job = req.job
         banner = getattr(self, "_banner", None)
         if getattr(banner, "offer", False) and banner.winfo_exists():
@@ -242,7 +245,7 @@ class MissingMixin:
 
         def label():
             chosen = [i for i in req.items if i.package in req.ticked]
-            size = missing.size_text(sum(i.size for i in chosen))
+            size = size_text(sum(i.size for i in chosen))
             go.text = "Nothing chosen" if not chosen else f"Install {len(chosen)}" + (f" · {size}" if size else "")
             go.redraw()
 
@@ -339,6 +342,7 @@ class MissingMixin:
         if self.update_running():
             self.toast("Something else is being installed. Try again when it is finished.")
             return
+        from . import missing
         script = missing.install_script(chosen)
 
         def start():

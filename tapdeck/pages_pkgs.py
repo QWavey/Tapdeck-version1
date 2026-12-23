@@ -199,8 +199,7 @@ class PackagesPage:
         return [i for i in self.items if f in i[0]]
 
     def render(self):
-        app, p, f = self.app, self.app.pal, self.area.inner
-        for w in f.winfo_children():
+        for w in self.area.inner.winfo_children():
             w.destroy()
         self.slots = {}
         items = self._visible()

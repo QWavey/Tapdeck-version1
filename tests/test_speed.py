@@ -1,11 +1,14 @@
 """What was made faster still has to do the same: lists that are built in batches, the filter in Files, the app menu
 that is read ahead."""
 import os
+import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 from tests import test_ui_taps as base  # noqa: E402
 from tapdeck import catalog, files  # noqa: E402
 
@@ -30,6 +33,44 @@ class ReadOnceTests(unittest.TestCase):
             files.places()
             files.places()
         self.assertEqual(run.call_count, 3)
+
+
+class StartTests(unittest.TestCase):
+    def python(self, code):
+        r = subprocess.run([sys.executable, "-W", "ignore", "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120,
+                           encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        return r.stdout
+
+    def test_menu_thread_slow_or_broken(self):
+        def slow(dirs=None):
+            time.sleep(0.4)
+            return [tool(1), tool(2)]
+        with mock.patch.object(catalog, "load_apps", slow):
+            apps, cats = catalog.read_ahead()()
+        self.assertEqual(([a.id for a in apps], [len(c.apps) for c in cats]), (["t1", "t2"], [2]))
+        with mock.patch.object(catalog, "load_apps", side_effect=OSError("card")):
+            self.assertIsNone(catalog.read_ahead()())
+
+    @unittest.skipUnless(base.HAVE_TK, "needs Tk")
+    def test_big_parts_wait_and_an_update_still_loads_all(self):
+        out = self.python("""
+import os, sys, pkgutil, tapdeck.app
+late = ["pages_conn", "pages_form", "pages_term", "term", "cliform", "missing", "selfupdate"]
+print([m for m in late if "tapdeck." + m in sys.modules])
+from tapdeck.selfupdate import load_all_parts
+load_all_parts()
+print([m.name for m in pkgutil.iter_modules(tapdeck.__path__) if m.name[0] != "_" and "tapdeck." + m.name not in sys.modules])
+a = tapdeck.app.Tapdeck.__new__(tapdeck.app.Tapdeck)
+print(a.cli.__name__, hasattr(a, "nothing"))
+a._read_the_rest()
+""")
+        self.assertEqual(out.split("\n")[:3], ["[]", "[]", "tapdeck.cliform False"])
+
+    def test_doctor_without_tk(self):
+        out = self.python("import sys; sys.modules['tkinter'] = None; sys.argv = ['tapdeck', '--doctor']\n"
+                          "from tapdeck.__main__ import main; main()")
+        self.assertGreater(len(out), 200)
 
 
 @unittest.skipUnless(base.HAVE_TK, "needs Tk with a display")
@@ -71,6 +112,17 @@ class BatchTests(unittest.TestCase):
         self.assertLess(len(tiles()), len(app._home_labels))
         self.until(lambda: len(tiles()) == len(app._home_labels))
         self.assertEqual([t.label for t in tiles()], app._home_labels)
+
+    def test_menu_read_ahead(self):
+        """main() started it: the home page has everything also when the thread is slow, and when it fails."""
+        from tapdeck.ui import Tile
+        app = self.app
+        for ahead, n in ((lambda: (time.sleep(0.3), ([tool(1), tool(2)], [catalog.Category("i", "Info", "tool", [tool(1)])]))[1], 2),
+                         (lambda: None, len(catalog.load_apps(app.app_dirs)))):
+            app.reload_apps(ahead)
+            app.go("home", direction=0)
+            self.until(lambda: len([w for w in self._all(app.body) if isinstance(w, Tile)]) == len(app._home_labels))
+            self.assertEqual((len(app.apps), app._home_labels[-2]), (n, app.cats[-1].label))
 
     def test_the_rest_waits_for_the_slide_and_ends_with_the_page(self):
         app = self.app

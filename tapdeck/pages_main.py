@@ -4,15 +4,11 @@ import shlex
 import sys
 import tkinter as tk
 
-from . import anim, catalog, setupwrap, terminal
+# (the first page waits for everything that is imported here: the other pages import what they need themselves)
+from . import anim, catalog, terminal
 from . import files as files_mod
-from .pages_conn import BluetoothPage, UpdatePage, WifiPage
-from .pages_extra import DisplayPage, MonitorPage, restore_rotation
-from .pages_files import FilesPage
-from .pages_form import FormMixin
+from .formstart import FormMixin
 from .pages_missing import MissingMixin
-from .pages_term import TerminalPage
-from . import term as termmod
 from .settings import ACCENTS, THEMES
 from .keynav import type_into
 from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, \
@@ -182,7 +178,8 @@ class MainPages(FormMixin, MissingMixin):
 
     # ------------------------------------------------------------ Tapdeck terminal
     def term_usable(self):
-        return termmod.pyte is not None and (self.preview or termmod.available())
+        from . import term
+        return term.pyte is not None and (self.preview or term.available())
 
     def term_new(self, title, command, show=True, on_done=None, cwd=None, force=False, env=None):
         """Start a session in the Tapdeck terminal (falls back to the desktop's terminal).
@@ -202,7 +199,8 @@ class MainPages(FormMixin, MissingMixin):
             if sess.command is None and not getattr(sess, "killed", False):
                 # 'exit' in a shell closes its tab, like a terminal window (Kill keeps it to read)
                 self.call_soon(self.term_close, sess)
-        cls = termmod.DemoSession if self.preview else termmod.Session
+        from . import term
+        cls = term.DemoSession if self.preview else term.Session
         cols, rows = self.term_size()
         try:
             sess = cls(title, command, cols=cols, rows=rows, cwd=cwd, on_exit=exited,
@@ -229,6 +227,7 @@ class MainPages(FormMixin, MissingMixin):
         if getattr(self, "_term_size", None):
             return self._term_size
         import tkinter.font as tkfont
+        from .pages_term import TerminalPage
         f = tkfont.Font(family=TerminalPage._mono(), size=-self.s["term_font"])
         cw, ch = max(1, f.measure("M")), max(1, f.metrics("linespace"))
         w = max(320, self.root.winfo_width() or 640) - 8
@@ -332,6 +331,7 @@ class MainPages(FormMixin, MissingMixin):
             self.open_external("Terminal")
 
     def page_terminal(self):
+        from .pages_term import TerminalPage
         self.current_page = TerminalPage(self)
 
     # ------------------------------------------------------------ home
@@ -765,12 +765,15 @@ class MainPages(FormMixin, MissingMixin):
 
     # ------------------------------------------------------------ connectivity pages
     def page_wifi(self):
+        from .pages_conn import WifiPage
         self.current_page = WifiPage(self)
 
     def page_bluetooth(self):
+        from .pages_conn import BluetoothPage
         self.current_page = BluetoothPage(self)
 
     def page_files(self, path=None, pick=None):
+        from .pages_files import FilesPage
         self.current_page = FilesPage(self, path, pick)
 
     SHORTCUTS = [
@@ -803,12 +806,15 @@ class MainPages(FormMixin, MissingMixin):
         self.current_page = ViewerPage(self, path)
 
     def page_display(self):
+        from .pages_extra import DisplayPage
         self.current_page = DisplayPage(self)
 
     def page_monitor(self):
+        from .pages_extra import MonitorPage
         self.current_page = MonitorPage(self)
 
     def page_update(self):
+        from .pages_conn import UpdatePage
         self.current_page = UpdatePage(self)
 
     def page_packages(self, items=None):
@@ -1249,6 +1255,7 @@ class MainPages(FormMixin, MissingMixin):
                width=300).pack(fill="x", pady=(8, 12))
 
     def restore_rotation(self):
+        from .pages_extra import restore_rotation
         restore_rotation(self)
 
     def update_running(self):
@@ -1443,4 +1450,5 @@ class MainPages(FormMixin, MissingMixin):
                  wraplength=self.wrap(590)).pack(fill="x", padx=6, pady=(0, 10))
 
     def page_setup(self):
+        from . import setupwrap
         setupwrap.page(self)
