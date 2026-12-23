@@ -22,7 +22,8 @@ class VolumeBar:
         if keysym not in KEYS or self.app.ptos:
             return False
         now = time.monotonic()
-        fresh, self.at = self.state is not None and now - self.at < 5, now
+        # (while it is being read the state is from last time: the press waits in todo)
+        fresh, self.at = not self.busy and self.state is not None and now - self.at < 5, now
         self.todo.append(KEYS[keysym])
         if fresh:
             self._change()
