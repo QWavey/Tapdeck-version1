@@ -389,10 +389,17 @@ def clean_leftovers(folder):
             fs, best = kind_, len(point)
     if fs not in LOCAL_FS:
         return 0                                 # a share: another device may be copying to it right now
+    from .rescue import _is_tapdeck
+    try:
+        processes = os.listdir("/proc")          # (threads are not in this list, but os.kill knows them)
+    except OSError:
+        processes = None
     n = 0
     for m in old:
         running = [os.path.basename(t) for t in list(_jobs)]     # (the folder can have a second path)
-        if m[0] in running or (int(m[1]) != os.getpid() and _alive(int(m[1]))):
+        # after a restart another program can have the number
+        if m[0] in running or (int(m[1]) != os.getpid() and _alive(int(m[1])) and (
+                processes is None or m[1] in processes and _is_tapdeck(int(m[1])))):
             continue
         path = os.path.join(folder, m[0])
         _discard(path)

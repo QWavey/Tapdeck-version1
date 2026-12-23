@@ -22,14 +22,19 @@ def cpu_temp():
     return None
 
 
-def battery():
+def _batteries(base="/sys/class/power_supply"):
+    """This device's own batteries. A connected keyboard, mouse or headset has a node there too (scope Device)."""
+    return [node for node in sorted(glob.glob(os.path.join(base, "*")))
+            if _read(os.path.join(node, "type")) == "Battery" and _read(os.path.join(node, "scope")) != "Device"]
+
+
+def battery(base="/sys/class/power_supply"):
     """Percent from a power_supply battery node. The stock PocketTerm35 has no fuel gauge,
     so this is usually None there."""
-    for node in glob.glob("/sys/class/power_supply/*"):
-        if _read(os.path.join(node, "type")) == "Battery":
-            cap = _read(os.path.join(node, "capacity"))
-            if cap and cap.isdigit():
-                return int(cap)
+    for node in _batteries(base):
+        cap = _read(os.path.join(node, "capacity"))
+        if cap and cap.isdigit():
+            return int(cap)
     return None
 
 
@@ -106,9 +111,7 @@ def _ssid_from_tools():
 def battery_details(base="/sys/class/power_supply"):
     """{"percent", "status", "minutes"} for the first battery, or None. minutes = time left
     (discharging) or until full (charging), when the battery reports its power or current."""
-    for node in sorted(glob.glob(os.path.join(base, "*"))):
-        if _read(os.path.join(node, "type")) != "Battery":
-            continue
+    for node in _batteries(base):
         cap = _read(os.path.join(node, "capacity")) or ""
         status = _read(os.path.join(node, "status")) or "Unknown"
 
@@ -130,10 +133,9 @@ def battery_details(base="/sys/class/power_supply"):
     return None
 
 
-def charging():
-    for node in glob.glob("/sys/class/power_supply/*"):
-        if _read(os.path.join(node, "type")) == "Battery":
-            return _read(os.path.join(node, "status")) in ("Charging", "Full")
+def charging(base="/sys/class/power_supply"):
+    for node in _batteries(base):
+        return _read(os.path.join(node, "status")) in ("Charging", "Full")
     return False
 
 

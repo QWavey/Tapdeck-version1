@@ -56,6 +56,7 @@ def _section_with_action(app, parent, title, label, cmd, icon="refresh"):
 
 # ====================================================================== Wi-Fi
 class WifiPage:
+    settling = False        # just switched on: an empty list says nothing yet
     _load_no = _shown_no = 0
 
     def __init__(self, app):
@@ -189,7 +190,7 @@ class WifiPage:
                      font=app.f_body, anchor="w").pack(fill="x", pady=10, padx=4)
         elif st["radio"]:
             _section_with_action(app, f, "Networks", "Scan", self._rescan)
-            if self.scanning or self.nets is None:
+            if self.scanning or self.nets is None or (self.settling and not self.nets):
                 _loading(app, f, "Scanning…")
             elif not self.nets:
                 tk.Label(f, text="No networks found.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=10)
@@ -227,14 +228,21 @@ class WifiPage:
     def _after_action(self, ok, msg, scan=True):
         if msg:
             self.app.toast(msg)
+        back = ok and msg and (msg in ("Wi-Fi on", "Hotspot off") or msg.endswith("monitor mode off"))
+        if back:
+            # the first networks show up, and the saved one is joined, a few seconds later: look a second time
+            self.settling = True
+            self.app.root.after(4000, self._settled)
         if self.alive():
             self.load(scan=scan)
-        if ok and msg and (msg in ("Wi-Fi on", "Hotspot off") or msg.endswith("monitor mode off")):
-            # NetworkManager needs a few seconds to join the saved network again: look a second time
-            self.app.root.after(4000, lambda: self.alive() and self.load(scan=True))
         if ok and msg and msg.startswith("Connected to"):
             # hotel / café Wi-Fi: is a login page in the way? (NetworkManager knows)
             self.app.root.after(3000, lambda: self.app.bg(netmod.connectivity, self.app.portal_check))
+
+    def _settled(self):
+        self.settling = False
+        if self.alive():
+            self.load(scan=True)
 
     def _nm(self, fn, args, root_argv, busy_switch=None, ok_msg="", stdin_text=None, root_script=None):
         """Run a NetworkManager action as the user; if it's refused for lack of rights,

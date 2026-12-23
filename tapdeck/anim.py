@@ -34,7 +34,9 @@ class Animation:
             return
         # finish painting the last step first: on a busy device drawing falls behind the timers otherwise,
         # and half painted pieces of several steps are on the screen at once
-        self.host.tk.call("update", "idletasks")
+        # (not before the first step: a sheet would show at its final place and then jump down to slide up)
+        if self.job is not None:
+            self.host.tk.call("update", "idletasks")
         t = min(1.0, (time.monotonic() - self.t0) * 1000 / self.ms)
         self.step(self.ease(t))
         if t >= 1.0:

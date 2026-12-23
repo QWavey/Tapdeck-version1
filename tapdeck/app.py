@@ -223,7 +223,8 @@ class Tapdeck(MainPages):
         if wait > 0 and e is not None and aside and left:
             # a blip while the app opens, or you went straight back: whoever has the focus then, counts
             self.root.after(int(wait * 1000) + 50, lambda: self._has_focus() and self._regain_top())
-        if self.s["on_top"] and aside and not left and -18 < wait <= 0 and not typed:
+        if self.s["on_top"] and aside and not left and -18 < wait <= 0 and not typed and \
+                getattr(self, "_aside_cover", False) is not True:
             return              # the app's window is not there yet: a tap meanwhile must not cover it
         if time.monotonic() > getattr(self, "_aside_until", 0):
             was, self._aside = getattr(self, "_aside", False), False     # you came back to Tapdeck
@@ -255,6 +256,8 @@ class Tapdeck(MainPages):
             self.come_front()
             if getattr(self.overlay, "switcher", None) is None:
                 switcher.toggle(self, keys=True)
+            else:
+                self.overlay.switcher.fetch()
 
     def _has_focus(self):
         try:
@@ -672,6 +675,7 @@ class Tapdeck(MainPages):
         # every page lies in a frame of its own size, so that one can be cut off without the page noticing
         clip = tk.Frame(self.stage, bg=self.pal["bg"])
         clip.place(x=0, y=0, relwidth=1, relheight=1)
+        clip.lower()                    # not over the old page while it is built (a big photo takes a moment)
         new = tk.Frame(clip, bg=self.pal["bg"])
         new.place(x=0, y=0, relwidth=1, relheight=1)
         self.body = new
@@ -939,14 +943,19 @@ class Tapdeck(MainPages):
         self.overlay = win
         self.overlay_cancel = None
         win.bind("<ButtonPress-1>", lambda e: self.close_layer() if e.widget is win and not (
-            0 <= e.x < win.winfo_width() and 0 <= e.y < win.winfo_height()) else None)
+            0 <= e.x < win.winfo_width() and 0 <= e.y < win.winfo_height()) and not self.on_banner(e) else None)
+        win.bind("<ButtonRelease-1>", lambda e: self.banner_tap(e) if e.widget is win else None)
 
         def grab():
             try:
-                if win.winfo_exists() and self.overlay is win and not self.cover.open():
-                    win.grab_set()
+                if not win.winfo_exists() or self.overlay is not win or self.cover.open():
+                    return
             except tk.TclError:
-                pass
+                return                           # Tapdeck is closing
+            try:
+                win.grab_set()
+            except tk.TclError:
+                self.root.after(100, grab)       # not visible yet, and the finger that opened it is still down
         win.after_idle(grab)
         self.cover.hold()
         return win
@@ -1552,6 +1561,21 @@ class Tapdeck(MainPages):
         self.root.after(int(seconds * 1000), lambda: b.winfo_exists() and anim.Animation(
             b, 200, lambda t: b.winfo_exists() and b.place_configure(y=top - (80 + top) * t), done=b.destroy))
 
+    def on_banner(self, e):
+        b = getattr(self, "_banner", None)
+        return b is not None and bool(b.winfo_exists()) and (
+            0 <= e.x_root - b.winfo_rootx() < b.winfo_width() and 0 <= e.y_root - b.winfo_rooty() < b.winfo_height())
+
+    def banner_tap(self, e):
+        """The quick panel and the floating windows get every tap, also one on a banner above them: pass it on."""
+        if not self.on_banner(e):
+            return
+        w = self.root.winfo_containing(e.x_root, e.y_root)
+        if isinstance(w, Pressable) and str(w).startswith(str(self._banner)) and w.command:
+            w.command()
+        else:
+            self._banner.destroy()
+
     def whats_new(self, since, title=None):
         """After an update: a short list of what changed. Tap anywhere or Got it to close."""
         from . import __version__, whatsnew
@@ -1593,6 +1617,8 @@ class Tapdeck(MainPages):
             return "break"
         if switcher.on_key(self, e):
             return "break"
+        if getattr(self, "_aside", False) and getattr(self, "_aside_cover", False):
+            return "break"                       # meant for the app in front, not for the shell hidden behind it
         from . import sound
         now = time.monotonic()
         last, t = getattr(self, "_key_heard", (None, 0.0))

@@ -122,7 +122,9 @@ class QuickPanel(tk.Frame):
         self._t = {"bright": 0.0, "vol": 0.0}
         self._running, self._waiting = set(), {}
         self._build()
+        self._acts = dict.fromkeys(self.READERS, 0)       # what you changed since: an older reading is not shown
         self.bind("<ButtonPress-1>", self._outside)
+        self.bind("<ButtonRelease-1>", lambda e: app.banner_tap(e) if e.widget is self else None)
         self.place(x=0, relwidth=1)
         self._park()
         self._show_known()
@@ -184,6 +186,12 @@ class QuickPanel(tk.Frame):
         self.box.bind("<Configure>", lambda e: self._grown())
         tk.Misc.tkraise(foot)
 
+        def all_in(w):
+            for c in w.winfo_children():
+                yield c
+                yield from all_in(c)
+        self.taps = [w for w in all_in(self.box) if isinstance(w, Pressable)]
+
     def _slider_row(self, icon, on_change, on_icon):
         p = self.pal
         r = tk.Frame(self.box, bg=p["tile"])
@@ -231,7 +239,7 @@ class QuickPanel(tk.Frame):
 
     def _grown(self):
         """The performance row arrived while the panel is open."""
-        if self.state == "open" and self.h != self._height():
+        if self.state == "open" and self.app.overlay is self and self.h != self._height():
             self.h = self._height()
             self._put(0)
             self._cover_rest()
@@ -258,6 +266,8 @@ class QuickPanel(tk.Frame):
 
     def open(self):
         self.begin()
+        for w in self.taps:             # the second tap of a double tap on the status bar is not for what comes there
+            w.armed_at = time.monotonic() + 0.4
         self._glide(0, 240)
 
     def follow(self, dy):
@@ -309,6 +319,7 @@ class QuickPanel(tk.Frame):
             pass
         if Pressable.gestures:
             Pressable.gestures.sheet = self
+        self._grown()                    # (something arrived while the window lay over it)
 
     def _closed(self):
         self.state = "hidden"
@@ -352,7 +363,7 @@ class QuickPanel(tk.Frame):
         self._glide(target, max(90, min(240, abs(target - self.y) / max(abs(velocity), 1.3))))
 
     def _outside(self, e):
-        if e.widget is self and self.state == "open" and not (0 <= e.y < self.winfo_height()):
+        if e.widget is self and self.state == "open" and not (0 <= e.y < self.winfo_height()) and not self.app.on_banner(e):
             self.close()
 
     def _leave(self, fn):
@@ -389,9 +400,12 @@ class QuickPanel(tk.Frame):
     def refresh(self, *keys):
         """Read the real state in the background, each part on its own: quick ones show up first."""
         for k in keys or self.READERS:
-            self.app.bg(lambda k=k: self.READERS[k](self.app), self.when_still(lambda res, k=k: self._got(k, res)))
+            self.app.bg(lambda k=k: self.READERS[k](self.app),
+                        self.when_still(lambda res, k=k, act=self._acts[k]: self._got(k, res, act)))
 
-    def _got(self, key, res):
+    def _got(self, key, res, act=None):
+        if act is not None and act != self._acts[key]:
+            return                       # read before your last tap
         self.known[key] = res if isinstance(res, dict) else {}      # (a tuple is an error from app.bg)
         self._show(key)
 
@@ -471,6 +485,7 @@ class QuickPanel(tk.Frame):
 
     def _failed(self, key, msg, fallback):
         """Say it, and show the real state again."""
+        self._acts[key] += 1
         self.app.toast(((msg or "").strip() or fallback)[-90:])
         self.refresh(key)
 
@@ -480,6 +495,7 @@ class QuickPanel(tk.Frame):
         if not d.get("mode") or self._throttled("bright", final):
             return
         d["value"] = v
+        self._acts["screen"] += 1
         app = self.app
 
         def done(res):
@@ -497,6 +513,7 @@ class QuickPanel(tk.Frame):
         if not d.get("tool") or self._throttled("vol", final):
             return
         d["volume"] = v
+        self._acts["audio"] += 1
         app = self.app
 
         def done(r):          # a short chime at the new volume lets you hear how loud it is
@@ -512,6 +529,7 @@ class QuickPanel(tk.Frame):
         if not d.get("tool"):
             return
         d["muted"] = not d.get("muted")
+        self._acts["audio"] += 1
         self._show_mute(d["muted"])
         self.app.bg(lambda: self.app.audio.set_muted(d["tool"], d["muted"]),
                     lambda r: None if r[0] else self._failed("audio", r[1], "Could not switch the sound"))
@@ -523,8 +541,10 @@ class QuickPanel(tk.Frame):
             app.toast("Preview: mode " + name)
             return
         d["mode"] = mode
+        self._acts["perf"] += 1
 
         def done(res):
+            self._acts["perf"] += 1
             ok, msg, script = res
             if not ok and script:
                 app.as_root("change the performance mode", script,
@@ -545,8 +565,10 @@ class QuickPanel(tk.Frame):
             return
         target = not tile.on
         tile.set_busy("turning on…" if target else "turning off…")
+        self._acts[key] += 1
 
         def done(res):
+            self._acts[key] += 1
             ok, out, needs_root = res
             if not ok and needs_root:
                 app.as_root(reason, script(target), lambda rc, o: self.refresh(key), on_cancel=lambda: self.refresh(key))

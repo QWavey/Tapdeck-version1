@@ -3,6 +3,7 @@ a drag-to-scroll area. A tap fires on release, and only if the finger did not dr
 import math
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 
 from . import anim
 
@@ -369,6 +370,8 @@ class Pressable(tk.Canvas):
 class Tile(Pressable):
     """Square home tile: icon, label, small count line."""
 
+    _font_for = _fitted = None
+
     def __init__(self, master, pal, icon, label, sub="", command=None, hot=False, font=None, small=None, **kw):
         self.pal, self.icon, self.label, self.sub, self.hot = pal, icon, label, sub, hot
         self.font, self.small = font, small
@@ -386,9 +389,28 @@ class Tile(Pressable):
                    outline=anim.mix(p["tile"], p["acc"], k) if not self.hot and k > 0.05 else "", width=2)
         isz = min(w, h) * 0.34
         draw_icon(self, self.icon, (w - isz) / 2, h * 0.16, isz, fg)
-        self.create_text(w / 2, h * 0.73, text=self.label, fill=fg, font=self.font, width=w - 12, justify="center")
-        if self.sub:
+        font = self._label_font(w - 12)
+        text = self.create_text(w / 2, h * 0.73, text=self.label, fill=fg, font=font, width=w - 12, justify="center")
+        box = self.bbox(text)
+        two = box and box[3] - box[1] > 1.5 * self.tk.call("font", "metrics", font, "-linespace")
+        if two and box[3] > h * 0.89 - 6:        # a long name takes the line of the small text too
+            self.move(text, 0, min(0, h - 8 - box[3]))
+        elif self.sub:
             self.create_text(w / 2, h * 0.89, text=clip_text(self, self.sub, self.small, w - 12), fill=p["on_acc"] if self.hot else p["mut"], font=self.small)
+
+    def _label_font(self, room):
+        """The tile's font, smaller when one word of the name is wider than the tile (it would break inside the word)."""
+        words = self.label.split()
+        if not self.font or not words or self._font_for == (room, self.label):
+            return self._fitted or self.font
+        self._font_for, self._fitted = (room, self.label), None
+        widest = max(self.tk.call("font", "measure", self.font, x) for x in words)
+        if widest > room > 20:
+            f = tkfont.Font(self, font=self.font)
+            size = f.cget("size")
+            f.configure(size=int(size * room / widest) or size)
+            self._fitted = f
+        return self._fitted or self.font
 
 
 class Row(Pressable):
@@ -432,9 +454,14 @@ class Row(Pressable):
             room -= self.tk.call("font", "measure", self.small, self.right_text) + 10
         title = clip_text(self, self.title, self.font, room)
         if self.sub:
-            self.create_text(x, h * 0.38, text=title, anchor="w", fill=fg, font=self.font)
-            self.create_text(x, h * 0.70, text=self.sub, anchor="w", fill=mut, font=self.small,
-                             width=max(10, w - x - (56 if self.right_text else 40)))
+            # both lines as one block in the middle (at fixed places large text ran into each other)
+            t = self.create_text(x, 0, text=title, anchor="nw", fill=fg, font=self.font)
+            s = self.create_text(x, 0, text=self.sub, anchor="nw", fill=mut, font=self.small,
+                                 width=max(10, w - x - (56 if self.right_text else 40)))
+            (_, t0, _, t1), (_, s0, _, s1) = self.bbox(t), self.bbox(s)
+            top = (h - (t1 - t0) - (s1 - s0)) / 2
+            self.move(t, 0, top - t0)
+            self.move(s, 0, top + t1 - t0 - s0)
         else:
             self.create_text(x, h / 2, text=title, anchor="w", fill=fg, font=self.font)
         if self.right_text:

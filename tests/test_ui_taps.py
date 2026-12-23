@@ -326,6 +326,7 @@ class TapTests(unittest.TestCase):
             if fn and not self.app.terminal_key(ev):
                 fn()
             self.pump(0.3)
+        self.pump(0.5)                      # laid out, also on a busy computer
         key("Down")
         f = self.app.keynav.focus
         self.assertIsInstance(f, Tile)

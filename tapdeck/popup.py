@@ -333,6 +333,10 @@ class BluetoothPopup(_Popup, BluetoothPage):
         app.bg(lambda: fn(*args), done)
 
     def _power_switch(self, on):
+        if (self.st or {}).get("service") is False:       # bluetoothctl would wait for it for a long time
+            self.sw.set(False)
+            self._start_service()
+            return
         self._act(self.app.bt.set_power, (on,), "Bluetooth on" if on else "Bluetooth off", switch=self.sw)
 
 

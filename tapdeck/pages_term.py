@@ -2,6 +2,7 @@
 key row (Esc, Tab, Ctrl, Alt, arrows) and the on-screen keyboard. Physical keys go straight in."""
 import re
 import sys
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 
@@ -37,6 +38,7 @@ def colour(value, default):
 
 class TerminalPage:
     sets_size = True                             # new sessions start at the size of this page (the run page: no)
+    _early = False
     _y0, _moved = None, True                     # no finger down yet (it can still rest there from the page before)
 
     def __init__(self, app):
@@ -44,6 +46,7 @@ class TerminalPage:
         p = app.pal
         self.ctrl = self.alt = False
         self.kb_on = False
+        self._armed = time.monotonic() + 0.4     # a tab was closed: the second tap of a double tap is not for this one
         self.token = object()
         app._page_token = self.token
         size = app.s["term_font"]
@@ -117,6 +120,8 @@ class TerminalPage:
                command=self._elevate).pack(side="right", padx=(4, 0))
         Button(self.top, p, "", icon="kbd", kind="primary" if self.kb_on else "normal", font=a.f_bold, height=36,
                width=50, bg=CHROME, command=self._toggle_kb).pack(side="right", padx=4)
+        for w in self.top.winfo_children():
+            w.armed_at = self._armed             # (the row moves on a tap: the second one of a double tap is not meant)
 
     def _new_tab(self):
         a = self.app
@@ -170,6 +175,7 @@ class TerminalPage:
         if s:
             s.dirty = True
         self._fit()
+        self._armed = time.monotonic() + 0.4
         self._tabs()
         self._grab_keys()
 
@@ -423,6 +429,7 @@ class TerminalPage:
     def _press(self, e):
         self._y0, self._ystart, self._moved, self._acc = e.y, e.y, False, 0
         self._xstart = e.x
+        self._early = time.monotonic() < self._armed
         # force: also takes the keyboard back from the desktop if it moved there (a tap on the
         # terminal means "I want to type here")
         try:
@@ -613,7 +620,7 @@ class TerminalPage:
             self._sel = None                        # a tap clears the marking
             self._show_mark()
         s = self.session()
-        if not self._moved and s is not None and not s.alive:
+        if not self._moved and s is not None and not s.alive and not self._early:
             self._ended_tap(e)
 
     def _ended_tap(self, e):
@@ -637,6 +644,7 @@ class TerminalPage:
             if not self.kb_on and self.sets_size:
                 self.app._term_size = size      # new sessions start at this size
             s.resize(*size)
+            s.dirty = True                       # the bar of a finished one is placed by the size of the page
 
     def _loop(self):
         if self.app._page_token is not self.token or not self.canvas.winfo_exists():

@@ -18,7 +18,7 @@ TIMES = os.path.join(tempfile.gettempdir(), "tapdeck-test-times.json")
 
 
 def units(parts):
-    """Test classes; the methods of the big UI file one by one."""
+    """Test classes; the methods of the slow UI classes one by one."""
     out = []
     for path in sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.py"))):
         mod = "tests." + os.path.basename(path)[:-3]
@@ -28,7 +28,8 @@ def units(parts):
         for c in [n for n in tree.body if isinstance(n, ast.ClassDef)]:
             tests = [f.name for f in c.body if isinstance(f, ast.FunctionDef) and f.name.startswith("test")]
             if tests:
-                out += [f"{mod}.{c.name}.{t}" for t in tests] if single else [f"{mod}.{c.name}"]
+                alone = single or c.name in ("CoverTests", "WindowTests", "GuideTests", "TogetherTests", "SheetTests")
+                out += [f"{mod}.{c.name}.{t}" for t in tests] if alone else [f"{mod}.{c.name}"]
     return [u for u in out if not parts or any(p in u for p in parts)]
 
 
