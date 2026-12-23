@@ -608,7 +608,7 @@ class WindowTests(unittest.TestCase):
         self.assertIsNone(app.overlay)
         pop = WifiPopup(app)
         pop._connect({"ssid": "New", "known": False, "security": "WPA2"})
-        self.pump(0.1)
+        self.wait(lambda: pop._replaced)
         self.assertFalse(pop.alive())
         app.back()                                         # Cancel
         self.assertTrue(pop.alive())
