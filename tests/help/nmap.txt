@@ -1,0 +1,18 @@
+Nmap 7.95 ( https://nmap.org )
+Usage: nmap [Scan Type(s)] [Options] {target specification}
+TARGET SPECIFICATION:
+  Can pass hostnames, IP addresses, networks, etc.
+  -iL <inputfilename>: Input from list of hosts/networks
+  --exclude <host1[,host2][,host3],...>: Exclude hosts/networks
+HOST DISCOVERY:
+  -sn: Ping Scan - disable port scan
+  -Pn: Treat all hosts as online -- skip host discovery
+PORT SPECIFICATION AND SCAN ORDER:
+  -p <port ranges>: Only scan specified ports
+  -F: Fast mode - Scan fewer ports than the default scan
+OUTPUT:
+  -oN/-oX/-oS/-oG <file>: Output scan in normal, XML, s|<rIpt kIddi3, and Grepable format
+  -v: Increase verbosity level (use -vv or more for greater effect)
+EXAMPLES:
+  nmap -v -A scanme.nmap.org
+  nmap -v -sn 192.168.0.0/16 10.0.0.0/8

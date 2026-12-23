@@ -91,7 +91,8 @@ class ParseTests(unittest.TestCase):
         _, main, rest = cliform.arrange(s, short=info["short"])
         self.assertIn("-o", [o["id"] for o in main])
         self.assertIn("--proxy-user", " ".join(n for o in rest for n in o["names"]))
-        self.assertTrue(opt(s, "-u")["secret"])
+        for n in ("-u", "--pass", "--proxy-pass", "--oauth2-bearer"):
+            self.assertTrue(opt(s, n)["secret"], n)
         self.assertEqual(opt(s, "--dns-interface")["kind"], "iface")
         self.assertEqual(opt(s, "-b")["kind"], "file", "<data|filename> is no list of two words")
 
@@ -224,6 +225,82 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(names(s), ["FILE"])
         self.assertTrue(opt(s, "-h")["help"].startswith("print sizes"))
 
+    def test_systemctl_commands_with_arguments(self):
+        s = spec("systemctl")
+        subs = dict(s["subs"])
+        self.assertTrue({"list-units", "status", "set-property", "start", "stop", "restart", "mount-image", "service-log-level",
+                         "daemon-reload", "reboot"} <= set(subs), subs)
+        self.assertEqual((subs["start"], subs["set-property"]),
+                         ("Start (activate) one or more units", "Sets one or more properties of a unit"))
+        for sub in ("start", "daemon-reload"):              # it prints the general help again: a form, not the same list
+            one = spec("systemctl", "systemctl", [sub])
+            self.assertEqual((one["subs"], one["ok"]), ([], True))
+            self.assertIsNotNone(opt(one, "--no-pager"))
+        self.assertEqual(cliform.shown_command("systemctl", one, {"arguments": ["x"]}), "systemctl daemon-reload x")
+        t0 = time.monotonic()
+        cliform.parse_help("Commands:\n  a " + "[A...] A... " * 400 + "x\n", "x")
+        self.assertLess(time.monotonic() - t0, 3)
+
+    def test_hydra_two_options_on_one_line(self):
+        s = spec("hydra")
+        self.assertEqual([opt(s, n)["names"] for n in ("-l", "-L", "-p", "-P")], [["-l"], ["-L"], ["-p"], ["-P"]])
+        self.assertEqual([opt(s, n)["kind"] for n in ("-l", "-L", "-p", "-P")], ["text", "file", "text", "file"])
+        self.assertEqual((opt(s, "-p")["secret"], opt(s, "-P")["secret"]), (True, False))
+        self.assertEqual(opt(s, "-p")["help"], opt(s, "-P")["help"])
+        s = cliform.parse_help("Usage: x [options]\n\nOptions:\n  -n NUM or --lines=N  how many\n  -a FILE or -b FILE  same\n", "x")
+        self.assertEqual([o["names"] for o in s["opts"]], [["-n", "--lines"], ["-a", "-b"]], "still one option")
+
+    def test_hashcat_table_and_alternatives(self):
+        s = spec("hashcat")
+        self.assertEqual([opt(s, n)["kind"] for n in ("-m", "-a", "-o", "--outfile-format", "--quiet", "-V")],
+                         ["number", "number", "file", "text", "switch", "switch"])
+        self.assertEqual(opt(s, "-m")["help"], "Hash-type, references below (otherwise autodetect)")
+        self.assertEqual([(a["name"], a["required"]) for a in s["usages"][0]["args"]],
+                         [("hash or hashfile or hccapxfile", True), ("dictionary,mask,directory", False)])
+        self.assertEqual(cliform.missing(s, {"hash": "a.txt"}), [])
+        self.assertEqual(cliform.build(s, {"-m": "1000", "hash": "a.txt"}), ["-m", "1000", "a.txt"])
+        s = cliform.parse_help("Usage: svc start|stop <name>\n", "svc")
+        self.assertEqual([(a["name"], a["choices"]) for a in s["usages"][0]["args"]], [("start,stop", ["start", "stop"]), ("name", [])])
+
+    def test_nmap_placeholders_of_several_words(self):
+        s = spec("nmap")
+        self.assertEqual([(a["name"], a["required"], a["kind"]) for a in s["usages"][0]["args"]],
+                         [("Scan Type", False, "words"), ("target specification", True, "words")])
+        self.assertEqual(cliform.build(s, {"-F": True, "target specification": "10.0.0.1 10.0.0.2"}), ["-F", "10.0.0.1", "10.0.0.2"])
+        s = cliform.parse_help("Usage: tool [options] file(s)\n\nOptions:\n  -a  all\n", "tool")
+        self.assertEqual([(a["name"], a["repeat"]) for a in s["usages"][0]["args"]], [("file", True)])
+        s = cliform.parse_help("Usage: tool [command arguments]\n\nOptions:\n  -a  all\n", "tool")
+        self.assertEqual(names(s)[0], "command", "a command stays a word of its own")
+
+    def test_values_of_an_option_are_no_arguments(self):
+        s = cliform.parse_help("usage: nxc smb [-h] [-u USERNAME [USERNAME ...]] [-p PASSWORD [PASSWORD ...]] [--x [X ...]] [--y [Y]]\n"
+                               "               [--chg OLD PASSWORD] [--size W H] target [target ...]\n\npositional arguments:\n"
+                               "  target  the host\n\noptions:\n  -u USERNAME [USERNAME ...]  names\n"
+                               "  -p PASSWORD [PASSWORD ...]  passwords\n  --x [X ...]  some\n  --y [Y]  one\n"
+                               "  --chg OLD PASSWORD  change it\n  --size W H  size\n", "nxc", ["smb"])
+        self.assertEqual(names(s), ["target"])
+        self.assertEqual([(opt(s, n)["kind"], opt(s, n)["secret"]) for n in ("-p", "--chg", "-u")],
+                         [("words", True), ("words", True), ("words", False)])
+        v = {"-p": "hunter2 '~/x'", "target": ["h"]}
+        self.assertNotIn("hunter2", cliform.shown_command("nxc", s, v))
+        self.assertEqual(cliform.without_secrets(s, v), {"target": ["h"]})
+        self.assertEqual(cliform.build(s, v)[:3], ["-p", "hunter2", "~/x"], "a password is never changed")
+        s = cliform.parse_help("usage: t -f FILE [FILE ...]\n\noptions:\n  -f FILE  a file\n", "t")
+        self.assertEqual(names(s), ["FILE"], "outside the option's brackets it is an argument")
+
+    def test_what_is_secret(self):
+        for line, want in (("--auth TOKEN", True), ("-p PASS", True), ("-passin arg", True), ("--compass N", False),
+                           ("--bypass HOST", False), ("--password PASSWORD  of the wireless device", True), ("--max-tokenize X", False)):
+            s = cliform.parse_help("Usage: x [options]\n\nOptions:\n  " + line + "\n  -a  all\n", "x")
+            self.assertEqual(s["opts"][0]["secret"], want, line)
+
+    def test_name_behind_an_interpreter(self):
+        for line in ("python3 sqlmap [options] URL", "python3 -m sqlmap [options] URL", "/usr/bin/python3.13 ./sqlmap.py [options] URL"):
+            s = cliform.parse_help(f"Usage: {line}\n\nOptions:\n  -a  all\n", "sqlmap")
+            self.assertEqual((names(s), [o["id"] for o in s["opts"]]), (["URL"], ["-a"]), line)
+        s = cliform.parse_help("Usage: bash [options] script\n\nOptions:\n  -a  all\n", "bash")
+        self.assertEqual(names(s), ["script"])
+
     def test_a_list_of_keys_is_no_list_of_subcommands(self):
         s = cliform.parse_help("   SUMMARY OF COMMANDS\n\n  h  H     Display this help.\n  q  :q    Exit.\n  e  ^E    Forward.\n\n"
                                "   OPTIONS\n\n  -i  --ignore-case\n        Ignore case.\n  -N  --LINE-NUMBERS\n        Numbers.\n",
@@ -305,6 +382,22 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(cliform.build(c, {cliform.EXTRA: "--x 'a b'"}), ["--x", "a b"])
         with self.assertRaisesRegex(ValueError, "quote is not closed"):
             cliform.build(c, {cliform.EXTRA: "don't"})
+
+    def test_home_folder(self):
+        home, s = os.path.expanduser("~/a.tgz"), spec("tar")
+        self.assertEqual(cliform.build(s, {"-x": True, "-f": "~/a.tgz", "FILE": ["~/a.tgz", "b~"]}), ["-xf", home, home, "b~"])
+        self.assertEqual(cliform.build(s, {cliform.EXTRA: "~/a.tgz $HOME"}), [home, "$HOME"])
+
+    def test_words_are_split_once(self):
+        s = cliform.parse_help("Usage: nice [OPTION] [COMMAND [ARG]...]\n\n  -n, --adjustment=N   add N\n", "nice")
+        self.assertEqual(s["usages"][0]["args"][0]["kind"], "words")
+        self.assertEqual(cliform.build(s, {"COMMAND": 'cp "my file" backup'}), ["cp", "my file", "backup"])
+        self.assertEqual(cliform.build(s, {"COMMAND": ["cp", "it's here"]}), ["cp", "it's here"], "kept by an older version")
+
+    def test_no_window_for_graphical_programs(self):
+        with mock.patch.dict(os.environ, DISPLAY=":0", WAYLAND_DISPLAY="wayland-0", WAYLAND_SOCKET="7"):
+            env = cliform._help_env()
+        self.assertEqual((env.get("DISPLAY"), env.get("WAYLAND_SOCKET"), env["WAYLAND_DISPLAY"]), (None, None, "tapdeck-none"))
 
     def test_passwords_are_hidden_and_not_kept(self):
         s = spec("ssh-keygen")

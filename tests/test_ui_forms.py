@@ -10,7 +10,7 @@ from tapdeck import cliform  # noqa: E402
 
 
 @unittest.skipUnless(base.HAVE_TK, "needs Tk with a display")
-class FormTests(unittest.TestCase):
+class FormBase(unittest.TestCase):
     setUp, pump, find, tap, _all = (getattr(base.TapTests, n) for n in ("setUp", "pump", "find", "tap", "_all"))
 
     def tearDown(self):
@@ -47,6 +47,8 @@ class FormTests(unittest.TestCase):
             next(w for w in self._all(self.app.overlay) if isinstance(w, Button) and w.text in ("OK", "Save", "Use it")).command()
         self.pump(0.2)
 
+
+class FormTests(FormBase):
     def test_fill_in_and_run_tar(self):
         from tapdeck.ui import Button, Row
         app = self.app
@@ -144,6 +146,7 @@ class FormTests(unittest.TestCase):
         self.tap(self.field("More arguments"))
         self.type_in("edit 'my net'")
         self.assertEqual(pg.command(), "nmtui edit 'my net'")
+        self.assertEqual(self.field("More arguments").value, "edit 'my net'")
         pg.save()
         self.type_in("net")
         app.cli.load = lambda *a: 1 / 0                 # even a crash in the worker leaves a usable page
@@ -184,6 +187,163 @@ class FormTests(unittest.TestCase):
         self.ready()
         self.assertEqual(app.current_page.tool, "rsync")
         self.assertIn("Command forms", [a[1] for a in app.search_actions("command")])
+
+
+class FormFixTests(FormBase):
+    """(a class of its own: run_all.py runs the classes side by side)"""
+
+    def made_from(self, text):
+        """Every program has this help text."""
+        self.app.cli.load = lambda name, sub=(), fresh=False: cliform.make(name, sub, {"text": text, "short": "", "why": ""})
+
+    @staticmethod
+    def key_event(keysym, t=0, char=""):
+        return type("E", (), {"keysym": keysym, "char": char, "state": 0, "time": t})()
+
+    def test_values_stay_visible_after_search_and_another_way(self):
+        from tapdeck.ui import Row, Segmented
+        pg = self.open("ping")
+        pg.set("-4", True)
+        pg.set_filter("x")
+        pg.set_filter("")
+        self.assertTrue(pg.fields["-4"][0].value)
+        self.assertTrue(self.field("destination").needed)
+        # what belongs to the chosen way is shown as on, and the command line follows
+        self.made_from("usage: key [-v] [--mode {a,b}] file\n       key -l [-f keyfile]\n       key -Y sign -n name\n"
+                       "       key -Y verify -s sig\n\n  -l  list them\n  -n name  whose\n  --mode {a,b}  how\n")
+        pg = self.open("key")
+        seg = self.find(Segmented, lambda s: True)
+        pg.set("--mode", "b")
+        self.assertEqual(seg.value, "b", "the buttons follow the field")
+        pg.set("--mode", None)
+        self.assertEqual(seg.value, "")
+        pg.pick_usage()
+        self.tap(self.find(Row, lambda r: r.title.startswith("key -l")))
+        self.assertTrue(pg.fields["-l"][0].value)
+        self.assertIn("-l", pg.line.cget("text"))
+        pg.set(cliform.USAGE, 2)
+        pg.fill()
+        self.assertEqual(pg.fields["-Y"][0].value, "sign")
+        self.assertTrue(pg.fields["-n"][0].needed, "its title is the description: found by its id")
+        pg.values()[cliform.USAGE] = 99                     # remembered from an older version of the program
+        pg.fill()
+        pg.tap(pg.fields["-Y"][1], "-Y")
+        self.app.close_overlay()
+
+    def test_typed_path_and_folder_picker(self):
+        from tapdeck.ui import Button, Row
+        app = self.app
+        self.open("tar")
+        self.tap(self.field("File"))
+        self.pump(0.4)
+        self.find(Button, lambda b: b.text == "Type it…").command()
+        self.type_in("~/a.tgz")
+        pg = app.current_page
+        self.assertEqual(pg.fields["-f"][0].value, "a.tgz", "the page on screen shows it")
+        self.assertIn(os.path.expanduser("~/a.tgz"), shlex.split(pg.command()))
+        pg.browse_cwd()
+        self.pump(0.4)
+        page = app.current_page
+        page.tap({"path": "/x/notes.txt", "dir": False})
+        page.menu({"path": "/x/notes.txt", "dir": False})
+        self.assertIs(app.current_page, page, "a file is no folder")
+        page.menu({"path": app.files_backend.root, "dir": True})
+        self.pump(0.3)
+        self.assertEqual(app.current_page.st["cwd"], app.files_backend.root)
+
+    def test_words_keep_their_quotes(self):
+        self.made_from("Usage: nice [OPTION] [COMMAND [ARG]...]\n\n  -n, --adjustment=N   add N\n")
+        pg = self.open("nice")
+        pg.ask_value("COMMAND", pg.fields["COMMAND"][1], "COMMAND")
+        self.type_in('cp "my file" "it\'s"')
+        self.assertEqual(shlex.split(pg.command()), ["nice", "cp", "my file", "it's"])
+
+    def test_saved_form_of_a_program_with_subcommands_and_its_name(self):
+        app = self.app
+        pg = self.open("git", plain=True)
+        pg.set(cliform.USAGE, 0)
+        pg.set(cliform.EXTRA, "status")
+        said = []
+        app.toast = lambda text, *a, **k: said.append(text)
+        pg.save()
+        self.type_in("my git")
+        self.assertEqual(said, ["Saved in My forms: my git"], "no password was left out")
+        pg = self.open("git", saved="my git")
+        self.assertEqual(pg.command(), "git status")
+        # the suggested name never replaces another form
+        app.s.set("forms", [{"name": "tar", "tool": "tar", "sub": [], "values": {"-x": True}}])
+        pg = self.open("tar")
+        given = {}
+        app.ask_text = lambda title, prompt, done, **k: given.update(k, done=done)
+        pg.save()
+        self.assertEqual(given["initial"], "tar 2")
+        self.assertIn("already", given["validate"]("tar"))
+        given["done"]("tar 2", type("D", (), {"close": lambda self: None})())
+        pg.save()
+        self.assertEqual((given["initial"], given["validate"]("tar 2")), ("tar 2", None), "its own name may be used again")
+        self.assertEqual([f["name"] for f in app.s["forms"]], ["tar", "tar 2"])
+
+    def test_backspace_held_in_the_search_stays_on_the_form(self):
+        pg = self.open("ping")
+        pg.set_filter("ab")
+        self.assertTrue(pg.handle_key(self.key_event("BackSpace", 1000)))
+        self.assertTrue(pg.handle_key(self.key_event("BackSpace", 1600)))
+        self.assertEqual(pg.filter, "")
+        self.assertTrue(pg.handle_key(self.key_event("BackSpace", 1640)), "the same press")
+        self.assertFalse(pg.handle_key(self.key_event("BackSpace", 5000)), "a new press goes Back")
+        pg.set_filter("ab")
+        pg.clear()
+        self.assertEqual(pg.filter, "")
+
+    def test_hold_a_field(self):
+        app, shown = self.app, []
+        self.made_from("Usage: x [-b NAME]\n\n  -b, --[no-]branch <branch>  " + "a very long description " * 28 + "\n  -v, --[no-]verbose  more\n")
+        pg = self.open("x")
+        app.s.set("text_size", "L")
+        app._fonts()
+        pg.set("-b", "main")
+        pg.explain(pg.fields["-b"][1], "Branch")
+        self.pump(0.4)
+        self.assertGreaterEqual(app.overlay.winfo_children()[0].winfo_y(), 0, "the top of the sheet is on the screen")
+        app.close_overlay()
+        app.sheet = lambda title, sub, acts, **k: shown.append([a[0] for a in acts])
+        v = next(o for o in pg.spec["opts"] if "--verbose" in o["names"])
+        pg.explain(pg.fields["-b"][1], "Branch")
+        pg.explain(v, "Verbose")
+        self.assertEqual(shown, [["Clear"], ["Use --no-verbose"]], "an option with a value has no 'no'")
+
+    def test_command_forms_page_with_the_keyboard(self):
+        from tapdeck.ui import Row
+        app = self.app
+        app.s.set("forms", [{"name": "my scan", "tool": "tar", "sub": [], "values": {"-x": True}}])
+        app.go("forms", direction=0)
+        self.pump(0.5)
+        page = app.current_page
+        page.mark(1)
+        self.assertEqual(page.marked().title, "my scan")
+        page.mark(-1)
+        self.assertIsNone(page.marked())
+        for k in "scxan":
+            page.key(k)
+        page.entry.icursor(3)
+        page.key("\b")
+        self.assertEqual(page.var.get(), "scan", "at the cursor")
+        self.pump(0.4)
+        page.enter()
+        pg = self.ready()
+        self.assertEqual((pg.saved, pg.command()), ("my scan", "tar -x"))
+        app.go("forms", direction=0)
+        self.pump(0.5)
+        page = app.current_page
+        page.entry.insert(0, "r")
+        self.pump(0.5)
+        want = [w for w in page.area.inner.winfo_children() if isinstance(w, Row)][1].title
+        page.mark(1)
+        page.mark(1)
+        page.enter()
+        self.pump(0.3)
+        pg = self.ready()
+        self.assertEqual(pg.saved or pg.tool, want)
 
 
 if __name__ == "__main__":
