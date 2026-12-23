@@ -179,21 +179,43 @@ say "login screen: Tapdeck's colours"
 """
 
 SWITCH = r"""
-debconf_sddm() { echo 'sddm shared/default-x-display-manager select sddm' | debconf-set-selections >/dev/null 2>&1; }
-if [ ! -x /usr/bin/sddm ]; then
+LINK=$R/etc/systemd/system/display-manager.service
+NAME=$R/etc/X11/default-display-manager        # a login screen does not start when this names another one
+old=$(readlink "$LINK") was=$(cat "$NAME" 2>/dev/null)
+debconf_dm() { echo "sddm shared/default-x-display-manager select $1" | debconf-set-selections >/dev/null 2>&1; }
+switch_back() {   # whatever goes wrong (Tapdeck closed in the middle, too): the old login screen starts again
+    if [ -n "$was" ]; then echo "$was" > "$NAME"; debconf_dm "$(basename "$was")"; else rm -f "$NAME"; fi
+    [ -z "$old" ] || ln -sfn "$old" "$LINK"
+}
+installed() {
+    [ -x "$R/usr/bin/sddm" ] && [ -e "$R/usr/lib/systemd/system/sddm.service" ] &&
+        [ "$(dpkg-query -W -f='${db:Status-Status}' sddm 2>/dev/null)" = installed ]
+}
+is_sddm() {
+    case "$(readlink "$LINK")" in */sddm.service) [ "$(cat "$NAME" 2>/dev/null)" = /usr/bin/sddm ] ;; *) return 1 ;; esac
+}
+make_sddm() {
+    is_sddm || ln -sfn /usr/lib/systemd/system/sddm.service "$LINK"
+    is_sddm || { say "could not make SDDM the login screen; the old one stays"; exit 1; }
+}
+trap switch_back EXIT              # before the package: installing it can change the login screen already
+if ! installed; then
     say "installing sddm"
-    debconf_sddm
+    debconf_dm sddm
     { apt-get -qq update; DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y -qq sddm; } </dev/null >/dev/null 2>&1
-    [ -x /usr/bin/sddm ] || { say "SDDM could not be installed (are you online?)"; exit 1; }
+    installed || { say "SDDM could not be installed (are you online?)"; exit 1; }
 fi
-debconf_sddm
-echo /usr/bin/sddm > /etc/X11/default-display-manager
-for d in gdm gdm3 lightdm; do systemctl disable $d.service >/dev/null 2>&1; done
-systemctl enable --force sddm.service >/dev/null 2>&1      # not started now: that would end the running desktop
-case "$(readlink /etc/systemd/system/display-manager.service)" in
-    */sddm.service) say "SDDM is the login screen after a restart" ;;
-    *) say "could not make SDDM the login screen"; exit 1 ;;
+case "$(systemctl is-enabled sddm.service 2>/dev/null)" in
+    masked*) say "SDDM is blocked on this system (masked); the old login screen stays"; exit 1 ;;
 esac
+debconf_dm sddm
+echo /usr/bin/sddm > "$NAME"
+systemctl enable --force sddm.service >/dev/null 2>&1      # not started now: that would end the running desktop
+make_sddm
+for d in gdm gdm3 lightdm; do systemctl disable $d.service >/dev/null 2>&1; done     # only now the old one
+make_sddm                          # in case that took the link away
+trap - EXIT
+say "SDDM is the login screen after a restart"
 """
 
 

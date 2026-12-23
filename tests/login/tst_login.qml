@@ -58,7 +58,14 @@ Item {
             return it
         }
         function tap(name) { mouseClick(item(name)); wait(10) }
-        function key(name) { tap("key:" + name) }
+        // a page change makes new keys; they get their places only with the next frame
+        function laidOut() { tryVerify(function() { return item("key:erase").x > 0 }) }
+        function key(name) {
+            tap("key:" + name)
+            if (name === "page" || name === "shift")
+                laidOut()
+        }
+        function open(name) { tap(name); wait(350) }    // the keyboard takes no keys right after it appeared
         function shot(name) { wait(150); grabImage(page).save("login-" + name + ".png") }
         // finger-sized and on the screen
         function fits(it, minimum) {
@@ -73,7 +80,7 @@ Item {
             var names = ["user", "password", "login", "session", "keyboard", "power"]
             for (var i = 0; i < names.length; i++)
                 fits(item(names[i]), 52)
-            tap("user")
+            open("user")
             compare(page.typing, true)
             fits(item("user"), 52)
             fits(item("password"), 52)
@@ -98,11 +105,12 @@ Item {
             shot("failed")
         }
         function test_every_ascii_character() {
-            tap("password")
+            open("password")
             var want = {}, got = "", pages = [0, 1, 2]
             for (var c = 32; c < 127; c++)
                 want[String.fromCharCode(c)] = true
             function sweep() {
+                laidOut()
                 for (var ch in want) {
                     var it = findChild(page, "key:" + ch)
                     if (it) {
@@ -126,8 +134,44 @@ Item {
             compare(Object.keys(want).join(""), "")
             compare(got.length, 95 - 26)
         }
+        function test_double_taps_hit_only_what_was_there() {
+            item("user").text = "kali"
+            tap("password"); tap("key:g")               // the keyboard only just appeared
+            compare(item("password").text, "")
+            wait(350)
+            key("g")
+            compare(item("password").text, "g")
+            key("enter"); tap("power")                  // logs in; the button is now where the key was
+            compare(host.calls, ["login kali|g|1"])
+            compare(item("sheet").visible, false)
+            open("password")
+            key("hide"); tap("keyboard")
+            compare(page.typing, false)
+            wait(350)
+            tap("power")
+            compare(item("sheet").visible, true)
+        }
+        function test_two_thumbs() {
+            open("password")
+            var a = item("key:a"), l = item("key:l"), back = item("key:erase"), t = touchEvent(a)
+            t.press(1, a).commit()
+            t.stationary(1).press(2, l).commit()
+            t.release(1, a).stationary(2).commit()
+            t.release(2, l).commit()
+            compare(item("password").text, "al")
+            item("password").text = "abcdefghijkl"
+            t.press(1, a).commit()
+            t.stationary(1).press(2, back).commit()
+            t.release(1, a).stationary(2).commit()      // the other thumb still erases
+            wait(900)
+            t.release(2, back).commit()
+            var left = item("password").text.length
+            verify(left < 11, "goes on erasing: " + left)
+            wait(200)
+            compare(item("password").text.length, left)
+        }
         function test_shift_lock_and_erase_repeat() {
-            tap("password")
+            open("password")
             key("shift"); key("shift")                  // twice quickly
             key("a"); key("b")
             key("shift"); key("c")

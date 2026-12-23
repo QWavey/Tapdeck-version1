@@ -908,9 +908,11 @@ class UpdatePage:
             else:
                 ok = job.state == "done"
                 took = int((job.finished or time.time()) - job.started)
+                ended = f"Finished in {took // 60} min {took % 60} s" if took >= 0 else \
+                    time.strftime("Finished on %d %b, %H:%M", time.localtime(job.finished))      # while Tapdeck was closed
                 problem = getattr(job, "problem", None)
                 _card(app, self.box, "shield" if ok else ("wifi_off" if problem == "offline" else "x"), job.summary(),
-                      ([f"Finished in {took // 60} min {took % 60} s"] + job.notes()) if ok else [job.detail] + job.notes(),
+                      ([ended] + job.notes()) if ok else [job.detail] + job.notes(),
                       ("#f2a200" if job.partial else "#2fbf71") if ok else "#f0524f")
                 fix = None if ok else {"offline": ("Open Wi-Fi", "wifi", lambda: app.go("wifi")),
                                        "repair": ("Repair interrupted installs", "refresh",

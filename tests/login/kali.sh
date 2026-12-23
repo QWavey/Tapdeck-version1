@@ -86,6 +86,14 @@ as_kali ./uninstall.sh || die "uninstall.sh"
 cmp /etc/sddm.conf /tmp/sddm.conf.before && diff -r /etc/sddm.conf.d /tmp/sddm.conf.d.before || die "not as before"
 [ ! -e /usr/share/sddm/themes/tapdeck ] && [ ! -e /var/lib/tapdeck/login-theme ] || die "files left behind"
 
+step "from GDM to SDDM, with SDDM's real service file"
+ln -sfn /usr/lib/systemd/system/gdm.service /etc/systemd/system/display-manager.service
+echo /usr/sbin/gdm3 > /etc/X11/default-display-manager
+py 'print(t.switch_to_sddm_script("data"))' | bash || die "the switch to SDDM"
+readlink /etc/systemd/system/display-manager.service | grep -q '/sddm.service$' || die "SDDM does not start"
+grep -qx /usr/bin/sddm /etc/X11/default-display-manager || die "SDDM is not the default"
+py 'print(t.login_theme_script(False))' | bash
+
 step "LightDM's login screen gets the colours"
 cp /etc/lightdm/lightdm-gtk-greeter.conf /tmp/lightdm.before
 py 'print(t.login_theme_script(True, dm="lightdm"))' | bash || die "LightDM"
