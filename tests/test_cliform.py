@@ -263,7 +263,9 @@ class ParseTests(unittest.TestCase):
     def test_wildcards_in_more_arguments(self):
         line = lambda text: cliform.shown_command("ls", None, {cliform.EXTRA: text})  # noqa: E731
         for typed, want in (("*.txt", "ls *.txt"), ("'*.txt'", "ls '*.txt'"), ('"a b"*.[ch]', "ls 'a b'*.[ch]"), (r"\*", "ls '*'"),
-                            ("$HOME; x&", "ls '$HOME;' 'x&'"), ("''", "ls ''"), ("a?b", "ls a?b"), ('"it\'s" *', "ls 'it'\"'\"'s' *")):
+                            ("$HOME; x&", "ls '$HOME;' 'x&'"), ("''", "ls ''"), ("a?b", "ls a?b"),
+                            ("[!k]*", "ls [!k]*"), ("[^k]*", "ls [^k]*"), ("'[!k]*'", "ls '[!k]*'"), ("!", "ls '!'"),
+                            ("[a-zä]*", "ls [a-'zä']*"), ("a-ä [x]", "ls 'a-ä' [x]"), ('"it\'s" *', "ls 'it'\"'\"'s' *")):
             self.assertEqual(line(typed), want, typed)
         self.assertTrue(line("~/logs/*.log").endswith("*.log"))
         self.assertNotIn("~", line("~/logs/*.log"))

@@ -1185,6 +1185,7 @@ def _split(text, home=True):
 
 
 _WILD = {"*": "\ue000", "?": "\ue001", "[": "\ue002", "]": "\ue003"}
+_INSIDE = {"!": "\ue004", "^": "\ue005", "-": "\ue006"}      # these mean something only between [ and ]
 
 
 def typed_line(text):
@@ -1193,7 +1194,7 @@ def typed_line(text):
     if isinstance(text, list):
         return shlex.join(_split(text))
     _split(text)                                    # (says when a quote is not closed)
-    out, quote, skip = "", "", False
+    out, quote, skip, inside = "", "", False, False
     for c in text:
         if skip:
             skip = False
@@ -1202,10 +1203,14 @@ def typed_line(text):
         elif c in "'\"" and quote in ("", c):
             quote = "" if quote else c
         elif not quote:
+            if c == "-" and inside or c in "!^" and out.endswith(_WILD["["]):
+                c = _INSIDE[c]
+            elif c in "[]" or c.isspace():
+                inside = c == "["
             c = _WILD.get(c, c)
         out += c
-    back = {v: k for k, v in _WILD.items()}
-    return " ".join("".join(back.get(part) or shlex.quote(part) for part in re.split("([\ue000-\ue003])", w) if part) or "''"
+    back = {v: k for k, v in {**_WILD, **_INSIDE}.items()}
+    return " ".join("".join(back.get(part) or shlex.quote(part) for part in re.split("([\ue000-\ue006])", w) if part) or "''"
                     for w in _split(out))
 
 

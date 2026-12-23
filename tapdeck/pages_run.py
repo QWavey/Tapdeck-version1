@@ -158,7 +158,8 @@ class RunPage(TerminalPage):
         s = self.session()
         s.dirty = True
         try:
-            app.root.focus_set()
+            if app.overlay is None and not app.cover.open():     # (else you may be typing in what lies on top)
+                app.root.focus_set()
         except tk.TclError:
             pass
 
@@ -169,6 +170,12 @@ class RunPage(TerminalPage):
         pass
 
     # ---------------- keys
+    def _send(self, data):
+        """Never a restart: an Enter for a program that has just ended must not run it again."""
+        if self.run.sess.alive:
+            self.run.sess.write(data)
+            self._wake()
+
     def _key(self, e):
         return None if self.over else super()._key(e)    # (None: the window's own keys: arrows, Enter, Back)
 
@@ -253,7 +260,10 @@ class RunMixin:
         if sess is None:
             return                               # no terminal here: it opened in the desktop's (or said why not)
         run.sess = sess
-        sess.restart = lambda: self.run_again(run)       # (Restart on the terminal page)
+        # for the terminal page: Restart, Root, and saving what was printed
+        sess.restart = lambda: self.run_again(run)
+        sess.as_root = lambda: self.run_again(run, root=True)
+        sess.clean = lambda text: runs.redact(text, runs.secrets(req["spec"], req["values"]))
         self.runs.append(run)
         old = [r for r in self.runs if r.state != "running"]
         for r in old[:-KEEP_RUNS]:
@@ -292,9 +302,10 @@ class RunMixin:
     def run_ended(self, run):
         if run.state != "running":
             return
-        text = run.sess.full_text()
+        text, cut = runs.output(run.sess)
         killed = run.stopping
-        run.finish(None if getattr(run.sess, "killed", False) else run.sess.exit_code, text)
+        by_hand = getattr(run.sess, "killed", False) or getattr(run.sess, "closed", False)
+        run.finish(None if by_hand else run.sess.exit_code, text)
         if killed:
             runs.end_group(getattr(run.sess, "pid", None))
         self._draw_status()
@@ -302,7 +313,7 @@ class RunMixin:
 
         def keep():
             try:
-                run.result = results.add(run, text)
+                run.result = results.add(run, text, cut)
             except OSError as exc:
                 self.call_soon(self.toast, f"The output could not be kept: {exc.strerror or exc}")
         self.bg(keep)
@@ -332,9 +343,9 @@ class RunMixin:
         for run in self.runs_going():
             try:
                 run.stopping = True
-                text = run.sess.full_text()
+                text, cut = runs.output(run.sess)
                 run.finish(None, text)
-                self.results().add(run, text)
+                self.results().add(run, text, cut)
             except Exception:
                 pass                             # nothing may stop Tapdeck from closing
         server = getattr(self, "_ui_server", None)
@@ -352,6 +363,9 @@ class RunMixin:
         if self.stack and self.stack[-1][0] == "run":
             self.stack.pop()
         if self.stack and self.stack[-1] == form:
+            st = self.form_state.get((req["tool"], tuple(req["sub"]), req["saved"], req["plain"]))
+            if st:                               # (it may show another run's values by now)
+                st.update(values=dict(req["values"]), root=req["root"], cwd=req["cwd"])
             self.go("form", push=False, direction=-1, **form[1])
         else:
             self.open_form(**form[1], given=req)

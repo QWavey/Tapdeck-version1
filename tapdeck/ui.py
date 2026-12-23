@@ -830,6 +830,15 @@ KEY_LAYOUTS = {
 }
 
 
+def arm(widget, secs=0.4):
+    """What just opened under the finger takes no tap for a moment: the second half of a double tap, or a tap
+    that was meant for what was there before."""
+    if isinstance(widget, Pressable):
+        widget.armed_at = time.monotonic() + secs
+    for w in widget.winfo_children():
+        arm(w, secs)
+
+
 class Key(Button):
     """A key of the on-screen keyboard. Types when the finger lands (not when it lifts), so fast typing
     keeps up; backspace repeats while held."""
@@ -842,7 +851,7 @@ class Key(Button):
 
     def _down(self, e):
         super()._down(e)
-        if self.now and self.command:
+        if self.now and self.command and self.pressed:      # (not pressed: it is not armed yet)
             if self.repeat:
                 self._rep = self._root().after(420, self._again)
             self.command()

@@ -41,6 +41,24 @@ class RunTests(unittest.TestCase):
         self.assertEqual(r.headline(), "Done in 1:12")
         self.assertEqual((runs.clock(3725), runs.fail_text(-9), runs.fail_text(2)), ("1:02:05", "signal 9", "code 2"))
 
+    def test_a_usage_error_is_a_failure_and_a_closed_terminal_is_not(self):
+        r = runs.Run(request())
+        r.finish(129, "usage: git clone")            # git's code for a wrong use
+        self.assertEqual((r.state, r.hint[0]), ("failed", "option"))
+
+    def test_refused_login_is_not_about_root(self):
+        for text in ("me@host: Permission denied (publickey,password).", "Permission denied, please try again.",
+                     "Access denied for user 'x'"):
+            self.assertEqual(runs.why(text, 255)[0], "login", text)
+        self.assertEqual(runs.why("open /dev/x: Permission denied", 1)[0], "root")
+
+    def test_password_broken_at_the_edge_of_the_terminal(self):
+        for text in ("token hunter22x", "token hun\nter22x", "h\nunter22\nx"):
+            self.assertNotIn("22", runs.redact(text, ["hunter22x"]), text)
+        self.assertEqual(runs.redact("my big\nsecret!", ["my big secret"]), "•••!", "the space at the edge is not in the text")
+        self.assertEqual(runs.redact("a b", ["      "]), "a b")
+        self.assertIn("hunter22", runs.secrets(spec_of(HELP), {"-p": "me:hunter22"}), "printed without the name in front")
+
     def test_plain_reasons(self):
         for text, want in (("socket: Operation not permitted", "root"), ("You must be root to run this", "root"),
                            ("this requires root privileges.", "root"), ("Are you root?", "root"),
@@ -114,6 +132,18 @@ class ResultTests(unittest.TestCase):
         self.assertTrue(text.endswith("the end\n"))
         self.assertIn("left out", text)
 
+    def test_lost_beginning_is_said(self):
+        r = runs.Run(request())
+        r.finish(0)
+        with open(self.res.path(self.res.add(r, "short", cut=True)), encoding="utf-8") as fh:
+            self.assertIn("left out", fh.read())
+
+    def test_file_name_that_is_no_text(self):
+        item = self.add("ok", values={cliform.EXTRA: "old\udce4name"})
+        with open(self.res.path(item), encoding="utf-8") as fh:
+            self.assertIn("ok", fh.read())
+        self.assertEqual(len(self.res.items()), 1)
+
     def test_damaged_index(self):
         self.add()
         for bad in ("{", "[1, {\"file\": \"../../x\"}]", "{}"):
@@ -171,7 +201,12 @@ class ScriptTests(unittest.TestCase):
         self.assertNotIn("hunter22", line, "other users could read it in the list of processes")
         self.assertEqual(scripts.secret_env(spec, vals), {"PW": "hunter22"})
         self.assertIn("PW=•••", scripts.command(spec, vals))
-        self.assertTrue(scripts.command(spec, vals, hide=False, root=True).startswith("sudo --preserve-env=PW A="))
+        line = scripts.command(spec, vals, hide=False, root=True)
+        self.assertTrue(line.startswith("sudo --preserve-env=PW A="))
+        words = shlex.split(line)
+        self.assertEqual(words[words.index(path) - 2], "env", "sudo has a path of its own")
+        self.assertTrue(words[words.index(path) - 1].endswith(":" + os.path.expanduser("~/.local/bin")), "tapdeck-ui is found")
+        self.assertNotIn(".local/bin", scripts.command(spec, vals, root=True), "not in the line that is shown")
         self.assertEqual(cliform.missing(spec, {}), ["A", "PATH", "PW"])
         self.assertNotIn("hunter22", scripts.summary(spec, vals))
 
@@ -238,6 +273,10 @@ class UiCliTests(unittest.TestCase):
             self.assertIsNone(uicli.request(argv), argv)
         with mock.patch("sys.stderr"):
             self.assertEqual(uicli.main(["dance"]), 2)
+        with mock.patch("builtins.print") as out:
+            self.assertEqual(uicli.main(["pick", "?"] + ["x"] * 250), 2)
+        self.assertIn("at most 199", out.call_args[0][0], "says why")
+        self.assertIsNotNone(uicli.request(["pick", "?"] + ["x"] * 199))
 
     def test_exit_codes(self):
         with mock.patch.object(uicli, "connect", return_value=None), mock.patch("builtins.print") as out:
@@ -297,6 +336,11 @@ class ServerTests(unittest.TestCase):
 
     def test_control_characters_go(self):
         self.assertEqual(uiserver.clean({"kind": "alert", "text": "a\x1b[2Jb\nc"})["text"], "a[2Jb\nc")
+
+    def test_nothing_is_cut_without_a_sign(self):
+        self.assertEqual(uiserver.clean({"kind": "pick", "text": "?", "choices": ["/x" * 200]})["choices"], ["/x" * 200])
+        self.assertTrue(uiserver.clean({"kind": "confirm", "text": "a" * 9000})["text"].endswith("…"))
+        self.assertEqual(uiserver.clean({"kind": "alert", "text": "b" * 3000})["text"], "b" * 3000)
 
     def test_parents(self):
         with tempfile.TemporaryDirectory() as d:

@@ -7,10 +7,14 @@ import socket
 import stat
 import struct
 import threading
+import time
+import tkinter as tk
 
 from .uicli import KINDS, LIMIT, is_number
+from .ui import Button, ScrollArea, arm
 
-MAX_TEXT = 600
+MAX_TEXT = 4000                    # characters of a question; the dialog scrolls
+QUIET = 1.0                        # seconds without a tap or key before a question opens
 MAX_WAITING = 8
 
 
@@ -18,13 +22,14 @@ def clean(req):
     """A checked copy of a request, or None. (It comes from any program: never trust its shape.)"""
     if not isinstance(req, dict) or req.get("kind") not in KINDS or not isinstance(req.get("text"), str):
         return None
-    plain = lambda t, n: "".join(c for c in str(t)[:n] if c == "\n" or c.isprintable())  # noqa: E731
-    out = {"kind": req["kind"], "text": plain(req["text"], MAX_TEXT), "default": plain(req.get("default") or "", MAX_TEXT)}
+    plain = lambda t: "".join(c for c in str(t).expandtabs(4) if c == "\n" or c.isprintable())  # noqa: E731
+    text = plain(req["text"])
+    out = {"kind": req["kind"], "text": text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + " …", "default": plain(req.get("default") or "")}
     if req["kind"] == "pick":
         words = req.get("choices")
         if not isinstance(words, list) or not words:
             return None
-        out["choices"] = [str(w)[:200] for w in words[:200]]      # (given back exactly as they came)
+        out["choices"] = [str(w) for w in words[:200]]      # (given back exactly as they came)
     return out
 
 
@@ -180,7 +185,8 @@ class Asker:
             self.job = None
         if not self.queue or self.now:
             return
-        if app.overlay is not None or app.cover.open():
+        # never under fingers that are busy with something else: they would answer it unread
+        if app.overlay is not None or app.cover.open() or time.monotonic() - app._last_touch < QUIET:
             self.job = app.root.after(300, self.next)
             return
         req, run, answer = self.queue.pop(0)
@@ -195,10 +201,12 @@ class Asker:
         ov = app.overlay
         if ov is not None and self.now:
             self.now = (req, ov)
+            arm(ov, 0.6)
             # closed in any other way (Cancel, Esc, Back, another dialog): no answer. Later: OK closes it as well
             # (a message has nothing to cancel)
             left = {"ok": req["kind"] == "alert"}
-            ov.bind("<Destroy>", lambda e: e.widget is ov and app.root.after(30, done, left), add="+")
+            ov.bind("<Destroy>", lambda e: e.widget is ov and not getattr(app, "_closing", False)
+                    and app.root.after(30, done, left), add="+")
 
     def show(self, req, who, done):
         from .numberpad import NumberPad
@@ -216,7 +224,27 @@ class Asker:
                          lambda t, d: (value(t), d.close()), initial=req["default"])
         elif kind == "pick":
             pick(app, title, [(c, "", lambda c=c: value(c)) for c in req["choices"]], below)
-        elif kind == "confirm":
-            app.sheet(title, below, [("Yes", "primary", lambda: done({"ok": True}))], close_label="No")
         else:
-            app.sheet(cut(who, app.f_title, 600), text + "\n", [], close_label="OK")
+            self.message(title, below, (lambda: done({"ok": True})) if kind == "confirm" else None, quiet=fits)
+
+    def message(self, title, text, yes, quiet):
+        """A question with Yes and No, or a message with OK. A long text scrolls, the buttons always stay.
+        quiet: the text only says who asks."""
+        app, p = self.app, self.app.pal
+        ov = app._open_overlay()
+        row = tk.Frame(ov, bg=p["bar"])
+        row.pack(side="bottom", fill="x", padx=12, pady=(6, 12))
+        close = Button(row, p, "No" if yes else "OK", command=app.close_overlay, kind="normal" if yes else "primary",
+                       font=app.f_key, height=70, width=200, bg=p["bar"])
+        close.pack(side="left", expand=True, fill="x")
+        if yes:
+            Button(row, p, "Yes", command=lambda: (yes(), app.close_overlay()), kind="primary", font=app.f_key, height=70,
+                   width=200, bg=p["bar"]).pack(side="left", expand=True, fill="x", padx=(10, 0))
+        tk.Label(ov, text=title, bg=p["bar"], fg=p["fg"], font=app.f_title, anchor="w", justify="left",
+                 wraplength=600).pack(fill="x", padx=16, pady=(16, 6))
+        area = ScrollArea(ov, bg=p["bar"])
+        area.pack(fill="both", expand=True, padx=12)
+        tk.Label(area.inner, text=text, bg=p["bar"], fg=p["mut" if quiet else "fg"], font=app.f_body, anchor="w", justify="left",
+                 wraplength=600).pack(fill="x", padx=4)
+        if yes:
+            app.keynav._set(close, sound=False)   # a stray Enter means No, as in the terminal: [y/N]

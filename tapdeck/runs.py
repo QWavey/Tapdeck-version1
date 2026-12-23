@@ -35,18 +35,26 @@ def secrets(spec, values):
     kept = cliform.without_secrets(spec, values)
     found = [str(x) for k, v in values.items() if k not in kept and v not in (None, "", False, [])
              for x in (v if isinstance(v, list) else [v]) if x is not True]
+    found += [x.split(":", 1)[1] for x in found if ":" in x]        # name:password: often only the password is printed
     return sorted(found, key=len, reverse=True)
 
 
 def redact(text, words):
     """Output without the passwords that were typed in. (Very short ones would hit half the text.)"""
     for w in words:
-        if len(w) > 3:
-            text = text.replace(w, "•••")
+        if len(w) > 3 and w.strip():
+            # a long line is broken at the edge of the terminal, also in the middle of a password
+            text = re.sub("\n?".join(" ?" if c == " " else re.escape(c) for c in w), "•••", text)
     return text
 
 
 # ---------------------------------------------------------------- one run
+def output(sess):
+    """(what a run has printed, has its beginning scrolled away for good?)"""
+    text, lines = sess.full_text(), sess.screen.history
+    return text, len(lines) == lines.maxlen
+
+
 def clock(secs):
     """75 -> 1:15, 3725 -> 1:02:05"""
     secs = max(0, int(secs))
@@ -72,8 +80,8 @@ class Run:
 
     def finish(self, code, text=""):
         self.t1, self.code = time.monotonic(), code
-        # Ctrl+C typed by hand, or its terminal was closed: that is stopping too, not a failure
-        by_hand = code is None or code in (130, 129, -signal.SIGINT, -1)
+        # Ctrl+C typed by hand, or its terminal was closed (None): that is stopping too, not a failure
+        by_hand = code is None or code in (130, -signal.SIGINT, -1)
         self.state = "stopped" if self.stopping or by_hand else "done" if code == 0 else "failed"
         if self.state == "failed":
             self.hint = why(text, code, root=bool(self.req.get("root")))
@@ -107,6 +115,9 @@ _WHY = (
     ("option", r"(?:unknown|unrecogni[sz]ed|invalid|illegal|bad) (?:option|argument|flag|switch|value)|usage:",
      "It did not understand one of the settings."),
 )
+# the other side said no: being root here would only take the wrong keys
+_LOGIN = re.compile(r"permission denied,? (?:\((?:publickey|password|keyboard-interactive|gssapi|hostbased)|please try again)|"
+                    r"access denied for user", re.I)
 _ROOT = re.compile(r"permission denied|operation not permitted|are you root|not permitted|access denied|"
                    r"(?:must|need|needs|require|requires|required|only|should|have to)\b[^\n]{0,40}\b(?:root|superuser|sudo|privileges)\b|"
                    r"\b(?:root|superuser|administrator)\b[^\n]{0,20}\b(?:required|needed|privileges|permissions?|rights)", re.I)
@@ -115,6 +126,8 @@ _ROOT = re.compile(r"permission denied|operation not permitted|are you root|not 
 def why(text, code, root=False):
     """The plain reason in the last lines of a failed run: (kind, sentence), or None when there is none."""
     end = "\n".join(text.rstrip().split("\n")[-25:])
+    if _LOGIN.search(end):
+        return "login", "The login was refused: check the user name, the password or the key."
     if _ROOT.search(end):
         return ("denied", "Even root was not allowed to do that.") if root else ("root", "It needs root rights.")
     for kind, pattern, said in _WHY:
@@ -181,15 +194,17 @@ class Results:
         with self.lock:
             return [x for x in self._load() if os.path.exists(self.path(x))]
 
-    def add(self, run, text):
+    def add(self, run, text, cut=False):
         """Keep the output of a finished run. Never any password: they are left out of the values, the
-        command and the text."""
+        command and the text. cut: the terminal had lost its beginning already."""
         req = run.req
         spec, values = req.get("spec"), req["values"]
         hidden = secrets(spec, values)
         text = redact(text, hidden).rstrip() + "\n"
         if len(text) > MAX_TEXT:
-            text = "… the beginning is left out, it was too long …\n" + text[-MAX_TEXT:].split("\n", 1)[-1]
+            text, cut = text[-MAX_TEXT:].split("\n", 1)[-1], True
+        if cut:
+            text = "… the beginning is left out, it was too long …\n" + text
         shown = redact(command_line(req["tool"], spec, values, req.get("root"), req.get("cwd"), sub=req.get("sub") or ()), hidden)
         item = {"title": run.title, "command": shown, "time": run.wall, "secs": round(run.seconds()), "state": run.state,
                 "code": run.code, "tool": req["tool"], "sub": list(req.get("sub") or []), "saved": req.get("saved"),
@@ -203,7 +218,8 @@ class Results:
             safe = re.sub(r"[^\w-]+", "-", run.title)[:30].strip("-") or "run"
             name = f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(run.wall))}-{safe}-{run.id}.txt"
             item["file"] = name
-            with open(os.path.join(self.folder, name), "w", encoding="utf-8") as fh:
+            # (a file name from an old stick may not be valid text)
+            with open(os.path.join(self.folder, name), "w", encoding="utf-8", errors="backslashreplace") as fh:
                 fh.write(head + text)
             _private(os.path.join(self.folder, name))
             items = [item] + [x for x in self._load() if x["file"] != name]

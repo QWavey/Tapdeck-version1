@@ -3,7 +3,7 @@ import re
 import tkinter as tk
 
 from .keynav import type_into
-from .ui import Button, Key
+from .ui import Button, Key, arm
 
 
 def stepped(text, by):
@@ -67,6 +67,7 @@ class NumberPad:
             self.entry.bind(seq, lambda e, by=by: (self.step(by), "break")[1])
         self.entry.focus_set()
         self.entry.icursor("end")
+        arm(ov)
 
     @staticmethod
     def put(pad, r, c, key, rows=1):

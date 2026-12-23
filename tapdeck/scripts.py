@@ -24,6 +24,7 @@ _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # the shell needs these itself: an answer with such a name is only passed as an argument
 NOT_AS_VARIABLE = {"PATH", "HOME", "USER", "SHELL", "PWD", "IFS", "TERM", "LANG", "TMPDIR", "BASH_ENV", "ENV", "LD_PRELOAD",
                    "LD_LIBRARY_PATH", "PYTHONPATH"}
+ROOT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 _TYPES = {"text": "text", "string": "text", "number": "number", "int": "number", "file": "file", "folder": "folder",
           "dir": "folder", "directory": "folder", "interface": "iface", "iface": "iface", "network": "iface", "yes/no": "switch",
           "yesno": "switch", "bool": "switch", "switch": "switch", "on/off": "switch", "password": "password", "secret": "password"}
@@ -146,6 +147,8 @@ def command(spec, values, hide=True, root=False):
         args.append(shlex.quote(v))
     extra = cliform.typed_line(values.get(cliform.EXTRA) or "")
     args += [extra] if extra else []
+    if root and not hide:           # sudo has a search path of its own, without the folder where tapdeck-ui is
+        env += ["env", "PATH=" + shlex.quote(ROOT_PATH + ":" + os.path.expanduser("~/.local/bin"))]
     sudo = ["sudo"] + ([f"--preserve-env={','.join(names)}"] if names and not hide else []) if root else []
     return " ".join(sudo + env + [shlex.quote(spec["script"])] + args)
 
