@@ -757,6 +757,7 @@ class Tapdeck(MainPages):
                                                             name if isinstance(name, str) else None)
             except tk.TclError:
                 pass
+        before = list(self.stack)
         if reset:
             self.stack = []
             self._back_hint = {}
@@ -783,7 +784,16 @@ class Tapdeck(MainPages):
         self._page_token = None
         self.current_page = None        # pages with async work set this again
         self.sliding_in = bool(old is not None and direction and anim.ENABLED)   # heavy pages wait for it
-        getattr(self, "page_" + page)(**kw)
+        try:
+            getattr(self, "page_" + page)(**kw)
+        except Exception:                # a page with a bug: the one before comes back
+            if old is not None and old.winfo_exists() and self.body is new:
+                clip.destroy()
+                self.body, self.stack = old, before
+                self.toast("That page could not be opened")
+                if before and before[-1][0] != page:
+                    self.root.after_idle(self.refresh)       # (drawn anew: its clocks and lists run again)
+            raise                        # (into the log)
         nav_active = {"home": "home", "search": "search", "system": "sys", "terminal": "term"}.get(
             page, "sys" if page.startswith("sys_") or page in ("setup", "diag", "display") else None)
         self._build_nav(nav_active)

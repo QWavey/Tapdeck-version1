@@ -25,6 +25,7 @@ NOT_APPS = {"tapdeck", "xfce4-panel", "xfdesktop", "plasmashell", "desktop_windo
 NOT_WINDOWS = re.compile(r"_TYPE_(DESKTOP|DOCK|TOOLBAR|MENU|SPLASH|NOTIFICATION|TOOLTIP|POPUP_MENU|DROPDOWN_MENU)\b"
                          r"|_STATE_SKIP_TASKBAR\b")
 LOGIN_FIRST = "Windows of other apps show up here after you log out and in once."
+SWITCH_ON = "To see other apps here, switch on “Block the desktop's edge swipes” (System → Startup → Advanced)."
 NOT_KNOWN = "This desktop doesn't tell Tapdeck which windows are open."
 
 
@@ -50,7 +51,10 @@ def listing():
         found = parse_kiosk(run_user(KIOSK[:-1] + [KIOSK[-1] + "Windows"], timeout=8))
         if found is None and os.environ.get("XDG_SESSION_TYPE") == "x11":
             found = _x11_list()
-        return found, "" if found is not None else LOGIN_FIRST
+        if found is None:
+            rc, out = run_user(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], timeout=8)
+            return None, SWITCH_ON if rc == 0 and "tapdeck-kiosk@tapdeck" not in out else LOGIN_FIRST
+        return found, ""
     if way == "x11":
         found = _x11_list()
         if found is None:

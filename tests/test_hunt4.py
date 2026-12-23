@@ -22,6 +22,32 @@ except Exception:
 
 
 class NoWindowTests(unittest.TestCase):
+    def test_no_name_is_used_that_nobody_defines(self):
+        """A forgotten import shows only when its line runs, maybe first on the device."""
+        import ast
+        import builtins
+        import glob
+        folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tapdeck")
+        bad = []
+        for path in glob.glob(os.path.join(folder, "*.py")):
+            with open(path, encoding="utf-8") as fh:
+                nodes = list(ast.walk(ast.parse(fh.read())))
+            names = set(dir(builtins)) | {"__file__", "__name__"}
+            for n in nodes:
+                if isinstance(n, (ast.Import, ast.ImportFrom)):
+                    names |= {(a.asname or a.name).split(".")[0] for a in n.names}
+                elif isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+                    names.add(n.name)
+                elif isinstance(n, ast.arg):
+                    names.add(n.arg)
+                elif isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+                    names.add(n.id)
+                elif isinstance(n, ast.ExceptHandler) and n.name:
+                    names.add(n.name)
+            bad += [f"{os.path.basename(path)}:{n.lineno} {n.id}" for n in nodes
+                    if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in names]
+        self.assertEqual(bad, [])
+
     def test_a_setting_that_could_not_be_given_back_is_tried_again(self):
         g = guard.Guard.__new__(guard.Guard)
         g.proc, g.before, g.after, g.inhibit = object(), {"a": ["one"], "b": ["two"]}, [], None
@@ -153,6 +179,22 @@ class WindowBugTests(unittest.TestCase):
                 app._aside = app._aside_cover = True
                 app.cover._hand_over(([{"id": i, "minimized": False} for i in ids], ""))
         self.assertEqual(did, ["k:1", "x:7"])
+
+    def test_a_page_with_a_bug_does_not_stay_on_top(self):
+        app = self.app
+        app.go("home", reset=True)
+        self.pump(0.3)
+
+        def broken():
+            raise ValueError("bug")
+        app.page_broken = broken
+        with self.assertRaises(ValueError):
+            app.go("broken")
+        self.assertEqual([p for p, _ in app.stack], ["home"])
+        self.pump(0.3)
+        app.go("sys_about")
+        self.until(lambda: len(app.stage.winfo_children()) == 1, "only the new page is left")
+        self.assertEqual(app.stack[-1][0], "sys_about")
 
     def test_swipe_that_ends_on_a_banner(self):
         from tapdeck.ui import Pressable

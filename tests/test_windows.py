@@ -87,7 +87,7 @@ class ListTests(unittest.TestCase):
         (found, note), calls = self.ask("GNOME", "wayland", (1, "no such object"))
         self.assertIsNone(found)
         self.assertIn("log out", note)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 2)              # (and whether the extension is switched on)
         self.assertIn("wmctrl", self.ask("XFCE", "x11", (0, ""), tools=())[0][1])
         self.assertEqual(self.ask("KDE", "wayland", (0, "([],)"))[0], (None, windows.NOT_KNOWN))
         self.assertEqual(self.ask("sway", "wayland", (0, ""))[0], (None, windows.NOT_KNOWN))

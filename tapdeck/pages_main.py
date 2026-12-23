@@ -884,17 +884,22 @@ class MainPages(FormMixin, MissingMixin):
                       'GNOME, with "Stay on top" on. Off: only a small gold bar at the bottom edge; tap it to get back to Tapdeck',
                       self.s["bars_in_apps"], lambda on: self.s.set("bars_in_apps", on),
                       font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
-        SwitchRow(body, p, "Shift+Enter shows open windows",
-                  "on GNOME in every app. Off: apps get this key (a new line in chats)",
-                  self.s["shift_enter"], lambda on: self.s.set("shift_enter", on),
-                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
+        keys_row = SwitchRow(body, p, "Shift+Enter shows open windows",
+                             "on GNOME in every app. Off: apps get this key (a new line in chats)",
+                             self.s["shift_enter"], lambda on: self.s.set("shift_enter", on),
+                             font=self.f_bold, small=self.f_small)
+        keys_row.pack(fill="x", pady=(0, 6))
 
         def edge_known(st):
             if isinstance(st, dict) and self._edge_row.winfo_exists():
                 self._edge_row.switch.set(st["on"], animate=False)
                 if not st["desktop"]:
                     self._edge_row.set_sub("only for GNOME and KDE")
-                elif st.get("note"):
+                elif st["desktop"] == "gnome" and not st["on"]:
+                    keys_row.set_sub("in Tapdeck; in other apps too with the edge swipes above blocked")
+                elif st["desktop"] == "gnome" and any(x in (st.get("note") or "") for x in ("next login", "log out")):
+                    keys_row.set_sub("in Tapdeck; in other apps after your next login")
+                if st["desktop"] and st.get("note"):
                     self._edge_row.set_sub("GNOME extension, also hides the bars: " + st["note"])
         if self.preview:
             edge_known({"desktop": "gnome", "on": MainPages.preview_edge})
