@@ -1324,8 +1324,7 @@ class MainPages(FormMixin, MissingMixin):
         from .app import APP_NAME, VERSION
         self.header("About")
         p = self.pal
-        f = tk.Frame(self.body, bg=p["bg"])
-        f.pack(fill="both", expand=True, padx=16)
+        f = self.scroll().inner                 # (large text is longer than the page)
         text = (f"{APP_NAME} {VERSION}{'  (preview mode, sample data)' if self.preview else ''}\n\n"
                 "Touch launcher for the Waveshare PocketTerm35.\n"
                 "If Tapdeck ever hangs: press Ctrl+Alt+R to restart it.\n"
@@ -1342,7 +1341,7 @@ class MainPages(FormMixin, MissingMixin):
         Button(row, p, "Setup wizard", icon="star", font=self.f_bold, height=56, width=200,
                command=self.welcome).pack(side="left", expand=True, fill="x", padx=(8, 0))
         tk.Label(f, text=text, bg=p["bg"], fg=p["fg"], font=self.f_body, justify="left", anchor="nw",
-                 wraplength=600).pack(fill="both", expand=True)
+                 wraplength=590).pack(fill="x", padx=6, pady=(0, 10))
 
     def page_setup(self):
         setupwrap.page(self)
