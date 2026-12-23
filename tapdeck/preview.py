@@ -494,6 +494,21 @@ class PreviewAudio:
         return True, ""
 
 
+class PreviewPackages:
+    """Update → Packages with made-up versions; installing only waits (PreviewRoot)."""
+    LIST = [("curl", "8.17.0-3", "8.16.0-2"), ("firefox-esr", "140.6.0esr-1", "140.5.0esr-1"), ("gimp", "3.0.6-2", "3.0.4-6"),
+            ("libc6", "2.42-9", "2.42-7"), ("linux-image-rpi-2712", "1:6.18.2-1+rpt1", "1:6.12.47-1+rpt1"),
+            ("network-manager", "1.54.3-1", "1.54.2-2"), ("openssh-client", "1:10.2p1-4", "1:10.2p1-2"),
+            ("openssl", "3.6.1-1", "3.6.0-2"), ("python3.13", "3.13.11-1", "3.13.9-1"), ("vlc", "3.0.22-1", "3.0.21-10")]
+
+    def upgradable(self):
+        time.sleep(0.4)
+        return list(self.LIST)
+
+    def details(self, name):
+        return {"text": "Sample description of " + name, "size": "3.4 MB"}
+
+
 class PreviewSelfUpdate:
     """Pretends a newer release exists; installing only waits."""
     UpdateError = Exception

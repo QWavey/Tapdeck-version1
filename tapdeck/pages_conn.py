@@ -905,6 +905,14 @@ dpkg -i key.deb
 """
 
 
+def chain(s):
+    """The commands behind "Update now", in the order they run. (apt's full-upgrade and dist-upgrade are the
+    same thing, so it runs once.)"""
+    return (["sudo apt update", "sudo apt full-upgrade -y" if s["upd_full"] else "sudo apt upgrade -y"]
+            + (["sudo apt autoremove -y"] if s["upd_autoremove"] else []) + (["sudo apt clean"] if s["upd_clean"] else [])
+            + ["sudo reboot (only if the update needs it" + (")" if s["upd_reboot"] else "; it asks first)")])
+
+
 class UpdatePage:
     """Simple: one Update button (and Check). Advanced: upgrade mode, autoremove, clean, repair."""
 
@@ -972,8 +980,7 @@ class UpdatePage:
             elif job is None:
                 _card(app, self.box, "update", "Ready to update",
                       [f"Last update: {last}" if last else "Not updated from Tapdeck yet",
-                       "Update now does everything: apt update, full-upgrade, autoremove, clean. "
-                       "In the background, no terminal."])
+                       "Update now runs all the commands below, one after the other."])
             else:
                 ok = job.state == "done"
                 took = int((job.finished or time.time()) - job.started)
@@ -989,7 +996,9 @@ class UpdatePage:
                     Button(self.box, p, fix[0], icon=fix[1], kind="primary", font=app.f_bold, height=60, width=400,
                            command=fix[2]).pack(fill="x", pady=(8, 0))
                 if ok and job.kind == "check" and job.upgradable:
-                    self._upgradable_list(job.upgradable)
+                    Button(self.box, p, f"See {len(job.upgradable)} packages: old and new version, install one by one",
+                           icon="doc", kind="primary", font=app.f_bold, height=60, width=400,
+                           command=lambda: app.go("packages", items=list(job.upgradable))).pack(fill="x", pady=(8, 0))
             fix_shown = job is not None and job.state == "failed" and getattr(job, "problem", None) in ("offline", "repair", "key")
             Button(self.box, p, "Update now", icon="update",
                    kind="normal" if (self.online is False or fix_shown) else "primary",
@@ -997,8 +1006,10 @@ class UpdatePage:
                    command=lambda: self.start("update")).pack(fill="x", pady=(8, 0))
             row = tk.Frame(self.box, bg=p["bg"])
             row.pack(fill="x", pady=(8, 0))
-            Button(row, p, "Only check (show list)", icon="search", font=app.f_bold, height=56, width=240,
+            Button(row, p, "Only check", icon="search", font=app.f_bold, height=56, width=150,
                    command=lambda: self.start("check")).pack(side="left", expand=True, fill="x", padx=(0, 6))
+            Button(row, p, "Packages", icon="doc", font=app.f_bold, height=56, width=150,
+                   command=lambda: app.go("packages")).pack(side="left", expand=True, fill="x", padx=(0, 6 if job else 0))
             if job is not None:
                 Button(row, p, "Hide details" if self.show_log else "Show details", font=app.f_bold, height=56,
                        width=200, command=self.toggle_log).pack(side="left", expand=True, fill="x")
@@ -1023,6 +1034,12 @@ class UpdatePage:
             self.log.see("end")
             self.log.configure(state="disabled")
         if job is None or job.state != "running":
+            app._section(self.box, "What “Update now” runs")
+            box = tk.Frame(self.box, bg=p["bar"], padx=12, pady=8)
+            box.pack(fill="x", pady=(0, 6))
+            for i, cmd in enumerate(chain(app.s), 1):
+                tk.Label(box, text=f"{i}  {cmd}", bg=p["bar"], fg=p["fg"], font=("DejaVu Sans Mono", app.f_small[1]),
+                         anchor="w").pack(fill="x")
             from . import __version__
             app._section(self.box, f"Tapdeck app · version {__version__}")
             latest = app.s["tapdeck_latest"]
@@ -1041,20 +1058,6 @@ class UpdatePage:
         if job is not None and self._on_change not in job.listeners:
             job.listeners.append(self._on_change)
 
-    def _upgradable_list(self, items):
-        app, p = self.app, self.app.pal
-        lst = tk.Frame(self.box, bg=p["tile"], padx=12, pady=6)
-        lst.pack(fill="x", pady=(0, 4))
-        for name, new, old in items[:25]:
-            r = tk.Frame(lst, bg=p["tile"])
-            r.pack(fill="x")
-            tk.Label(r, text=name, bg=p["tile"], fg=p["fg"], font=app.f_small, anchor="w").pack(side="left")
-            tk.Label(r, text=(f"{old} → " if old else "") + new, bg=p["tile"], fg=p["mut"], font=app.f_small,
-                     anchor="e").pack(side="right")
-        if len(items) > 25:
-            tk.Label(lst, text=f"… and {len(items) - 25} more", bg=p["tile"], fg=p["mut"], font=app.f_small,
-                     anchor="w").pack(fill="x")
-
     def _advanced(self, body):
         app, p = self.app, self.app.pal
         for key, title, sub in (("upd_full", "Full upgrade", "like apt full-upgrade; off = safe 'apt upgrade' "
@@ -1063,6 +1066,9 @@ class UpdatePage:
                                 ("upd_clean", "Clean the download cache", "apt clean; frees space on the SD card")):
             SwitchRow(body, p, title, sub, app.s[key], lambda v, k=key: app.s.set(k, v), font=app.f_bold,
                       small=app.f_small).pack(fill="x", pady=(0, 4))
+        SwitchRow(body, p, "Restart by itself when needed", "after an update that needs it, with 30 seconds to say no",
+                  app.s["upd_reboot"], lambda v: app.s.set("upd_reboot", v), font=app.f_bold,
+                  small=app.f_small).pack(fill="x", pady=(0, 4))
         Row(body, p, "Repair interrupted installs", "finishes half-installed packages and fixes dependencies (updates do this by themselves too)",
             icon="tool", font=app.f_bold, small=app.f_small, command=lambda: self.start("repair"),
             height=62, width=500).pack(fill="x", pady=(4, 0))

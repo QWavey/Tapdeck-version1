@@ -761,6 +761,10 @@ class MainPages(FormMixin):
         ProgressBar.is_away = self.is_away
         self.current_page = UpdatePage(self)
 
+    def page_packages(self, items=None):
+        from .pages_pkgs import PackagesPage
+        self.current_page = PackagesPage(self, items)
+
     # ------------------------------------------------------------ system
     def page_system(self):
         """Everything about the device and Tapdeck itself, in four groups of big squares."""

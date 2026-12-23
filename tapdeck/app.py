@@ -112,6 +112,7 @@ class Tapdeck(MainPages):
             self.files_backend = preview.PreviewFiles()
             self.audio = preview.PreviewAudio()
             self.selfupdate = preview.PreviewSelfUpdate()
+            self.packages = preview.PreviewPackages()
             self.startup = preview.PreviewStartup()
             self.cli = preview.PreviewCli()
 
@@ -1648,8 +1649,33 @@ class Tapdeck(MainPages):
             self.s.set("updates_available", len(job.upgradable or []))
         if not self.preview:
             self.s.set("update_seen", self._update_stamp())
+        if rc == 0 and job.kind == "update" and not when:
+            self.bg(self.reboot_required, lambda need: need is True and self._needs_reboot())
         self.toast(job.summary())
         self._draw_status()
+
+    def _needs_reboot(self):
+        """After an update that only works after a restart: ask, or (Advanced) do it by itself."""
+        if not self.s["upd_reboot"]:
+            self.notify("The update is done. A restart is needed to finish it.", "Restart", lambda: self._power("reboot"), seconds=20)
+            return
+        left = {"n": 30}
+        self.confirm("Restarting in 30 s", "The update needs a restart. Unsaved work in other apps is lost.", "Restart now",
+                     lambda: self._power("reboot"))
+        ov = self.overlay
+        title = next(w for w in ov.winfo_children()[0].winfo_children() if isinstance(w, tk.Label))
+
+        def tick():
+            if self.overlay is not ov:                    # Cancel, or something else came up: not now
+                return
+            left["n"] -= 1
+            if left["n"] <= 0:
+                self.close_overlay()
+                self._power("reboot")
+                return
+            title.configure(text=f"Restarting in {left['n']} s")
+            self.root.after(1000, tick)
+        self.root.after(1000, tick)
 
     @staticmethod
     def _update_stamp():
