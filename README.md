@@ -35,7 +35,7 @@ Every page shows the one or two things you usually want, as big buttons and swit
 Tapdeck also runs on phones and other upright screens (made for *PocketTerm OS*: X11 with Openbox, `XDG_CURRENT_DESKTOP=PTOS`).
 - **Full screen** by itself, higher keys and bottom bar, longer lists. Texts take their width from the window (540 px wide is enough).
 - **Power button**: press it and the screen goes off and is locked, press it again to unlock. **Hold it** for Shut down / Sleep / Reboot. (A phone is a device with a battery and without a keyboard.)
-- **Keyboard over other programs** (X11): a small button at the right edge opens Tapdeck's keyboard there. *Move* puts it to the other edge, the house leads back to Tapdeck. On by itself on PocketTerm OS, elsewhere in Look & feel. Needs `libxtst6`.
+- **Keyboard over other programs** (X11): a small button at the right edge opens Tapdeck's keyboard there. *Move* puts it to the other edge, the house leads back to Tapdeck. On by itself on PocketTerm OS, elsewhere in Look & feel. Needs `libxtst6`. On PocketTerm OS the button is always there: with the keyboard off or without the package it is the house itself.
 - **Camera hole and round corners**: the status bar keeps clear of what `/etc/ptos/screen.json` names, in pixels: `{"top": 48, "corner": 40, "hole": [30, 8, 40, 40]}` (height of the bar, radius, and x, y, width, height).
 - What the device doesn't have (fan, Raspberry Pi settings) is not shown.
 

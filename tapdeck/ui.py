@@ -832,7 +832,10 @@ KEY_LAYOUTS = {
     "lower": ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"],
     "upper": ["1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"],
     "sym": ["1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\",.<>/?\\|`~"],
+    "more": ["äöüß€§°µ£¥", "áàâãåæçéèê", "ëíìîïñóòôõ", "øœúùûýÿ"],
+    "MORE": ["ÄÖÜß€§°µ£¥", "ÁÀÂÃÅÆÇÉÈÊ", "ËÍÌÎÏÑÓÒÔÕ", "ØŒÚÙÛÝŸ"],
 }
+OTHER_CASE = {"lower": "upper", "upper": "lower", "more": "MORE", "MORE": "more"}
 
 
 def arm(widget, secs=0.4):
@@ -883,6 +886,7 @@ class Key(Button):
 class Keyboard(tk.Frame):
     """Full keyboard: letters, shift (twice = caps lock), symbols, backspace, space, enter.
     on_key(text) gets a character, or one of "\\b" (backspace) and "\\n" (enter)."""
+    more = staticmethod(lambda: False)      # set by the app: a page with äöü too? (there is no real keyboard)
 
     def __init__(self, master, pal, on_key, font=None, small=None, key_h=44, enter_label="Enter"):
         super().__init__(master, bg=pal["bar"])
@@ -915,6 +919,10 @@ class Keyboard(tk.Frame):
         fr.pack(fill="x", padx=3, pady=3)
         Key(fr, p, "abc" if sym else "#+=", self._sym, sound="mod", now=False, font=self.small, height=h,
             width=80).pack(side="left", padx=2)
+        if self.more():
+            other = self.layout in ("more", "MORE")
+            Key(fr, p, "abc" if other else "äöü", lambda: self._page("lower" if other else "more"), sound="mod", now=False,
+                font=self.small, height=h, width=72).pack(side="left", padx=2)
         Key(fr, p, "space", lambda: self.on_key(" "), sound="space", font=self.small, height=h,
             width=200).pack(side="left", expand=True, fill="x", padx=2)
         # Enter often closes the dialog: only when the finger lifts, so the lift can't hit what is below
@@ -931,23 +939,23 @@ class Keyboard(tk.Frame):
                 b.redraw()
         if self.shift is not None:
             self.shift.text = "⇪" if self.caps else "⇧"
-            self.shift.kind = "primary" if self.layout == "upper" else "normal"
+            self.shift.kind = "primary" if self.layout in ("upper", "MORE") else "normal"
             self.shift.redraw()
 
     def _press(self, k):
         self.on_key(k)
-        if self.layout == "upper" and not self.caps and self.winfo_exists():  # one-shot shift, like a phone
-            self.layout = "lower"
+        if self.layout in ("upper", "MORE") and not self.caps and self.winfo_exists():  # one-shot shift, like a phone
+            self.layout = OTHER_CASE[self.layout]
             self._show_shift()
 
     def _shift(self):
         now = time.monotonic()
         if self.caps:
-            self.caps, self.layout = False, "lower"
-        elif self.layout == "upper" and now - self._shift_t < 0.45:
+            self.caps, self.layout = False, OTHER_CASE[self.layout]
+        elif self.layout in ("upper", "MORE") and now - self._shift_t < 0.45:
             self.caps = True                                  # tapped twice: caps lock
         else:
-            self.layout = "lower" if self.layout == "upper" else "upper"
+            self.layout = OTHER_CASE[self.layout]
         self._shift_t = now
         # the next tap on this key: the sound says what it will do
         self.shift.sound = "caps_off" if self.caps else "mod"
@@ -956,8 +964,10 @@ class Keyboard(tk.Frame):
             Pressable.tap_hook("caps_on")
 
     def _sym(self):
-        self.caps = False
-        self.layout = "lower" if self.layout == "sym" else "sym"
+        self._page("lower" if self.layout == "sym" else "sym")
+
+    def _page(self, layout):
+        self.caps, self.layout = False, layout
         self.render()
 
 

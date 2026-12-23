@@ -162,7 +162,11 @@ if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
              command -v scrot >/dev/null || WANT="$WANT scrot" ;;
   esac
   # the list of open windows; on Wayland the desktop is asked instead
-  [ "${XDG_SESSION_TYPE:-}" != x11 ] || command -v wmctrl >/dev/null || WANT="$WANT wmctrl"
+  # (started with startx the type is empty or "tty"); libxtst6: Tapdeck's keyboard over other programs
+  if [ "${XDG_SESSION_TYPE:-}" != wayland ]; then
+    command -v wmctrl >/dev/null || WANT="$WANT wmctrl"
+    need_pkg libxtst6
+  fi
   if [ -n "$WANT" ]; then
     echo
     info "Tapdeck itself is installed. It also uses these programs:$WANT"

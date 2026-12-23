@@ -59,6 +59,8 @@ class FilesPage:
         if mount:
             Button(top, p, "Eject", icon="power", command=lambda: self._eject(mount), kind="primary",
                    font=app.f_small, height=44, width=100).pack(side="right")
+        self.find_btn = Button(top, p, "", icon="search", command=self.ask_filter, font=app.f_small, height=44, width=56)
+        self.find_btn.pack(side="right", padx=(6, 0))
         tk.Label(top, text="Home" if self.path == self.home else _short(self.path, self.home), bg=p["bg"], fg=p["fg"], font=app.f_bold, anchor="w").pack(
             side="left", fill="x", expand=True, padx=10)
         for i, (label, ppath) in enumerate(fs.places()):
@@ -81,6 +83,7 @@ class FilesPage:
                    command=lambda: (setattr(app, "file_clip", None), app.refresh())).pack(side="left", padx=(6, 0))
         self.filter = ""
         self.filter_lbl = tk.Label(app.body, text="", bg=p["bg"], fg=p["ink"], font=app.f_bold, anchor="w")
+        self.filter_lbl.bind("<ButtonRelease-1>", lambda e: self.set_filter(""))
         self.area = app.scroll()
         self.render()
         if not pick:                             # what a copy left here when Tapdeck was killed (can be gigabytes)
@@ -124,22 +127,35 @@ class FilesPage:
                 return True
             if not self.filter:
                 return False                     # Backspace with no filter: normal Back
-            self.filter = self.filter[:-1]
+            self.set_filter(self.filter[:-1])
         elif e.keysym == "Escape" and self.filter:
-            self.filter = ""
+            self.set_filter("")
         elif e.char and len(e.char) == 1 and e.char.isprintable() and not (e.state & 0x4) \
                 and (self.filter or e.char != " "):            # Space alone still presses the marked row
-            self.filter += e.char
+            self.set_filter(self.filter + e.char)
         else:
             return False
+        return True
+
+    def ask_filter(self):
+        """The magnifier: the same without a real keyboard."""
         if self.filter:
-            self.filter_lbl.configure(text=f"Filter: {self.filter}   (Backspace deletes · Esc clears)")
+            self.set_filter("")
+            return
+        self.app.ask_text("Find in this folder", "A part of the name", ok_label="Find",
+                          on_submit=lambda t, d: (d.close(), self.set_filter(t.strip())))
+
+    def set_filter(self, text):
+        self.filter = text
+        self.find_btn.kind = "primary" if text else "normal"
+        self.find_btn.redraw()
+        if self.filter:
+            self.filter_lbl.configure(text=f"Filter: {self.filter}   (tap here or press Esc to end)")
             if not self.filter_lbl.winfo_ismapped():
                 self.filter_lbl.pack(fill="x", padx=14, before=self.area)
         else:
             self.filter_lbl.pack_forget()
         self.render()
-        return True
 
     def _paste(self):
         app = self.app
@@ -186,6 +202,9 @@ class FilesPage:
             entries = [e for e in entries if flt in e["name"].lower()]
             if not entries:
                 tk.Label(f, text="Nothing here matches the filter.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=12)
+        if entries and not self.picking:         # (nothing else says so)
+            tk.Label(f, text="Hold a file or folder for copy, move, rename and trash.", bg=p["bg"], fg=p["mut"], font=app.f_small,
+                     anchor="w").pack(fill="x", padx=4)
         self._rows_shown = 0
         self._entries = entries or []
         self._more_btn = None
@@ -221,7 +240,7 @@ class FilesPage:
             else:
                 self._more_btn.pack(fill="x", pady=4)
         elif len(self._entries) > MAX_ROWS:
-            tk.Label(f, text=f"Showing the first {MAX_ROWS} of {len(self._entries)} items: type to filter.",
+            tk.Label(f, text=f"Showing the first {MAX_ROWS} of {len(self._entries)} items: the magnifier finds the others.",
                      bg=p["bg"], fg=p["mut"], font=app.f_small).pack(pady=4, before=before) if before is not None \
                 else None
 
@@ -276,7 +295,8 @@ class FilesPage:
             "Type: folder" if e["dir"] else f"Size: {human_bytes(e['size'])} ({e['size']} bytes)",
             "Modified: " + time.strftime("%d %b %Y, %H:%M", time.localtime(e["mtime"]))]), [], close_label="Close")))
         acts.append(("Move to trash", "danger", lambda: app.confirm(
-            f"Move {e['name']} to the trash?", "You can restore it from the desktop's Trash.", "Move to trash",
+            f"Move {e['name']} to the trash?", "You find it again in .local/share/Trash/files in your home folder, with hidden "
+            "files shown." if app.ptos else "You can restore it from the desktop's Trash.", "Move to trash",
             lambda: self._trash(e), danger=True)))
         app.sheet(e["name"], "folder" if e["dir"] else human_bytes(e["size"]), acts)
 
@@ -293,6 +313,9 @@ class FilesPage:
         if self.app.preview:
             self.app.toast(f"Preview: {e['name']} would open in nano")
             return
+        if self.app.phone and self.app.term_usable():         # (its keys are there; another terminal may not be)
+            self.app.term_new(e["name"], "${EDITOR:-nano} " + shlex.quote(e["path"]), force=True)
+            return
         from . import terminal
         ok, msg = terminal.open_in_terminal(e["name"], "${EDITOR:-nano} " + shlex.quote(e["path"]),
                                             self.app.s["terminal"], "close")
@@ -301,6 +324,9 @@ class FilesPage:
     def _terminal_here(self, path):
         if self.app.preview:
             self.app.toast("Preview: a terminal would open here")
+            return
+        if self.app.phone and self.app.term_usable():
+            self.app.term_new("Shell", None, cwd=path, force=True)
             return
         from . import terminal
         ok, msg = terminal.open_in_terminal("Terminal", f"cd {shlex.quote(path)} && exec \"${{SHELL:-bash}}\" -l",

@@ -74,6 +74,7 @@ class Tapdeck(MainPages):
             root.after(3000, lambda: _sound.warm(self.s["tap_sound"]))
         from .cover import Cover
         self.cover = Cover(self)          # screen saver, lock screen, power button window
+        Keyboard.more = staticmethod(lambda: self.phone or (not self.preview and os.name == "posix" and not device.has_keyboard()))
         from .floatkeys import FloatKeys
         self.float_keys = FloatKeys(self)
         from .volume import VolumeBar
@@ -119,7 +120,7 @@ class Tapdeck(MainPages):
             root.after(600, self.welcome)
         elif last and last != __version__:
             root.after(900, lambda: self.whats_new(last))
-        elif not self.s["osk_asked"] and not self.preview and not self.ptos:
+        elif not self.s["osk_asked"] and not self.preview and not self.phone:       # (there it may be the only one)
             root.after(1500, self.ask_osk)
 
     def _setup_backends(self):
@@ -2036,6 +2037,7 @@ class TextDialog:
         top = tk.Frame(ov, bg=p["bar"])
         top.pack(fill="x", padx=10, pady=(8, 0))
         Button(top, p, "Cancel", command=self.cancel, font=app.f_bold, height=46, width=110, bg=p["bar"]).pack(side="left")
+        Button(top, p, "Paste", command=self.paste, font=app.f_small, height=46, width=80, bg=p["bar"]).pack(side="right")
         tk.Label(top, text=title, bg=p["bar"], fg=p["fg"], font=app.f_bold).pack(side="left", padx=12)
         tk.Label(ov, text=prompt, bg=p["bar"], fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", padx=14, pady=(8, 2))
         row = tk.Frame(ov, bg=p["bar"])
@@ -2079,6 +2081,17 @@ class TextDialog:
             return
         type_into(self.entry, k)
         self.msg.configure(text="")
+
+    def paste(self):
+        """What was copied, as one line (a copied token or command often ends with a line break)."""
+        try:
+            text = " ".join(self.app.root.clipboard_get().split("\n")).replace("\r", "").strip()
+        except tk.TclError:
+            text = ""
+        if text:
+            type_into(self.entry, text)
+        self.msg.configure(text="" if text else "Nothing is copied yet")
+        self.entry.focus_set()
 
     def toggle_show(self):
         shown = self.entry.cget("show") == ""

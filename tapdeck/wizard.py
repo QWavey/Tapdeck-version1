@@ -10,7 +10,7 @@ STEPS = ("hello", "look", "sound", "keyboard", "startup", "done")
 
 
 def run(app, i=0):
-    steps = [s for s in STEPS if s != "keyboard" or not app.ptos]       # (PocketTerm OS has no second one to ask about)
+    steps = [s for s in STEPS if s != "keyboard" or not app.phone]      # (a phone needs the other one, PocketTerm OS has none)
     p = app.pal
     ov = app._open_overlay()
 
@@ -23,16 +23,19 @@ def run(app, i=0):
     head = tk.Frame(box, bg=p["tile"])
     head.pack(fill="x")
     icon, title, text = {
-        "hello": ("az", "Welcome to Tapdeck", f"{'Three' if app.ptos else 'Four'} quick choices and you're set. "
+        "hello": ("az", "Welcome to Tapdeck", f"{'Three' if app.phone else 'Four'} quick choices and you're set. "
                                               "Everything can be changed later in System."),
         "look": ("palette", "Look", "Pick a theme and an accent colour."),
-        "sound": ("speaker", "Sounds", "A soft click when you tap or use the arrow keys."),
+        "sound": ("speaker", "Sounds", "A soft click when you tap" + ("." if app.phone else " or use the arrow keys.")),
         "keyboard": ("kbd", "On-screen keyboard", "Tapdeck has its own keyboard. The desktop's keyboard can pop up "
                                                   "over Tapdeck: keep it or turn it off?"),
         "startup": ("power", "Startup", "You still log in with user and password."),
-        "done": ("star", "All set", "Drag down from the top (or press ↑ on the top row) for quick settings. Hold an "
-                                    "app to favourite it." + (
-                                        "" if app.phone else " If Tapdeck ever hangs, press Ctrl+Alt+R: it restarts.")),
+        "done": ("star", "All set", "Drag down from the top" + ("" if app.phone else " (or press ↑ on the top row)") +
+                 " for quick settings. Hold an app to favourite it." + (
+                     " In other programs, the small button at the right edge " + (
+                         "opens the keyboard. The house on it leads back here." if app.float_keys.wanted() and
+                         app.float_keys.available() else "leads back here.") if app.ptos else
+                     "" if app.phone else " If Tapdeck ever hangs, press Ctrl+Alt+R: it restarts.")),
     }[key]
     cv = tk.Canvas(head, width=52, height=52, bg=p["tile"], highlightthickness=0)
     draw_icon(cv, icon, 2, 2, 48, p["ink"])

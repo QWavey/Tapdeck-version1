@@ -533,16 +533,124 @@ class PhoneTests(Phone):
         self.assertTrue(f.wanted(), "on by itself on PocketTerm OS")
         a.s.set("float_keys", "off")
         a.step_aside()
-        self.pump(0.2)
+        self.wait(lambda: f.kind == "home")                        # no keyboard, but there is always a way back
+        f.win.winfo_children()[0].command()
+        self.assertFalse(a._aside)
         self.assertIsNone(f.win)
         a.s.set("float_keys", "auto")
         with mock.patch.object(a, "ptos", False):
             self.assertFalse(f.wanted(), "off by default elsewhere")
+            a.step_aside()
+            self.pump(0.2)
+            self.assertIsNone(f.win, "other desktops have their own way back")
         for problem in (OSError("libXtst.so.6: cannot open"), AttributeError("XTestFakeKeyEvent")):
+            f._drop()
             f.make, f.keys = mock.Mock(side_effect=problem), None
             f.update()
-            self.assertIsNone(f.win)
+            self.assertEqual(f.kind, "home")
             self.assertFalse(f.available())
+
+    # ------------------------------------------------------------ everything by touch
+    def key(self, kb, text):
+        return next(k for k in self.all(kb) if isinstance(k, floatkeys.Key) and k.text == text)
+
+    def test_umlauts(self):
+        a, got = self.app, []
+        a.ask_text("Title", "Question", lambda t, d: got.append(t))
+        kb = [w for w in a.overlay.winfo_children() if isinstance(w, floatkeys.Keyboard)][0]
+        self.key(kb, "äöü").command()
+        for k in ("ä", "⇧", "ö", "ü", "€"):                        # Shift counts for one letter here too
+            self.key(kb, k if k != "ö" else "Ö").command()
+        self.key(kb, "abc").command()
+        self.key(kb, "x").command()
+        self.key(kb, "OK").command()
+        self.assertEqual(got, ["äÖü€x"])
+        a.close_overlay()
+        a.cover.show_lock()
+        try:
+            self.assertTrue(self.key(a.cover.win, "äöü"))
+        finally:
+            a.cover.unlock()
+        with mock.patch.object(a, "phone", False):                 # a real keyboard is there: as before
+            a.ask_text("Title", "Question", int)
+            self.assertNotIn("äöü", [getattr(w, "text", "") for w in self.all(a.overlay)])
+
+    def test_every_page_of_the_keyboard_fits_its_other_case(self):
+        from tapdeck.ui import KEY_LAYOUTS, OTHER_CASE
+        for a, b in OTHER_CASE.items():
+            self.assertEqual([len(r) for r in KEY_LAYOUTS[a]], [len(r) for r in KEY_LAYOUTS[b]])
+
+    def test_paste(self):
+        a, got = self.app, []
+        a.ask_text("Token", "Question", lambda t, d: got.append(t), initial="a")
+        paste = next(w for w in self.all(a.overlay) if getattr(w, "text", "") == "Paste")
+        with mock.patch.object(self.root, "clipboard_get", side_effect=tk.TclError):
+            paste.command()
+        self.assertIn("Nothing is copied yet", self.texts(a.overlay))
+        with mock.patch.object(self.root, "clipboard_get", lambda: "bc\r\nd\n"):
+            paste.command()
+        self.key(a.overlay, "OK").command()
+        self.assertEqual(got, ["abc d"])
+
+    def test_find_in_files_and_in_a_text(self):
+        from tapdeck.ui import Row
+        a = self.app
+        a.go("files", reset=True, direction=0)
+        page = a.current_page
+        rows = lambda: [w.title for w in self.all(page.area.inner) if isinstance(w, Row)]  # noqa: E731
+        everything = rows()
+        self.assertIn("Hold a file or folder", self.texts(a.body))
+        page.find_btn.command()
+        for k in "down":
+            self.key(a.overlay, k).command()
+        self.key(a.overlay, "Find").command()
+        self.assertEqual(rows(), ["Downloads"])
+        self.assertIn("tap here", page.filter_lbl.cget("text"))
+        self.wait(page.filter_lbl.winfo_ismapped)
+        page.filter_lbl.event_generate("<ButtonRelease-1>")
+        self.assertEqual(rows(), everything)
+        with tempfile.TemporaryDirectory() as d:
+            write(d, {"a.txt": "one two\nthree Two\n"})
+            a.go("viewer", path=os.path.join(d, "a.txt"), direction=0)
+            page = a.current_page
+            page.find_btn.command()
+            for k in "two":
+                self.key(a.overlay, k).command()
+            self.key(a.overlay, "Find").command()
+            self.assertEqual((page.hits, page.hit_i), (["1.4", "2.6"], 0))
+            self.wait(page.find_lbl.winfo_ismapped)
+            page.find_lbl.event_generate("<ButtonRelease-1>")
+            self.assertEqual(page.hit_i, 1)
+            page.find_btn.command()
+            self.assertEqual((page.query, page.hits), ("", []))
+            a.go("home", reset=True, direction=0)
+
+    def test_nano_and_shell_open_here(self):
+        a = self.app
+        a.go("files", reset=True, direction=0)
+        page, opened = a.current_page, []
+        with mock.patch.object(a, "preview", False), mock.patch.object(a, "term_usable", lambda: True), \
+                mock.patch.object(a, "term_new", lambda *args, **kw: opened.append((args, kw))):
+            page._edit({"name": "a b", "path": "/x/a b"})
+            page._terminal_here("/x")
+        self.assertEqual(opened, [(("a b", "${EDITOR:-nano} '/x/a b'"), {"force": True}),
+                                  (("Shell", None), {"cwd": "/x", "force": True})])
+
+    def test_no_questions_and_words_for_a_keyboard(self):
+        a = self.app
+        a.go("sys_power", reset=True, direction=0)
+        text = self.texts(a.body)
+        self.assertIn("Restart Tapdeck", text)
+        self.assertNotIn("Quit", text)
+        self.assertNotIn("Keyboard shortcuts", [x[1] for x in a.search_actions("keyboard")])
+        with mock.patch.object(a, "ptos", False):                  # a phone with another system: its keyboard stays
+            seen = []
+            for i in range(5):
+                a.welcome(i)
+                seen.append(self.texts(a.overlay))
+        self.assertNotIn("On-screen keyboard", " ".join(seen))
+        for word in ("arrow", "↑", "Ctrl"):
+            self.assertNotIn(word, " ".join(seen))
 
     # ------------------------------------------------------------ height
     def test_height_is_used(self):

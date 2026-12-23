@@ -1,9 +1,10 @@
 """Tapdeck's on-screen keyboard over other programs (X11), for a device without a real one.
 
-While another program is in front, a small button waits at the right edge; it opens the keyboard. Both are
+While another program is in front, a small button waits at the right edge; it opens the keyboard, and the house
+on it leads back to Tapdeck. On PocketTerm OS that is the only way back by touch: with the keyboard switched off
+(or impossible) the button itself is the house. Both are
 windows the window manager leaves alone (override-redirect), so a tap on them never takes the focus from the
-program below. The keys go there through XTEST, a part of X11 for exactly this. Without its library
-(libxtst6) there is no button."""
+program below. The keys go there through XTEST, a part of X11 for exactly this (library: libxtst6)."""
 import ctypes
 import os
 import tkinter as tk
@@ -130,15 +131,15 @@ class XKeys:
 class _Tab(Pressable):
     """The small button. It can be pushed up and down when it lies over something."""
 
-    def __init__(self, master, owner):
-        self.pal, self.owner, self.from_y = owner.app.pal, owner, None
-        super().__init__(master, command=owner.open, width=BUTTON, height=BUTTON, bg=owner.app.pal["bar"])
+    def __init__(self, master, owner, icon, command):
+        self.pal, self.owner, self.icon, self.from_y = owner.app.pal, owner, icon, None
+        super().__init__(master, command=command, width=BUTTON, height=BUTTON, bg=owner.app.pal["bar"])
         self.bind("<B1-Motion>", self._drag, add="+")
 
     def draw(self, pressed):
         p, w, h = self.pal, self.winfo_width(), self.winfo_height()
         round_rect(self, 1, 1, w - 2, h - 2, 14, fill=p["acc"] if pressed else p["tile2"], outline=p["acc"], width=2)
-        draw_icon(self, "kbd", w * 0.2, h * 0.2, w * 0.6, p["on_acc"] if pressed else p["fg"])
+        draw_icon(self, self.icon, w * 0.2, h * 0.2, w * 0.6, p["on_acc"] if pressed else p["fg"])
 
     def _down(self, e):
         self.from_y = (e.y_root, self.owner.y)
@@ -155,7 +156,7 @@ class FloatKeys:
     def __init__(self, app, keys=XKeys):
         self.app, self.make = app, keys
         self.keys = None                 # the way to the other programs, made when it is needed first
-        self.win, self.kind = None, None                   # None | "button" | "keys"
+        self.win, self.kind = None, None                   # None | "button" | "home" | "keys"
         self.y = None                    # where the button was pushed to
         self.top = False                 # the keyboard lies at the upper edge (you type at the lower one)
         self.ctrl = False
@@ -169,19 +170,20 @@ class FloatKeys:
             try:
                 self.keys = self.make() if self.make is not XKeys or usable() else False
             except (OSError, AttributeError):
-                self.keys = False                          # no libXtst: like on the PocketTerm, without a button
+                self.keys = False                          # no libXtst
         return bool(self.keys)
 
     def update(self):
         """The button is there only while another program is in front."""
         app = self.app
         away = getattr(app, "_aside", False) or not getattr(app, "_focused", True)
-        show = self.wanted() and away and not app.cover.open() and \
-            not getattr(app, "_closing", False) and self.available()
-        if not show:
+        kind = None
+        if away and not app.cover.open() and not getattr(app, "_closing", False):
+            kind = "button" if self.wanted() and self.available() else "home" if app.ptos else None
+        if kind is None:
             self._drop()
         elif self.win is None or not self.win.winfo_exists():
-            self._button()
+            self._button(kind)
 
     def owns(self, widget):
         return self.win is not None and (str(widget) + ".").startswith(str(self.win) + ".")
@@ -224,9 +226,9 @@ class FloatKeys:
             return root.winfo_width(), root.winfo_height()       # (Tk does not learn that the screen was turned)
         return root.winfo_screenwidth(), root.winfo_screenheight()
 
-    def _button(self):
-        win = self._window("button")
-        _Tab(win, self).pack()
+    def _button(self, kind="button"):
+        win = self._window(kind)
+        (_Tab(win, self, "home", self._home) if kind == "home" else _Tab(win, self, "kbd", self.open)).pack()
         self.move(self.y if self.y is not None else self._screen()[1] * 0.6)
 
     def move(self, y):

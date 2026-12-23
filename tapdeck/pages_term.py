@@ -135,7 +135,7 @@ class TerminalPage:
         self.row.pack(fill="x", padx=2, pady=2)
         self.mods = {}
         for label, key in KEYROW:
-            b = Button(self.row, p, label, font=a.f_small, height=38, width=44, bg=CHROME,
+            b = Button(self.row, p, label, font=a.f_small, height=a.key_h(38), width=44, bg=CHROME,
                        command=lambda k=key: self._softkey(k))
             b.sound = "nav" if key in term.ARROWS else ("key" if len(key) == 1 else "mod")
             b.pack(side="left", expand=True, fill="x", padx=1)
@@ -196,6 +196,8 @@ class TerminalPage:
                     req.job = None               # a part of them is there: choose from the rest
                 a.go("missing", req=req)
             acts.append(("Install what it misses", "normal", offer))
+        if s is not None and a.phone:            # (otherwise only by holding the tab, and nothing says so)
+            acts.append(("Rename or restart this tab…", "normal", lambda: self._tab_menu(s)))
         if s is not None:
             acts.append(("Close tab", "danger", lambda: a.term_close(s)))
         a.sheet("Terminal", "Apps from the menu open here. “Open this in the desktop's terminal” opens a normal one.", acts)
