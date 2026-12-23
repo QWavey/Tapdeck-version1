@@ -481,6 +481,27 @@ class PreviewAudio:
         return True, ""
 
 
+class PreviewWindows:
+    """Stands in for windows.py."""
+
+    def __init__(self):
+        from .windows import _window
+        self.open = [
+            _window(1, "Kali Docs: Raspberry Pi 5 — Firefox ESR", "firefox-esr", "firefox.desktop"),
+            _window(2, "holiday-2026.xcf [RGB, 1 layer] 1920x1080 – GIMP", "Gimp", "gimp.desktop"),
+            _window(3, "handshake.pcapng", "Wireshark", "wireshark.desktop", minimized=True)]
+
+    def listing(self):
+        return list(self.open), ""
+
+    def activate(self, win):
+        return win in self.open
+
+    def close(self, win):
+        self.open = [w for w in self.open if w != win]
+        return True
+
+
 class PreviewSelfUpdate:
     """Pretends a newer release exists; installing only waits."""
     UpdateError = Exception

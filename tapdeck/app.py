@@ -10,7 +10,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
-from . import anim, appicons, bt, catalog, monitor, net, privileged, screen, session, sysinfo
+from . import anim, appicons, bt, catalog, monitor, net, privileged, screen, session, switcher, sysinfo, windows
 from .pages_main import MainPages
 from .keynav import type_into
 from .settings import TEXT_SCALE, Settings
@@ -50,6 +50,9 @@ class Tapdeck(MainPages):
         root.minsize(480, 360)
         self._geometry()
         Pressable.gestures = Gestures(root)
+        Pressable.gestures.rise = (lambda w: f"{w}.".startswith(f"{self.nav}."), self.open_windows)
+        root.bind("<Delete>", lambda e: switcher.on_delete(self))
+        root.bind("<FocusIn>", self._windows_asked, add="+")
         # Esc: a page may use it first (clear the Files filter / viewer search), otherwise Back
         root.bind("<Escape>", lambda e: "break" if self.terminal_key(e) or self.page_key(e) else self.back())
         root.bind("<Key>", self._key)
@@ -112,7 +115,7 @@ class Tapdeck(MainPages):
             self.selfupdate = preview.PreviewSelfUpdate()
             self.startup = preview.PreviewStartup()
             self.cli = preview.PreviewCli()
-
+            self.windows = preview.PreviewWindows()
             self.net = preview.PreviewNet()
             self.bt = preview.PreviewBt()
             self.root_runner = preview.PreviewRoot(self.root, self.net)
@@ -123,6 +126,7 @@ class Tapdeck(MainPages):
             self.net, self.bt, self.screen = net, bt, screen
             self.monitor = monitor.Backend()
             self.session = session
+            self.windows = windows
             from . import audio, files
             self.files_backend = files
             self.audio = audio
@@ -154,14 +158,22 @@ class Tapdeck(MainPages):
             self._bars_job = self.root.after(1500, self._desktop_bars)
 
     def _desktop_bars(self):
-        """On-top mode also takes the desktop's own bars away (and gives them back)."""
+        """In full screen the desktop's own bars go away (and come back with a window). KDE and XFCE: in
+        on-top mode."""
         self._bars_job = None
         if getattr(self, "_bars_busy", False):      # switched again meanwhile: once more afterwards
             self._bars_again = True
             return
         self._bars_busy, self._bars_again = True, False
         from . import startup
-        on, owner = self.s["on_top"], self.s["kiosk"]
+        on, owner, full = self.s["on_top"], self.s["kiosk"], self._want_full
+
+        def work():
+            res = startup.follow_on_top(on, owner, full)
+            if getattr(self, "guard", None):
+                with self._guard_lock:
+                    startup.follow_guarded(self.guard, on, full, res[0])
+            return res
 
         def done(res):
             self._bars_busy = False
@@ -175,7 +187,7 @@ class Tapdeck(MainPages):
                     self.toast(res[1][:100])
             if self._bars_again:
                 self._desktop_bars()
-        self.bg(lambda: startup.follow_on_top(on, owner), done)
+        self.bg(work, done)
 
     def step_aside(self):
         """An app was opened: let its window be seen (Tapdeck goes below until you come back)."""
@@ -214,6 +226,27 @@ class Tapdeck(MainPages):
                 self.root.attributes("-topmost", True)
             except tk.TclError:
                 pass
+
+    def come_front(self):
+        """Back from an app at once, not only when its window had time to open."""
+        self._aside_until, self._left = 0, True
+        self._regain_top()
+        try:
+            self.root.lift()
+        except tk.TclError:
+            pass
+
+    def open_windows(self):
+        """Swipe up from the bottom bar: what is running (switcher.py)."""
+        if self.overlay is None:
+            switcher.toggle(self)
+
+    def _windows_asked(self, e=None):
+        """The GNOME extension brought us to the front because you want to see what is running."""
+        if not self.preview and switcher.asked():
+            self.come_front()
+            if getattr(self.overlay, "switcher", None) is None:
+                switcher.toggle(self, keys=True)
 
     def _has_focus(self):
         try:
@@ -424,6 +457,8 @@ class Tapdeck(MainPages):
             self.nav.columnconfigure(i, weight=1, uniform="nav")
             self._nav_btns[icon] = b
         self.nav.rowconfigure(0, weight=1)
+        # a small handle: from here you can swipe up (switcher.py)
+        tk.Frame(self.nav, bg=self.pal["line"]).place(relx=0.5, y=2, anchor="n", width=48, height=3)
 
     # ------------------------------------------------------------ status bar
     def _tick_status(self):
@@ -1376,6 +1411,7 @@ class Tapdeck(MainPages):
         dog = getattr(self, "_dog", None)
         if dog:
             dog.beat()
+        self._windows_asked()                # (in case the focus was here already)
         self.root.after(1000, self._beat)
 
     def _hung(self):
@@ -1522,6 +1558,8 @@ class Tapdeck(MainPages):
         self.touched()
         if not self.cover.allows(e.widget):
             self.cover.hold(focus=True)          # something that opened under it took the keyboard
+            return "break"
+        if switcher.on_key(self, e):
             return "break"
         from . import sound
         now = time.monotonic()

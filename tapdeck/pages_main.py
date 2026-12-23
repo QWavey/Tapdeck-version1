@@ -511,6 +511,7 @@ class MainPages(FormMixin):
         ("screenshot screen shot capture picture", "Take a screenshot", "saved to Pictures", "image", "shot", ()),
         ("favourites favorites star", "Favourites", "starred and recent apps", "star", "go", ("favourites",)),
         ("autostart login startup boot", "Start Tapdeck at login", "System page switch", "sys", "go", ("system",)),
+        ("windows running tasks switch close open apps", "Running", "open windows and terminal tabs", "windows", "windows", ()),
         ("shortcuts keys keyboard combo ctrl alt", "Keyboard shortcuts", "all keys at a glance", "kbd", "keys", ()),
     ]
 
@@ -546,6 +547,8 @@ class MainPages(FormMixin):
             self.welcome()
         elif kind == "keys":
             self.show_shortcuts()
+        elif kind == "windows":
+            self.open_windows()
         elif kind == "news":
             from . import __version__
             major, minor = (int(x) for x in __version__.split(".")[:2])
@@ -727,6 +730,7 @@ class MainPages(FormMixin):
         ("Arrow keys", "move between tiles and buttons"),
         ("↑ on the top row / ↓", "open / close quick settings"),
         ("Enter or Space", "press the marked tile or button"),
+        ("Shift+Enter", "all open windows; or swipe up from the bottom bar"),
         ("Backspace", "back · Esc closes dialogs"),
         ("Tab / Shift+Tab", "next / previous item"),
         ("Type letters", "search apps and settings"),
@@ -846,6 +850,10 @@ class MainPages(FormMixin):
                   "GNOME, in on-top mode. Off: only a gold pill at the bottom edge, which leads back here",
                   self.s["bars_in_apps"], lambda on: self.s.set("bars_in_apps", on),
                   font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
+        SwitchRow(body, p, "Shift+Enter shows open windows",
+                  "on GNOME in every app. Off: apps get this key (a new line in chats)",
+                  self.s["shift_enter"], lambda on: self.s.set("shift_enter", on),
+                  font=self.f_bold, small=self.f_small).pack(fill="x", pady=(0, 6))
 
         def edge_known(st):
             if isinstance(st, dict) and self._edge_row.winfo_exists():
@@ -897,6 +905,7 @@ class MainPages(FormMixin):
             ok, msg = res[0], str(res[1])       # (a failed call comes back with three parts)
             if ok and _st.on_gnome():
                 self.s.set("kiosk", "user" if on else "off")     # your choice: on-top mode leaves it alone
+                self._desktop_bars()                             # (the dock follows it)
             elif not ok and sw.winfo_exists():
                 sw.set(not on)
             self.toast(msg[:100])
@@ -1071,7 +1080,7 @@ class MainPages(FormMixin):
                   lambda v: self._set("columns", v), font=self.f_bold).pack(fill="x")
         self._section(f, "Full screen")
         Segmented(f, p, [("auto", "Auto"), ("on", "On"), ("off", "Window")], self.s["fullscreen"],
-                  lambda v: (self.s.set("fullscreen", v), self._geometry()), font=self.f_bold).pack(fill="x")
+                  lambda v: (self.s.set("fullscreen", v), self.apply_on_top()), font=self.f_bold).pack(fill="x")
         def build_tiles(body):
             tk.Label(body, text="All A–Z and System always stay.", bg=p["bg"], fg=p["mut"], font=self.f_small,
                      anchor="w").pack(fill="x", padx=4, pady=(4, 4))

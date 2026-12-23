@@ -58,6 +58,7 @@ DEFAULTS = {
     "term_font": 15,        # hidden while full screen
     "on_top": False,           # full screen above every other window (steps aside for launched apps)
     "bars_in_apps": False,     # GNOME: the desktop's bars are back while an app is in front of Tapdeck
+    "shift_enter": True,       # Shift+Enter shows the open windows (switcher.py), on GNOME from every app
     "kiosk": "",               # who switched the GNOME extension on: "" | on_top | user | off (see startup.py)
     "github_token": "",        # only needed while the repository is private and gh is not logged in
     "forms": [],               # saved command forms: {"name", "tool", "sub", "values", "root", "cwd"}

@@ -7,16 +7,21 @@
 //   app    an app is in front of Tapdeck: a small gold pill at the bottom edge leads back
 // A closed or crashed Tapdeck has no window, so it always ends in "away": nobody gets locked out.
 //
-// How much is hidden is up to Tapdeck's own settings file: "on_top" (stay on top of everything)
-// and "bars_in_apps" (keep the desktop's bars while an app is in front). Without on_top only the
-// touch swipes are off, and only while Tapdeck is in front.
+// In front of Tapdeck nothing of the shell ever shows, and Alt+Tab does nothing. The rest is up to
+// Tapdeck's own settings file: "on_top" (stay on top of everything) keeps the shell away while an app is
+// in front too, and silences banners; "bars_in_apps" leaves the bars there in front of apps;
+// "shift_enter" makes Shift+Enter in an app open Tapdeck's list of open windows.
+//
+// That list (switcher.py) gets its windows from here, over D-Bus: Windows, Activate, Close.
 //
 // The shell's internals change with every GNOME release. Each one used here is reached through
 // attempt(): if it is gone, that one thing stops working and the rest goes on.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -26,7 +31,12 @@ const GOLD = '#f2c200';
 const DBUS_PATH = '/io/github/qwavey/Tapdeck/Kiosk';
 const DBUS_XML = `<node><interface name="io.github.qwavey.Tapdeck.Kiosk">
   <method name="Status"><arg type="s" direction="out"/></method>
+  <method name="Windows"><arg type="s" direction="out"/></method>
+  <method name="Activate"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+  <method name="Close"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
 </interface></node>`;
+const SETTINGS = {on_top: false, bars_in_apps: false, shift_enter: true};      // when the file doesn't say
+const SWIPE = 40;           // px up from the pill: more than a tap
 
 const problems = {};        // what did not work, for the Status method
 
@@ -218,10 +228,60 @@ class Popups {
     }
 }
 
-// The way back from an app: a gold pill at the bottom edge. Tap it or swipe up on it.
+// Shift+Enter while an app is in front. Only then: in Tapdeck itself the key arrives without us.
+class SwitcherKey {
+    constructor(pressed) {
+        this._pressed = pressed;
+    }
+
+    on() {
+        if (this._actions)
+            return;
+        const {display} = global;
+        this._actions = [];
+        for (const key of ['<Shift>Return', '<Shift>KP_Enter']) {
+            const action = display.grab_accelerator(key, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
+            if (action === Meta.KeyBindingAction.NONE)
+                continue;           // somebody else has it
+            this._actions.push(action);
+            Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NORMAL);
+        }
+        this._id = display.connect('accelerator-activated', (_display, action) => {
+            if (this._actions?.includes(action))
+                this._pressed();
+        });
+    }
+
+    off() {
+        const actions = this._actions ?? [];
+        this._actions = null;
+        if (this._id)
+            global.display.disconnect(this._id);
+        this._id = 0;
+        for (const action of actions) {
+            Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NONE);
+            global.display.ungrab_accelerator(action);
+        }
+    }
+
+    get active() {
+        return !!this._actions?.length;
+    }
+}
+
+// The way back from an app: a gold pill at the bottom edge. A tap leads to Tapdeck, a swipe up to its
+// list of open windows.
 class Pill {
-    constructor(home) {
+    constructor(home, windows) {
         this._home = home;
+        this._windows = windows;
+    }
+
+    _end(y) {
+        if (this._from - y > SWIPE)
+            this._windows();
+        else
+            this._home();
     }
 
     on() {
@@ -239,12 +299,19 @@ class Pill {
             // a finger or button that went down on the pill reports its release here too, wherever
             // it is by then: so this is the tap and the swipe up in one
             this._actor.connect('touch-event', (_actor, event) => {
-                if (event.type() === Clutter.EventType.TOUCH_END)
-                    this._home();
+                const y = event.get_coords()[1];
+                if (event.type() === Clutter.EventType.TOUCH_BEGIN)
+                    this._from = y;
+                else if (event.type() === Clutter.EventType.TOUCH_END)
+                    this._end(y);
                 return Clutter.EVENT_STOP;
             });
-            this._actor.connect('button-release-event', () => {
-                this._home();
+            this._actor.connect('button-press-event', (_actor, event) => {
+                this._from = event.get_coords()[1];
+                return Clutter.EVENT_STOP;
+            });
+            this._actor.connect('button-release-event', (_actor, event) => {
+                this._end(event.get_coords()[1]);
                 return Clutter.EVENT_STOP;
             });
             Main.layoutManager.addTopChrome(this._actor);
@@ -270,12 +337,13 @@ export default class TapdeckKiosk extends Extension {
         for (const key of Object.keys(problems))
             delete problems[key];
         this._mode = 'away';
-        this._settings = {on_top: false, bars_in_apps: false};
+        this._settings = {...SETTINGS};
         this._windows = new Map();       // Tapdeck's windows -> their signal handlers
         this._gone = new WeakSet();      // closed ones: still listed while GNOME lets them fade out
         this._parts = {
             swipes: new Swipes(), bars: new Bars(), barsOver: new BarsOver(), overview: new Overview(), banners: new Banners(),
-            pill: new Pill(() => this._home()),
+            pill: new Pill(() => this._home(), () => this._openWindows()),
+            key: new SwitcherKey(() => this._openWindows()),
         };
         attempt('read the settings', () => this._watchSettings());
         attempt('skip the overview at login', () => this._skipFirstOverview());
@@ -295,6 +363,12 @@ export default class TapdeckKiosk extends Extension {
             for (const signal of signals)
                 attempt(`watch ${signal}`, () => source.connectObject(signal, later, this));
         }
+        // a dock that builds itself anew (a changed setting, a new icon) is there again at that moment
+        attempt('watch for new docks', () => {
+            const group = Main.layoutManager.uiGroup;
+            const added = GObject.signal_lookup('child-added', Clutter.Actor.$gtype) ? 'child-added' : 'actor-added';
+            group.connectObject(added, later, this);
+        });
         // with an app in front, the Super key is a home key (the overview is off then)
         attempt('watch the Super key', () => global.display.connectObject('overlay-key', () => {
             if (this._mode === 'app' && this._quiet)
@@ -310,7 +384,7 @@ export default class TapdeckKiosk extends Extension {
 
     disable() {
         // also runs when the screen locks: the lock screen needs its top bar
-        for (const source of [global.display, global.workspace_manager, Main.layoutManager])
+        for (const source of [global.display, global.workspace_manager, Main.layoutManager, Main.layoutManager.uiGroup])
             attempt('stop watching', () => source.disconnectObject(this));
         for (const id of [this._timer, this._idle]) {
             if (id)
@@ -392,18 +466,19 @@ export default class TapdeckKiosk extends Extension {
     _sync() {
         // when in doubt: a normal desktop
         this._mode = attempt('find the window', () => this._look()) ?? 'away';
-        const {on_top: onTop, bars_in_apps: barsInApps} = this._settings;
+        const {on_top: onTop, bars_in_apps: barsInApps, shift_enter: shiftEnter} = this._settings;
         const front = this._mode === 'front';
         const app = this._mode === 'app' && onTop;
-        this._quiet = onTop && (front || (app && !barsInApps));
+        this._quiet = front || (app && !barsInApps);
         const want = {
-            swipes: front || this._quiet,
+            swipes: this._quiet,
             bars: this._quiet,
             barsOver: app && barsInApps,
             overview: this._quiet,
             banners: front && onTop,
-            popups: front && onTop,
+            popups: front || app,
             pill: app,
+            key: this._mode === 'app' && shiftEnter,
         };
         // first what ends, then what begins: both kinds of "bars" work on the same bar
         for (const [name, part] of Object.entries(this._parts)) {
@@ -424,6 +499,14 @@ export default class TapdeckKiosk extends Extension {
             Main.activateWindow(this._window, global.display.get_current_time_roundtrip()));
     }
 
+    // Tapdeck finds this file when its window gets the focus a moment later, and opens its list. (No signal
+    // to its process: that would end a Tapdeck that doesn't know it.)
+    _openWindows() {
+        attempt('ask for the list of windows', () => GLib.file_set_contents(
+            GLib.build_filenamev([GLib.get_user_runtime_dir(), 'tapdeck-windows']), new TextEncoder().encode('open')));
+        this._home();
+    }
+
     // ------------------------------------------------------------ set up once
     _watchSettings() {
         const file = Gio.File.new_for_path(
@@ -433,7 +516,7 @@ export default class TapdeckKiosk extends Extension {
                 const [, bytes] = file.load_contents(null);
                 const saved = JSON.parse(new TextDecoder().decode(bytes));
                 for (const key of Object.keys(this._settings))
-                    this._settings[key] = saved[key] === true;
+                    this._settings[key] = typeof saved[key] === 'boolean' ? saved[key] : SETTINGS[key];
             } catch {
                 // not there yet, or just being replaced: keep what we know
             }
@@ -492,7 +575,52 @@ export default class TapdeckKiosk extends Extension {
         this._sync();
     }
 
-    // D-Bus: information only, for Tapdeck's settings page and the tests.
+    // ------------------------------------------------------------ D-Bus, for Tapdeck's list of open windows
+    // Only while Tapdeck runs. The window used last comes first.
+    _appWindows() {
+        if (!this._windows.size)
+            return [];
+        return global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
+            .filter(w => !this._isTapdeck(w) && !this._gone.has(w));
+    }
+
+    _withWindow(id, what, fn) {
+        return attempt(what, () => {
+            const window = this._appWindows().find(w => `${w.get_id()}` === id);
+            if (window)
+                fn(window, global.display.get_current_time_roundtrip());
+            return !!window;
+        }) ?? false;
+    }
+
+    Windows() {
+        const windows = attempt('list the windows', () => this._appWindows()) ?? [];
+        return JSON.stringify(windows.map(window => {
+            const app = attempt('find the app of a window', () =>
+                Shell.WindowTracker.get_default().get_window_app(window));
+            return {
+                id: `${window.get_id()}`,
+                title: window.get_title() ?? '',
+                wm_class: window.get_wm_class() ?? '',
+                app_id: app?.get_id() ?? '',
+                app: app?.get_name() ?? '',
+                icon: attempt('find the icon of an app', () =>
+                    app?.get_app_info()?.get_icon()?.to_string()) ?? '',
+                minimized: window.minimized,
+                workspace: window.get_workspace()?.index() ?? -1,
+            };
+        }));
+    }
+
+    Activate(id) {
+        return this._withWindow(id, 'show a window', (window, time) => Main.activateWindow(window, time));
+    }
+
+    Close(id) {
+        return this._withWindow(id, 'close a window', (window, time) => window.delete(time));
+    }
+
+    // Information only, for Tapdeck's settings page and the tests.
     Status() {
         return JSON.stringify({
             version: this.metadata.version,
@@ -501,6 +629,7 @@ export default class TapdeckKiosk extends Extension {
             bar: Main.layoutManager.panelBox.visible,
             overview: Main.overview.visible,
             pill: this._parts.pill.visible,
+            key: this._parts.key.active,
             problems,
         });
     }

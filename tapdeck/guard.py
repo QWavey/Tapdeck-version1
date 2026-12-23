@@ -34,6 +34,29 @@ class GSetting:
         return ["gsettings", "set", self.schema, self.key, value]
 
 
+class GnomeExtension:
+    """GNOME: one shell extension, "on" or "off". Off puts it on the list of disabled ones, which GNOME reads
+    at once and which counts more than every other list; your own list of enabled extensions stays as it is."""
+    KIND = "gnome-extension "
+    LIST = "org.gnome.shell disabled-extensions"
+
+    def __init__(self, uuid):
+        if not re.fullmatch(r"[\w.@+-]+", uuid):         # it becomes part of a shell script
+            raise ValueError("bad extension name")
+        self.uuid, self.id = uuid, self.KIND + uuid
+
+    def read(self):
+        rc, out = run_user(["gnome-extensions", "list", "--enabled"], timeout=8)
+        return None if rc != 0 else "on" if self.uuid in out.split() else "off"
+
+    def write(self, value):
+        # gsettings, not `gnome-extensions`: this also works while GNOME itself is ending (logout)
+        name = f"'{self.uuid}'"
+        change = (f'case "$l" in *"{name}"*) exit 0;; *"[]") l="[{name}]";; *) l="${{l%]}}, {name}]";; esac'
+                  if value == "off" else f'l=$(printf %s "$l" | sed "s/{name}, //; s/, {name}//; s/{name}//")')
+        return ["sh", "-c", f'l=$(gsettings get {self.LIST}) || exit 1\n{change}\ngsettings set {self.LIST} "$l"']
+
+
 class XfSetting:
     """XFCE: xfconf-query -c CHANNEL -p PROPERTY"""
 
@@ -157,12 +180,13 @@ class Guard:
             run_user(cmd, timeout=6)
         return changed
 
-    def give_back(self, ids):
-        """Restore only these settings now (e.g. the user switched the feature off)."""
+    def give_back(self, ids=(), kind=None):
+        """Restore only these settings now (e.g. the user switched the feature off), and all whose id starts
+        with `kind`."""
         if self.proc is None and not self.before:       # what a crashed Tapdeck or a power cut left
             self.wait_for_old()
             self.before = self._load().get("before") or {}
-        for i in ids:
+        for i in [*ids, *(i for i in self.before if kind and i.startswith(kind))]:
             cmd = self.before.pop(i, None)
             if cmd:
                 run_user(cmd, timeout=6)

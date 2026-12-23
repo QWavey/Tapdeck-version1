@@ -106,16 +106,24 @@ def kiosk_copy():
     return "same" if not names else "updated" if had else "new"
 
 
-def _kiosk_note():
-    """In words, what GNOME made of the switched-on extension."""
+def _kiosk_info():
+    """(state, version) of the extension as GNOME runs it now, None when GNOME does not know it yet."""
     from .privileged import run_user
     rc, out = run_user(["gnome-extensions", "info", KIOSK_UUID], timeout=8)
     if rc != 0:
-        return "starts after you log out and back in"       # Wayland: GNOME looks for new ones at login only
+        return None
     state = re.search(r"State:\s*(.+)", out)
-    state = state.group(1).strip().upper() if state else ""
-    running = re.search(r"Version:\s*(\d+)", out)
-    if (running and int(running.group(1))) != _kiosk_version(_kiosk_dest()):
+    version = re.search(r"Version:\s*(\d+)", out)
+    return state.group(1).strip().upper() if state else "", version and int(version.group(1))
+
+
+def _kiosk_note():
+    """In words, what GNOME made of the switched-on extension."""
+    info = _kiosk_info()
+    if info is None:
+        return "starts after you log out and back in"       # Wayland: GNOME looks for new ones at login only
+    state, version = info
+    if version != _kiosk_version(_kiosk_dest()):
         # GNOME still has the copy from before the update (or refused that one)
         return ("works; its update" if "ACTIVE" in state else "the updated one") + " starts after your next login"
     if "OUT OF DATE" in state:
@@ -223,9 +231,45 @@ def leave_desktop():
 _follow_lock = threading.Lock()
 
 
-def follow_on_top(on, owner):
-    """The desktop's own bars go away together with on-top mode, and come back with it. Runs at every
-    start too, which keeps the installed extension as new as Tapdeck.
+DOCKS = re.compile(r"dash-to-dock|dash-to-panel|ubuntu-dock")
+FULL_VERSION = 4            # the extension hides the bars without on-top mode, too, since this version
+
+
+def hide_docks(guard, on_top):
+    """GNOME starts a new extension only at the next login. Until ours runs, a dock would lie over Tapdeck's own
+    bar: switch the dock itself off as long as Tapdeck runs. Returns the names of those that are off."""
+    from .guard import GnomeExtension
+    from .privileged import run_user
+    state, version = _kiosk_info() or ("", None)
+    if state in ("ACTIVE", "ENABLED") and (on_top or (version or 0) >= FULL_VERSION):
+        show_docks(guard)
+        return []
+    rc, out = run_user(["gnome-extensions", "list", "--enabled"], timeout=8)
+    docks = [GnomeExtension(u) for u in out.split() if DOCKS.search(u) and re.fullmatch(r"[\w.@+-]+", u)] if rc == 0 else []
+    return guard.take({d: "off" for d in docks}) if docks else []
+
+
+def show_docks(guard):
+    from .guard import GnomeExtension
+    guard.give_back(kind=GnomeExtension.KIND)
+
+
+def follow_guarded(guard, on_top, full, owner):
+    """What has to go away only while Tapdeck runs: GNOME's dock (until our extension takes over), and
+    XFCE's Alt+Tab in on-top mode."""
+    from . import bars
+    if on_gnome():
+        hide_docks(guard, on_top) if (on_top or full) and owner != "off" else show_docks(guard)
+    elif on_top:
+        guard.take(bars.window_keys())
+    else:
+        guard.give_back(kind=bars.WINDOW_KEYS)
+
+
+def follow_on_top(on, owner, full=False):
+    """The desktop's own bars go away together with on-top mode, and come back with it. On GNOME also when
+    Tapdeck only fills the screen (full). Runs at every start too, which keeps the installed extension as new
+    as Tapdeck.
     owner = who switched the GNOME extension on: "" nobody, "on_top" this function, "user" the switch
     in Startup; "off" = the user switched it off, so it stays off.
     Returns (owner, message for the user or "")."""
@@ -235,6 +279,7 @@ def follow_on_top(on, owner):
         if st["desktop"] != "gnome":
             bars.take_over() if on else bars.give_back()
             return owner, ""
+        on = on or full
         copied = kiosk_copy() if st["on"] else None
         if on and owner != "off":
             if st["on"]:
