@@ -496,7 +496,7 @@ class PreviewAudio:
         return True, ""
 
 
-class PreviewPackages:
+class PreviewUpgrades:
     """Update → Packages with made-up versions; installing only waits (PreviewRoot)."""
     LIST = [("curl", "8.17.0-3", "8.16.0-2"), ("firefox-esr", "140.6.0esr-1", "140.5.0esr-1"), ("gimp", "3.0.6-2", "3.0.4-6"),
             ("libc6", "2.42-9", "2.42-7"), ("linux-image-rpi-2712", "1:6.18.2-1+rpt1", "1:6.12.47-1+rpt1"),

@@ -115,7 +115,7 @@ class Tapdeck(MainPages):
             self.files_backend = preview.PreviewFiles()
             self.audio = preview.PreviewAudio()
             self.selfupdate = preview.PreviewSelfUpdate()
-            self.packages = preview.PreviewPackages()
+            self.pkg_backend = preview.PreviewUpgrades()
             self.startup = preview.PreviewStartup()
             self.cli = preview.PreviewCli()
             self.windows = preview.PreviewWindows()

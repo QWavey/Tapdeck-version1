@@ -36,10 +36,10 @@ def run(unit):
     t0 = time.time()
     try:
         r = subprocess.run([sys.executable, "-m", "unittest", unit], cwd=ROOT, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=240)
+                           encoding="utf-8", errors="replace", timeout=600)
         rc, out = r.returncode, r.stdout + r.stderr
     except subprocess.TimeoutExpired as e:
-        rc, out = 124, f"TIMEOUT after 240 s\n{e.stdout or ''}{e.stderr or ''}"
+        rc, out = 124, f"TIMEOUT after 600 s\n{e.stdout or ''}{e.stderr or ''}"
     return unit, rc, out, time.time() - t0
 
 

@@ -95,7 +95,7 @@ class PackagesPage:
         self.find = Button(top, p, "", icon="search", font=app.f_bold, height=48, width=56, command=self._search)
         self.area = app.scroll()
         if items is None:
-            app.bg(app.packages.upgradable if app.preview else upgradable, self._loaded)
+            app.bg(app.pkg_backend.upgradable if app.preview else upgradable, self._loaded)
         else:
             self._loaded(items)
 
@@ -191,7 +191,7 @@ class PackagesPage:
             acts = [] if err == "done" or name == self.now or name in self.queue else [
                 ("Install", "primary", lambda: self.install([name]))]
             app.sheet(name, "\n".join(x for x in lines if x), acts, close_label="Close")
-        app.bg(lambda: app.packages.details(name) if app.preview else details(name), show)
+        app.bg(lambda: app.pkg_backend.details(name) if app.preview else details(name), show)
 
     # ---------------- installing, one after the other
     def install(self, names):

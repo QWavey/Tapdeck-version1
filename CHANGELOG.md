@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.0
+- Added: everything that runs at a glance: swipe up from the bottom bar or press Shift+Enter, then tap to go there or X to close. On GNOME also from inside other apps (after the next login).
+- Added: when an app says that it needs other programs, Tapdeck offers to install them with one tap and starts the app again. An app's page shows which recommended extras are missing.
+- Changed: Alt+Tab no longer switches away from Tapdeck (GNOME; XFCE in on-top mode).
+- Fixed: GNOME's dock no longer lies over Tapdeck, at once and also without "Stay on top".
+
 ## 1.14.0
 New things you asked for, and two big bug hunts with about 220 bugs fixed.
 - Added: Update → Packages: installed and new version of every package, with an Install button beside each. The Update page shows the commands it runs, in order; a restart comes only when it is needed (by itself, if you switch that on).
