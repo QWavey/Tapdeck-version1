@@ -1181,6 +1181,11 @@ def _split(text, home=True):
     return [_home(w) for w in words] if home else words
 
 
+def split_words(text):
+    """Extra arguments as typed, for what isn't built from a help text (scripts.py)."""
+    return _split(text)
+
+
 def _option_argv(o, v):
     names = o["names"]
     if o["kind"] == "switch":
@@ -1319,6 +1324,19 @@ def interfaces():
         return sorted(os.listdir("/sys/class/net"), key=lambda n: (n == "lo", n))
     except OSError:
         return []
+
+
+def interface_note(name):
+    """What a network interface is, in plain words: "wlan1" says little."""
+    base = f"/sys/class/net/{name}"
+    kind = "only this device" if name == "lo" else "Wi-Fi" if os.path.isdir(base + "/wireless") or name.startswith(("wl", "mon")) \
+        else "cable" if name.startswith(("e", "usb")) else "tunnel (VPN)" if name.startswith(("tun", "tap", "wg", "ppp")) else ""
+    try:
+        with open(base + "/operstate", encoding="ascii") as fh:
+            state = {"up": "connected", "down": "not connected"}.get(fh.read().strip(), "")
+    except (OSError, ValueError):
+        state = ""
+    return " · ".join(x for x in (kind, state if name != "lo" else "") if x)
 
 
 def _cache_file(path, sub):

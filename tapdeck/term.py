@@ -540,7 +540,7 @@ class _View:
 class Session(_View):
     """One running program in a pty. `dirty` is set whenever the screen changed."""
 
-    def __init__(self, title, command=None, cols=80, rows=24, cwd=None, on_exit=None):
+    def __init__(self, title, command=None, cols=80, rows=24, cwd=None, on_exit=None, env=None):
         import fcntl
         import pty
         import socket
@@ -555,7 +555,7 @@ class Session(_View):
         self.stream = _stream(self.screen)
         self.dirty, self.alive, self.exit_code = True, True, None
         self.started = time.time()
-        env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor", TAPDECK_TERMINAL="1")
+        env = {**os.environ, **(env or {}), "TERM": "xterm-256color", "COLORTERM": "truecolor", "TAPDECK_TERMINAL": "1"}
         shell = env.get("SHELL") or "/bin/bash"
         argv = [shell, "-l"] if command is None else ["/bin/bash", "-c", command]
         self._proc = None
@@ -793,7 +793,7 @@ class DemoSession(_View):
     """Preview mode (and tests): a fake shell that echoes input, so the terminal UI can be tried
     on any PC. Nothing is executed."""
 
-    def __init__(self, title, command=None, cols=80, rows=24, cwd=None, on_exit=None):
+    def __init__(self, title, command=None, cols=80, rows=24, cwd=None, on_exit=None, env=None):
         self.title, self.command, self.cols, self.rows = title, command, cols, rows
         self.lock = threading.Lock()
         self.screen = _screen(cols, rows)

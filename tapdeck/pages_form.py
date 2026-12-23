@@ -5,9 +5,11 @@ import shlex
 import tkinter as tk
 import tkinter.font as tkfont
 
-from . import cliform
+from . import cliform, runs, scripts
 from .keynav import type_into
+from .numberpad import NumberPad
 from .pages_files import held_backspace
+from .pages_run import RunMixin
 from .ui import Button, Expander, Keyboard, Pressable, Row, ScrollArea, Segmented, Spinner, SwitchRow, draw_icon, \
     round_rect
 from . import anim
@@ -106,9 +108,31 @@ def pick(app, title, items, sub=""):
             command=lambda fn=fn: (app.close_overlay(), fn())).pack(fill="x")
 
 
+def naming(o):
+    """(title, text below) for an option."""
+    name = cliform.label(o)
+    names = "  ".join(o["names"]) + (f"  {o['meta']}" if o["meta"] and len(o["meta"]) < 24 else "")
+    if o["help"] and name in o["names"]:            # only a letter ("-A"): what it does is the better title
+        return o["help"][:1].upper() + o["help"][1:], names
+    if o["help"] and name.lower() != o["names"][0]:
+        return name, f"{o['names'][0]} · {o['help']}"
+    return name, o["help"] or names
+
+
+def describe(a):
+    """What an argument is, for the line below its name."""
+    if a["help"]:
+        return a["help"]
+    if a["repeat"]:
+        return {"file": "one or more files or folders", "folder": "one or more folders"}.get(a["kind"], "one or more")
+    return {"file": "a file or folder", "folder": "a folder", "number": "a number", "iface": "a network interface",
+            "words": "typed as in a terminal"}.get(a["kind"], "")
+
+
 class FormPage:
     """The form of one program (or of one of its subcommands). What is typed in lives in
     app.form_state, because choosing a file leaves this page for a moment."""
+    area = None
 
     def __init__(self, app, tool, sub=(), saved=None, plain=False):
         self.app, self.tool, self.sub, self.saved = app, tool, list(sub), saved
@@ -128,15 +152,33 @@ class FormPage:
     def name(self):
         return " ".join([os.path.basename(self.tool)] + self.sub)
 
+    def is_script(self):
+        return self.app.is_script(self.tool)
+
+    def last_key(self):
+        """Its last values are kept under this name. (A script with its folder: it could be called like a program.)"""
+        return self.tool if self.is_script() else self.name()
+
+    def title(self):
+        info = self.st["info"]
+        name = info["spec"]["name"] if self.is_script() and info and info["spec"] else self.name()
+        return f"{self.saved} · {name}" if self.saved else name
+
+    def load(self):
+        return scripts.info(self.tool) if self.is_script() else self.app.cli.load(self.tool, self.sub)
+
     def head(self):
         app, p = self.app, self.app.pal
         top = tk.Frame(self.body, bg=p["bg"])
         top.pack(fill="x", padx=12, pady=(8, 4))
         self.tools = tk.Frame(top, bg=p["bg"])
         self.tools.pack(side="right")
-        title = f"{self.saved} · {self.name()}" if self.saved else self.name()
-        tk.Label(top, text=cut(title, app.f_title, 400), bg=p["bg"], fg=p["fg"], font=app.f_title,
-                 anchor="w").pack(side="left", padx=(4, 0))
+        self.title_lbl = tk.Label(top, bg=p["bg"], fg=p["fg"], font=app.f_title, anchor="w")
+        self.title_lbl.pack(side="left", padx=(4, 0))
+        self.show_title()
+
+    def show_title(self, room=310):
+        self.title_lbl.configure(text=cut(self.title(), self.app.f_title, room))
 
     def wait(self):
         app, p = self.app, self.app.pal
@@ -159,7 +201,7 @@ class FormPage:
             self.render()
         from .app import SLIDE_MS
         delay = SLIDE_MS + 30 if app.sliding_in else 0      # building the form would make the slide stutter
-        app.bg(lambda: app.cli.load(self.tool, self.sub),
+        app.bg(self.load,
                lambda info: app.root.after(delay, done, info))
 
     def values(self):
@@ -172,9 +214,11 @@ class FormPage:
             f = next((x for x in s["forms"] if x.get("name") == self.saved), {})
             self.st.update(root=bool(f.get("root")), cwd=str(f.get("cwd") or ""))
         else:
-            f = s["form_last"].get(self.name(), {})
+            f = s["form_last"].get(self.last_key(), {})
             self.st["cwd"] = str(f.get("cwd") or "")
         vals = f.get("values")
+        if not f and self.is_script() and self.st["info"]["spec"]:      # a yes/no question that starts with yes
+            return {a["id"]: True for a in self.st["info"]["spec"]["usages"][0]["args"] if a.get("on")}
         return dict(vals) if isinstance(vals, dict) else {}
 
     def render(self):
@@ -189,6 +233,9 @@ class FormPage:
         self.spec = spec = info["spec"]
         listing = bool(spec and spec["subs"] and not self.plain)
         icons = [("dots", self.menu)]
+        if spec and not listing and self.st.get("mode") == "all":
+            Button(self.tools, p, "Guided", command=lambda: self.switch_mode("guided"), font=app.f_small, height=48,
+                   width=80).pack(side="left")
         if not listing:
             icons.insert(0, ("star", self.save))
         if listing or (spec and len(spec["opts"]) > 8):
@@ -237,12 +284,7 @@ class FormPage:
     # ---------------- the command
     def command(self, hide=True):
         """The line that runs. Raises ValueError when a quote is not closed."""
-        cmd = cliform.shown_command(self.tool, self.spec, self.values(), hide)
-        if self.st["root"]:
-            cmd = "sudo " + cmd
-        if self.st["cwd"]:
-            cmd = f"cd {shlex.quote(self.st['cwd'])} && {cmd}"
-        return cmd
+        return runs.command_line(self.tool, self.spec, self.values(), self.st["root"], self.st["cwd"], hide)
 
     def update(self):
         """Something changed: the command line, and which fields still need a value."""
@@ -268,8 +310,8 @@ class FormPage:
         us = self.spec["usages"]
         return us[min(int(self.values().get(cliform.USAGE) or 0), len(us) - 1)]["set"]
 
-    def _two_lines(self, text):
-        width, f = 460, _font(self.mono)
+    def _two_lines(self, text, width=460):
+        f = _font(self.mono)
         per = max(10, width // max(1, f.measure("m")))
         if len(text) > 2 * per:                     # the program and what was set last stay visible
             text = text[:per] + "…" + text[-(per - 1):]
@@ -300,17 +342,33 @@ class FormPage:
                         lambda: self.run(True))
             return
         try:
-            cmd = self.command(hide=False)
+            self.command(hide=False)
         except ValueError as exc:
             app.toast(str(exc))
             return
+        if self.is_script() and self.spec and not app.script_ready(self.spec, self.run_now):
+            return
+        self.run_now()
+
+    def run_now(self):
         self.remember()
-        app.term_new(self.name(), cmd)
+        self.st["step"] = "card"
+        self.app.form_start({"title": self.saved or (self.title() if self.is_script() else self.name()), "tool": self.tool,
+                             "sub": self.sub, "saved": self.saved, "plain": self.plain, "spec": self.spec,
+                             "values": dict(self.values()), "root": self.st["root"], "cwd": self.st["cwd"]})
+
+    def switch_mode(self, mode):
+        """Step by step or all options at once; remembered for this program."""
+        self.st.update(mode=mode, scroll=0.0)
+        self.app.s.set("form_mode", dict({k: v for k, v in self.app.s["form_mode"].items() if k != self.tool},
+                                         **({self.tool: mode} if mode == "all" else {})))
+        self.app.refresh()
 
     def remember(self):
-        last = {k: v for k, v in self.app.s["form_last"].items() if k != self.name()}
-        last[self.name()] = {"values": cliform.without_secrets(self.spec, self.values()), "cwd": self.st["cwd"],
-                             "tool": self.tool, "sub": self.sub, "plain": self.plain}
+        last = {k: v for k, v in self.app.s["form_last"].items() if k != self.last_key()}
+        last[self.last_key()] = {"values": cliform.without_secrets(self.spec, self.values()), "cwd": self.st["cwd"],
+                                 "tool": self.tool, "sub": self.sub, "plain": self.plain,
+                                 **({"title": self.title()} if self.is_script() else {})}
         self.app.s.set("form_last", dict(list(last.items())[-KEEP_LAST:]))
 
     # ---------------- what is on the page
@@ -432,20 +490,14 @@ class FormPage:
         self.fields[cliform.EXTRA] = (f, what, "More arguments")
 
     def argument(self, parent, a):
-        help_ = a["help"] or {"file": "a file or folder", "folder": "a folder", "number": "a number", "iface": "a network interface",
-                              "words": "typed as in a terminal"}.get(a["kind"], "")
-        if a["repeat"] and not a["help"]:
-            help_ = {"file": "one or more files or folders", "folder": "one or more folders"}.get(a["kind"], "one or more")
+        help_ = describe(a)
+        if a.get("question"):                       # a script: its own words
+            self._field(parent, a, a["question"], a["name"])
+            return
         self._field(parent, a, a["name"], help_ + ("" if a["required"] else " (optional)" if help_ else "optional"))
 
     def option(self, parent, o, inline=False):
-        name = cliform.label(o)
-        names = "  ".join(o["names"]) + (f"  {o['meta']}" if o["meta"] and len(o["meta"]) < 24 else "")
-        sub = o["help"] or names
-        if o["help"] and name in o["names"]:            # only a letter ("-A"): what it does is the better title
-            name, sub = o["help"][:1].upper() + o["help"][1:], names
-        elif o["help"] and name.lower() != o["names"][0]:
-            sub = f"{o['names'][0]} · {o['help']}"
+        name, sub = naming(o)
         few = [c for c in o["choices"]] if inline and o["kind"] == "choice" and not o["maybe"] and not o["repeat"] else []
         self._field(parent, o, name, sub)
         if few and len(few) < 5 and sum(map(len, few)) < 34:
@@ -514,20 +566,28 @@ class FormPage:
     def choose(self, what, name):
         key = what["id"]
         words = what["choices"] if what["kind"] == "choice" else self.app.cli.interfaces()
+        note = self.app.cli.interface_note if what["kind"] == "iface" else lambda w: ""
         items = [("Not set", f"default: {what['default']}" if what["default"] else "", lambda: self.set(key, None))]
         if what.get("maybe"):
             items.append(("On", "without a value", lambda: self.set(key, True)))
-        items += [(w, "", lambda w=w: self.set(key, [w] if what["repeat"] else w)) for w in words]
+        items += [(w, note(w), lambda w=w: self.set(key, [w] if what["repeat"] else w)) for w in words]
         items.append(("Type something else…", "", lambda: self.ask_value(key, what, name)))
         pick(self.app, name, items, what["help"][:200])
 
-    def ask_value(self, key, what, name):
-        """Tapdeck's keyboard for a text; several values are typed one after another, as in a terminal."""
+    def ask_value(self, key, what, name, typed=None, keyboard=False):
+        """Tapdeck's keyboard for a text; several values are typed one after another, as in a terminal.
+        typed: what was typed already on the real keyboard. keyboard: letters, also for a number."""
         app, cur, words = self.app, self.values().get(key), what["kind"] == "words"
         many = not words and (what["repeat"] or bool(what.get("many")))      # (words stay as typed: build() splits them)
         secret = bool(what.get("secret"))
         start = (shlex.join(map(str, cur)) if isinstance(cur, list) else str(cur)) if cur not in (None, True) and not secret else ""
+        start = start if typed is None else typed
         hint = what["help"] or what.get("meta", "")
+        if what["kind"] == "number" and not many and not keyboard:
+            NumberPad(app, cut(name, app.f_bold, 460), "\n".join(wrap(hint, app.f_small, 600)),
+                      lambda text, dlg: (dlg.close(), self.set(key, text)), initial=start, start=what["default"],
+                      as_text=lambda text: self.ask_value(key, what, name, typed=text, keyboard=True))
+            return
         if many or words:
             hint = "Several: put spaces between them, \"quotes\" around one with spaces. " + hint
 
@@ -585,7 +645,7 @@ class FormPage:
         """The Files page as a picker; afterwards this page comes back as it was."""
         app = self.app
         self.st["open"] = bool(getattr(self, "drawer", None) and self.drawer.winfo_exists() and self.drawer.is_open)
-        self.st["scroll"] = self.area.canvas.yview()[0]
+        self.st["scroll"] = self.area.canvas.yview()[0] if self.area is not None and self.area.winfo_exists() else 0.0
         depth = len(app.stack)
 
         def back(path, type_it=False):
@@ -721,13 +781,14 @@ class FormPage:
             app.s.set("forms", [f for f in app.s["forms"] if f.get("name") != name] + [form])
             dlg.close()
             hidden = len(form["values"]) < len(self.values())
-            app.toast(f"Saved in My forms: {name}" + (" (without the password)" if hidden else ""))
-        app.ask_text("Save this form", "A name for it. You find it under Command forms.", done, ok_label="Save",
+            app.toast(f"Saved in Favourites: {name}" + (" (without the password)" if hidden else ""))
+        app.ask_text("Save this form", "A name for it. You find it under Command forms → Favourites.", done, ok_label="Save",
                      initial=own[0] if own else name, validate=check)
 
 
 class FormsPage:
-    """Command forms: saved forms, programs used lately, and a search over every program on the device."""
+    """Command forms: a search over every program on the device, and four big ways in: favourites, used
+    lately, your own scripts, results (those are pages of their own, see pages_formlists.py)."""
 
     def __init__(self, app):
         self.app, self.names = app, None
@@ -738,11 +799,14 @@ class FormsPage:
         self.entry = tk.Entry(top, textvariable=self.var, font=app.f_title, bg=p["tile"], fg=p["fg"], insertbackground=p["acc"],
                               relief="flat", highlightthickness=2, highlightcolor=p["acc"], highlightbackground=p["line"])
         self.entry.pack(side="left", fill="x", expand=True, ipady=8)
+        self.hint = tk.Label(self.entry, text="Type a program: tar, curl, ping …", bg=p["tile"], fg=p["mut"], font=app.f_body)
+        self.hint.bind("<ButtonRelease-1>", lambda e: (self.entry.focus_set(), None if self.kb.winfo_ismapped() else self.toggle_kb()))
         self.kb_btn = Button(top, p, "", icon="kbd", command=self.toggle_kb, font=app.f_bold, height=52, width=64)
         self.kb_btn.pack(side="left", padx=(8, 0))
         self.kb = Keyboard(app.body, p, self.key, font=app.f_bold, small=app.f_small, key_h=40, enter_label="Open")
         self.area = app.scroll()
         self.job = None
+        self.scripts = app.own_scripts()
         self.var.trace_add("write", self.soon)
         for seq in ("<Return>", "<KP_Enter>"):
             self.entry.bind(seq, lambda e: (self.enter(), "break")[1])
@@ -776,14 +840,20 @@ class FormsPage:
     def marked(self):
         """The row that the arrow keys marked, or None."""
         nav = self.app.keynav
-        return nav.focus if nav.focus in self.area.inner.winfo_children() and nav._valid() else None
+        return nav.focus if nav.focus in self.rows() and nav._valid() else None
+
+    def rows(self):
+        out = []
+        for w in self.area.inner.winfo_children():
+            out += [w] if isinstance(w, Row) else [c for c in w.winfo_children() if isinstance(c, BigEntry)]
+        return out
 
     def mark(self, step):
         """Arrow keys and Tab walk through the rows; up from the first one goes back to the text."""
         if self.kb.winfo_ismapped():
             self.toggle_kb()                     # the real keyboard is in use: give the rows the room
             self.app.root.update_idletasks()
-        rows, cur = [w for w in self.area.inner.winfo_children() if isinstance(w, Row)], self.marked()
+        rows, cur = self.rows(), self.marked()
         i = (rows.index(cur) if cur else -1) + step
         if rows and i < len(rows):
             self.app.keynav._set(rows[i] if i >= 0 else None)
@@ -796,7 +866,11 @@ class FormsPage:
         else:
             self.open_first()
 
+    def show_hint(self):
+        self.hint.place_forget() if self.var.get() else self.hint.place(x=14, rely=0.5, anchor="w")
+
     def soon(self, *_):
+        self.show_hint()
         if self.job:
             self.app.root.after_cancel(self.job)
         self.job = self.app.root.after(140, self.render)        # wait for a pause in typing
@@ -807,10 +881,13 @@ class FormsPage:
             return
         mine = [x for x in self.mine() if text.lower() in x["name"].lower()]
         same = [x for x in mine if x["name"].lower() == text.lower()]
+        own = [x for x in self.scripts if text.lower() in x["title"].lower()]
         hits = cliform.find_programs(self.names or [], text, 1)
         if same or (mine and not hits and self.names is not None):
             x = (same or mine)[0]
             self.app.open_form(x["tool"], x.get("sub") or [], saved=x["name"])
+        elif own and (not hits or own[0]["title"].lower() == text.lower()):
+            self.app.open_form(own[0]["path"])
         elif hits or self.names is None:
             self.app.open_form(hits[0] if hits else text)
 
@@ -819,6 +896,7 @@ class FormsPage:
 
     def render(self):
         self.job = None
+        self.show_hint()
         app, p, f = self.app, self.app.pal, self.area.inner
         if not f.winfo_exists():
             return
@@ -828,22 +906,18 @@ class FormsPage:
         row = lambda title, sub, icon, fn, hold=None: Row(
             f, p, cut(title, app.f_bold, 500), cut(sub, app.f_small, 510), icon=icon, font=app.f_bold, small=app.f_small, command=fn,
             on_long=hold, height=60 if sub else 54, width=600).pack(fill="x")
-        mine = [x for x in self.mine() if not t or t in x["name"].lower() or t in x["tool"].lower()]
-        if mine:
-            app._section(f, "My forms")
-        for x in mine:
-            row(x["name"], " ".join([x["tool"]] + list(x.get("sub") or [])), "star",
-                lambda x=x: app.open_form(x["tool"], x.get("sub") or [], saved=x["name"]), lambda x=x: self.menu(x))
         if not t:
-            last = [(k, v) for k, v in reversed(list(app.s["form_last"].items())) if isinstance(v, dict) and v.get("tool")][:8]
-            if last:
-                app._section(f, "Used lately")
-            for name, v in last:
-                row(name, "", "term", lambda v=v: app.open_form(v["tool"], v.get("sub") or [], plain=bool(v.get("plain"))))
-            tk.Label(f, text="Type the name of any program, for example tar, curl or ping. Tapdeck asks it for its help and "
-                             "makes a form with switches and fields from that.", bg=p["bg"], fg=p["mut"], font=app.f_body,
-                     wraplength=580, justify="left", anchor="w").pack(fill="x", padx=4, pady=12)
+            self.start(f, row)
         else:
+            mine = [x for x in self.mine() if t in x["name"].lower() or t in x["tool"].lower()]
+            own = [x for x in self.scripts if t in x["title"].lower() or t in os.path.basename(x["path"]).lower()]
+            if mine or own:
+                app._section(f, "Yours")
+            for x in mine:
+                row(x["name"], app.form_line(x), "star",
+                    lambda x=x: app.open_form(x["tool"], x.get("sub") or [], saved=x["name"]), lambda x=x: self.menu(x))
+            for x in own:
+                row(x["title"], x["description"], "code", lambda x=x: app.open_form(x["path"]))
             hits = cliform.find_programs(self.names or [], t)
             if hits:
                 app._section(f, "Programs")
@@ -854,26 +928,100 @@ class FormsPage:
                          fg=p["mut"], font=app.f_body).pack(pady=12)
         self.area.scroll_top()
 
+    def start(self, f, row):
+        """Nothing typed yet: what runs now, the four entries, and what was used last."""
+        app, p = self.app, self.app.pal
+        for run in app.runs_going():
+            row(run.title, run.headline(), "bolt", lambda n=run.id: app.go("run", n=n))
+        last = [(k, v) for k, v in reversed(list(app.s["form_last"].items())) if isinstance(v, dict) and v.get("tool")]
+        kept = app.results().items()
+        favs = len(self.mine()) + len(app.favourite_scripts())
+        grid = tk.Frame(f, bg=p["bg"])
+        grid.pack(fill="x", pady=(2, 0))
+        some = lambda n, one: f"{n} {one}" + ("" if n == 1 else "s")  # noqa: E731
+        for i, (icon, label, sub, view) in enumerate((
+                ("star", "Favourites", some(favs, "saved form") if favs else "forms you saved", "favs"),
+                ("refresh", "Used lately", (last[0][1].get("title") or last[0][0]) if last else "nothing yet", "last"),
+                ("code", "My scripts", some(len(self.scripts), "script") if self.scripts else "your own, by touch", "scripts"),
+                ("doc", "Results", f"{kept[0]['title']} · {STATE_WORD.get(kept[0]['state'], '')}" if kept else "what your runs said", "results"))):
+            BigEntry(grid, app, icon, label, sub, lambda v=view: app.go("formlist", view=v)).grid(
+                row=i // 2, column=i % 2, sticky="ew", padx=4, pady=4)
+        for c in (0, 1):
+            grid.columnconfigure(c, weight=1, uniform="e")
+        if last:                                 # (repeating the same thing is the most common: no extra tap)
+            app._section(f, "Used last")
+            for name, v in last[:3]:
+                row(v.get("title") or name, "", "code" if app.is_script(v["tool"]) else "term", lambda v=v: app.open_last(v))
+        tk.Label(f, text="Tapdeck reads the help of a program, asks you what it needs, one question at a time, and runs it.", bg=p["bg"], fg=p["mut"], font=app.f_body,
+                 wraplength=590, justify="left", anchor="w").pack(fill="x", padx=6, pady=12)
+
     def menu(self, x):
-        app = self.app
-        app.sheet(x["name"], x["tool"], [
-            ("Open", "primary", lambda: app.open_form(x["tool"], x.get("sub") or [], saved=x["name"])),
-            ("Delete", "danger", lambda: (app.forget_form(x["name"]), self.render()))])
+        self.app.form_menu(x, self.render)
 
 
-class FormMixin:
+STATE_WORD = {"done": "done", "failed": "failed", "stopped": "stopped"}
+
+
+class BigEntry(Pressable):
+    """One of the four entries: icon, name, and a line that says what is in it."""
+
+    def __init__(self, master, app, icon, label, sub, command):
+        self.app, self.pal, self.icon, self.label, self.sub = app, app.pal, icon, label, sub
+        super().__init__(master, command=command, width=290, height=84)
+
+    def draw(self, pressed):
+        p, a, w, h, k = self.pal, self.app, self.winfo_width(), self.winfo_height(), self.press_t
+        round_rect(self, 0, 0, w, h, 16, fill=anim.mix(p["tile"], p["tile2"], k), outline=p["acc"] if k > 0.5 else "", width=2)
+        draw_icon(self, self.icon, 18, (h - 36) / 2, 36, p["acc"])
+        self.create_text(70, h * 0.36, text=self.label, anchor="w", fill=p["fg"], font=a.f_tile)
+        self.create_text(70, h * 0.68, text=cut(self.sub, a.f_small, w - 84), anchor="w", fill=p["mut"], font=a.f_small)
+
+
+class FormMixin(RunMixin):
     """What the rest of Tapdeck uses: pages "form" and "forms", and open_form()."""
 
     def page_form(self, tool, sub=(), saved=None, plain=False):
-        self.current_page = FormPage(self, tool, sub, saved, plain)
+        st = self.form_state.get((tool, tuple(sub), saved, plain)) or {}
+        if (st.get("mode") or self.form_mode(tool)) == "all":
+            self.current_page = FormPage(self, tool, sub, saved, plain)
+        else:
+            from .pages_guide import GuidePage
+            self.current_page = GuidePage(self, tool, sub, saved, plain)
 
     def page_forms(self):
         self.current_page = FormsPage(self)
 
-    def open_form(self, tool, sub=(), saved=None, plain=False):
-        """Opens a form afresh: with the saved values, or those used last time."""
-        self.form_state.pop((tool, tuple(sub), saved, plain), None)
+    def page_formlist(self, view):
+        from .pages_formlists import FormListPage
+        self.current_page = FormListPage(self, view)
+
+    def form_mode(self, tool):
+        """How the form of this program opens: "guided", or "all" when you switched to all options."""
+        return self.s["form_mode"].get(tool, "guided")
+
+    def open_form(self, tool, sub=(), saved=None, plain=False, given=None):
+        """Opens a form afresh: with the saved values, or those used last time. given: {"values", "root",
+        "cwd"} from an earlier run instead."""
+        key = (tool, tuple(sub), saved, plain)
+        self.form_state.pop(key, None)
+        if given is not None:
+            self.form_state[key] = {"info": None, "values": dict(given.get("values") or {}), "root": bool(given.get("root")),
+                                    "cwd": given.get("cwd") or "", "open": False, "scroll": 0.0, "again": given.get("again")}
         self.go("form", tool=tool, sub=tuple(sub), saved=saved, plain=plain)
+
+    def open_last(self, v):
+        self.open_form(v["tool"], v.get("sub") or [], plain=bool(v.get("plain")))
+
+    def form_line(self, x):
+        """What a saved form is made for, in one line."""
+        if self.is_script(x["tool"]):
+            return os.path.basename(x["tool"])
+        return " ".join([x["tool"]] + list(x.get("sub") or []))
+
+    def form_menu(self, x, then):
+        self.sheet(x["name"], x["tool"], [
+            ("Open", "primary", lambda: self.open_form(x["tool"], x.get("sub") or [], saved=x["name"])),
+            ("Delete", "danger", lambda: (self.forget_form(x["name"]), then()))])
 
     def forget_form(self, name):
         self.s.set("forms", [f for f in self.s["forms"] if f.get("name") != name])
