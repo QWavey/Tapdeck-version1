@@ -4,6 +4,7 @@
 New things you asked for, and two big bug hunts with about 220 bugs fixed.
 - Added: Update → Packages: installed and new version of every package, with an Install button beside each. The Update page shows the commands it runs, in order; a restart comes only when it is needed (by itself, if you switch that on).
 - Added: Bluetooth devices show what they are: headset, earbuds, speaker, phone, keyboard, mouse, gamepad and more.
+- Added: Wi-Fi networks show their strength and a lock, files show what they are (music, film, archive, code and more).
 - Added: Enter and Space on buttons have their sounds, and Backspace rattles along while you hold it.
 - Changed: the System page is sorted anew: four groups of big squares.
 - Changed: pages change with a clean wipe. Buttons no longer vanish or show half painted while you switch.
