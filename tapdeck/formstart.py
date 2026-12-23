@@ -39,8 +39,9 @@ class RunMixin:
             self._section(parent, "Command forms")
             favourite_rows(self, parent, self.refresh)
 
-    def script_ready(self, spec, go):
-        """Can this script run? If not, asks what to do about it and returns False."""
+    def script_ready(self, spec, go, again=None):
+        """Can this script run? If not, asks what to do about it and returns False. again(): starts it once what it
+        needs is installed."""
         from . import scripts
         gone = scripts.missing_programs(spec)
         path = spec["script"]
@@ -56,6 +57,10 @@ class RunMixin:
         if not spec["runnable"]:
             self.confirm("Allow it to run?", f"{os.path.basename(path)} is not marked as a program yet. Only allow scripts you know.",
                          "Allow and run", allow)
+        elif gone and again and self.s["offer_missing"]:
+            self.sheet("Something is missing", f"This script needs {', '.join(gone)}, which is not on this device.",
+                       [("Install what is missing", "primary", lambda: self.offer_programs(gone, again, f"Start {spec['name']}")),
+                        ("Run anyway", "normal", go)])
         elif gone:
             self.confirm("Something is missing", f"This script needs {', '.join(gone)}, which is not on this device.", "Run anyway", go)
         else:

@@ -1396,7 +1396,8 @@ def load(name, sub=(), fresh=False):
     """The form for a program (runs its help the first time: call it from a worker thread)."""
     path = shutil.which(name)
     if not path:
-        return make(name, sub, {"text": "", "short": "", "why": f"There is no program called {name} on this device."})
+        return dict(make(name, sub, {"text": "", "short": "", "why": f"There is no program called {name} on this device."}),
+                    gone=True)
     try:
         cache = _cache_file(path, sub)
         if not fresh:

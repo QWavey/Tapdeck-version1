@@ -376,9 +376,18 @@ class FormPage:
         except ValueError as exc:
             app.toast(str(exc))
             return
-        if self.is_script() and self.spec and not app.script_ready(self.spec, self.run_now):
+        if self.is_script() and self.spec and not app.script_ready(self.spec, self.run_now, self.run_later):
             return
         self.run_now()
+
+    def run_later(self):
+        """What the script needs is installed now. (This page is gone by then: its form opens and starts it.)"""
+        self.st["again"] = True
+        self.reopen(self.app.go, "form")
+
+    def reopen(self, fn, *args):
+        tool, sub, saved, plain = self.key
+        fn(*args, tool=tool, sub=sub, saved=saved, plain=plain)
 
     def run_now(self):
         self.remember()
@@ -479,6 +488,10 @@ class FormPage:
         """The help can't be understood: say so, and offer a line to type in."""
         app, p, f, info = self.app, self.app.pal, self.area.inner, self.st["info"]
         self.text(f, f"No form for {self.name()}: {info['why']}", col="fg", font=app.f_body, pady=(4, 2))
+        if info.get("gone") and app.can_look_for(self.tool):
+            Button(f, p, f"Install {self.tool}", icon="update", kind="primary", font=app.f_bold, height=56, width=400,
+                   command=lambda: app.offer_programs([self.tool], lambda: self.reopen(app.open_form), f"Open the form of {self.tool}")
+                   ).pack(fill="x", pady=(4, 8))
         self.text(f, "You can still type what should follow the program's name.")
         self.extra(f)
         SwitchRow(f, p, "Run as root", "sudo asks for your password in the terminal", self.st["root"], self.set_root,
@@ -946,6 +959,11 @@ class FormsPage:
             self.app.open_form(own[0]["path"])
         elif hits or self.names is None:
             self.app.open_form(hits[0] if hits else text)
+        elif self.app.can_look_for(text):
+            self.install(text)
+
+    def install(self, name):
+        self.app.offer_programs([name], lambda: self.app.open_form(name), f"Open the form of {name}")
 
     def found(self, text):
         """(saved forms, own scripts) that match: by their name, their program or their file."""
@@ -958,10 +976,10 @@ class FormsPage:
 
     def render(self):
         self.job = None
-        self.show_hint()
         app, p, f = self.app, self.app.pal, self.area.inner
         if not f.winfo_exists():
             return
+        self.show_hint()
         for w in f.winfo_children():
             w.destroy()
         t = self.var.get().strip().lower()
@@ -987,6 +1005,9 @@ class FormsPage:
             if not hits:
                 tk.Label(f, text="Looking…" if self.names is None else "No program with that name on this device.", bg=p["bg"],
                          fg=p["mut"], font=app.f_body).pack(pady=12)
+                name = self.var.get().strip()
+                if self.names is not None and app.can_look_for(name):
+                    row(f"Install {name}", "looks for the package that has it", "update", lambda: self.install(name))
         self.area.scroll_top()
 
     def start(self, f, row):

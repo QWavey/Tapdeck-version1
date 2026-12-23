@@ -426,6 +426,137 @@ class SilentInstallNoticeTests(AppTests):
         a._auto_installed = None
 
 
+class DeviceAppTests(unittest.TestCase):
+    def test_found_by_what_the_menu_entry_says(self):
+        from tapdeck import catalog, hotplug
+        entries = {"gqrx": "Name=Gqrx\nComment=Receiver\nCategories=AudioVideo;Audio;HamRadio;\nKeywords=SDR;Radio;\n",
+                   "cubic": "Name=CubicSDR\nCategories=Audio;\n", "kali": "Name=rtl\nCategories=06-04-software-defined-radio;\n",
+                   "vlc": "Name=VLC\nCategories=AudioVideo;Player;\nKeywords=Player;Radio;\n",
+                   "gtkterm": "Name=GTKTerm\nComment=Simple serial port terminal\n",
+                   "ff": "Name=Files\nComment=Browse the file system\n"}
+        with tempfile.TemporaryDirectory() as t:
+            for name, text in entries.items():
+                with open(f"{t}/{name}.desktop", "w") as fh:
+                    fh.write(f"[Desktop Entry]\nType=Application\nExec={name}\n{text}")
+            apps = catalog.load_apps([t])
+            fits = lambda kind: sorted(a.id for a in hotplug.apps_for(kind, apps))  # noqa: E731
+            self.assertEqual(fits("sdr"), ["cubic", "gqrx", "kali"])
+            self.assertEqual(fits("flipper"), ["gtkterm"], "it talks to a serial terminal too")
+            apps.append(catalog.App("q", "qFlipper", "", "qFlipper", False))
+            self.assertEqual(fits("flipper"), ["q"])
+            self.assertEqual(fits("usb"), [])
+
+
+class DeviceBannerTests(AppTests):
+    def test_button_only_when_something_fits(self):
+        from tapdeck.catalog import App
+        a, started = self.app, []
+        sdr = {"usb:1": {"kind": "sdr", "name": "RTL-SDR", "detail": ""}}
+        one, two = App("g", "Gqrx", "", "gqrx", False, ["HamRadio"]), App("s", "SDR++", "", "sdrpp", False)
+        with mock.patch.object(a, "launch", started.append):
+            for apps, label in (([], None), ([one], "Open"), ([one, two], "Open")):
+                with mock.patch.object(a, "apps", apps):
+                    a._hotplug(sdr, {})
+                self.assertIn("RTL-SDR", self.texts(a._banner))
+                button = self.button("Open", a._banner)
+                self.assertEqual(button and button.text, label)
+                if button:
+                    button.command()
+            self.assertEqual(started, [one])
+            self.button("SDR++", a.overlay).command()              # with two you choose
+            self.assertEqual(started, [one, two])
+
+
+class InstallWhatIsMissingTests(AppTests):
+    """(The preview's package lists know arp-scan, and iwpriv in wireless-tools.)"""
+
+    def setUp(self):
+        super().setUp()
+        self.app._packages = None
+
+    def page(self):
+        self.wait(lambda: self.app.stack[-1][0] == "missing")
+        return self.app.stack[-1][1]["req"]
+
+    def installed(self, req):
+        """As if the install had just gone well."""
+        from tapdeck.missing import InstallJob
+        req.job = InstallJob([i.package for i in req.items])
+        self.app._missing_end(req, 0)
+
+    def test_typed_program(self):
+        a = self.app
+        a.go("forms", direction=0)
+        page = a.current_page
+        self.wait(lambda: page.names is not None)
+        page.var.set("iwpriv")
+        self.wait(lambda: any(getattr(w, "title", "") == "Install iwpriv" for w in page.rows()))
+        page.enter()
+        req = self.page()
+        self.assertEqual([i.package for i in req.items], ["wireless-tools"])
+        self.installed(req)
+        self.button("Open the form of iwpriv").command()
+        self.assertEqual([p for p, _ in a.stack[-2:]], ["forms", "form"])
+
+    def test_typed_nonsense(self):
+        a, said = self.app, []
+        a.go("forms", direction=0)
+        page = a.current_page
+        self.wait(lambda: page.names is not None)
+        with mock.patch.object(a, "toast", said.append):
+            page.var.set("no-such-thing")
+            page.enter()
+            self.wait(lambda: len(said) > 1)
+        self.assertIn("No package was found that has no-such-thing", said)
+        self.assertEqual(a.stack[-1][0], "forms")
+        page.var.set("rm -rf /")
+        page.render()
+        self.assertEqual(page.rows(), [], "that is no name of a program")
+
+    def test_form_of_a_program_that_is_gone(self):
+        a = self.app
+        gone = {"tool": "arp-scan", "sub": [], "ok": False, "why": "There is no program called arp-scan on this device.",
+                "text": "", "spec": None, "short": [], "gone": True}
+        with mock.patch.object(a.cli, "load", lambda *x, **k: gone):
+            a.open_form("arp-scan")
+            self.wait(lambda: self.button("Install arp-scan"))
+            self.button("Install arp-scan").command()
+            self.assertEqual([i.package for i in self.page().items], ["arp-scan"])
+
+    def script(self):
+        a = self.app
+        folder = a.script_folders()[0]
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "scan.sh")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n# Title: Scan\n# Needs: arp-scan, no-such-thing\n")
+        os.chmod(path, 0o755)
+        a.open_form(path)
+        self.wait(lambda: getattr(a.current_page, "spec", None))
+        a.current_page.spec["runnable"] = True                     # (Windows knows no such right)
+        return a.current_page
+
+    def test_script_that_needs_programs(self):
+        a = self.app
+        self.script().run()
+        self.button("Install what is missing", a.overlay).command()
+        req = self.page()
+        self.assertEqual(([i.package for i in req.items], [w.name for w in req.unknown]), (["arp-scan"], ["no-such-thing"]))
+        self.installed(req)
+        with mock.patch("tapdeck.scripts.missing_programs", lambda spec: []), mock.patch.object(a, "form_start") as start:
+            self.button("Start Scan").command()
+            self.wait(lambda: start.called)
+        self.assertEqual(a.stack[-1][0], "form")
+
+    def test_switched_off(self):
+        a = self.app
+        a.s.data["offer_missing"] = False
+        self.addCleanup(a.s.data.update, offer_missing=True)
+        self.script().run()
+        self.assertIsNone(self.button("Install what is missing", a.overlay))
+        self.assertIsNotNone(self.button("Run anyway", a.overlay))
+
+
 class RealOffSettingTests(AppTests):
     def test_goes_on_when_it_does_not_work(self):
         a, then = self.app, mock.Mock()
