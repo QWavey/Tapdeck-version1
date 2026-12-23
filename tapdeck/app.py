@@ -1565,6 +1565,9 @@ class Tapdeck(MainPages):
             if action is None:
                 action = {"wifi": ("Open", lambda: self.go("wifi")), "bluetooth": ("Open", lambda: self.go("bluetooth")),
                           "drive": ("Open", lambda dev=info.get("dev"): self._open_drive(dev))}.get(info["kind"])
+            fit = [] if action else hotplug.apps_for(info["kind"], self.apps)
+            if fit:
+                action = ("Open", lambda name=info["name"], fit=fit: self._open_fitting(name, fit))
         lines += [hotplug.describe(info, False) for info in removed.values()]
         # the page on screen shows that kind of device: refresh it so the new adapter/drive appears
         kinds = {i["kind"] for i in list(added.values()) + list(removed.values())}
@@ -1586,6 +1589,13 @@ class Tapdeck(MainPages):
         if kb_gone:
             action = ("Check", lambda: self.go("diag"))
         self.notify("\n".join(lines), *(action or (None, None)), seconds=12 if kb_gone else 5.5)
+
+    def _open_fitting(self, device, apps):
+        """The app for a device that was plugged in; with several you choose."""
+        if len(apps) == 1:
+            self.launch(apps[0])
+        else:
+            self.sheet(device, "These apps fit it:", [(a.name, "normal", lambda a=a: self.launch(a)) for a in apps[:8]])
 
     # ------------------------------------------------------------ hang rescue
     def _start_rescue(self):

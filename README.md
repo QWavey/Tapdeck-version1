@@ -51,7 +51,7 @@ Tapdeck also runs on phones and other upright screens (made for *PocketTerm OS*:
 - The mouse pointer is hidden in full screen (Look & feel has a switch for it), and full screen comes back by itself if a swipe drops it.
 
 ### Plug-in notices
-If the **keyboard** disconnects, a notice says so right away and points to the reset button on its back. Plug in a USB drive, a Wi-Fi or Bluetooth adapter, an SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), a Flipper Zero or a serial/GPS adapter and a banner says what it is (Wi-Fi adapters: monitor mode yes/no); for Wi-Fi, Bluetooth and drives with a button to the matching page. Removing it shows a short notice too.
+If the **keyboard** disconnects, a notice says so right away and points to the reset button on its back. Plug in a USB drive, a Wi-Fi or Bluetooth adapter, an SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), a Flipper Zero or a serial/GPS adapter and a banner says what it is (Wi-Fi adapters: monitor mode yes/no); for Wi-Fi, Bluetooth and drives with a button to the matching page, for an SDR or a Flipper with one that opens a fitting app, if one is installed (found by what the apps' menu entries say). Removing it shows a short notice too.
 
 ### Desktop edge swipes
 System → Startup → Advanced → **Block the desktop's edge swipes**: pulling down from the top then opens Tapdeck's panel instead of the desktop's bar. GNOME: installs a small bundled extension (*Tapdeck kiosk*, active after you log out and in); KDE: clears the top screen-edge action. Off again with the same switch.
@@ -137,7 +137,7 @@ tapdeck-ui alert "Finished"
 ### App page
 **Open** runs the menu entry in Tapdeck's terminal (apps with a window of their own start directly). **Advanced** on the app page: **Open with arguments…** (runs the tool's own program with what you type and remembers it, e.g. a menu entry `sh -c "nmap;$SHELL"` becomes `nmap <your arguments>`), **Run as root (sudo)**, and **Keep terminal open** for that app.
 
-**Missing programs**: when an app prints that it needs something that is not installed ("Recommended app x was not found", "command not found", "No module named …"), a banner offers to **Install** it. The app page also shows a button when the app's package recommends or suggests extras you don't have. You tick what you want; the names come from the package lists of your system, never from a list in Tapdeck. Off: **System → Terminal settings → Offer missing programs**, or per app on that page.
+**Missing programs**: when an app prints that it needs something that is not installed ("Recommended app x was not found", "command not found", "No module named …"), a banner offers to **Install** it. The app page also shows a button when the app's package recommends or suggests extras you don't have. The same page opens when your own script names a program under `# Needs:` that is not here, and when you type a program in Command forms that is not installed. You tick what you want; the names come from the package lists of your system, never from a list in Tapdeck. Off: **System → Terminal settings → Offer missing programs**, or per app on that page.
 
 ### Favourites
 **Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use. **Hold a home tile** to move it (to the front, left, right) or hide it.
