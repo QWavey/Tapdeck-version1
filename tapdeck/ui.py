@@ -452,7 +452,7 @@ class Row(Pressable):
             self.create_image(x + isz / 2, h / 2, image=self.picture)
             x += isz + 14
         elif self.icon:
-            col = p["on_acc"] if (self.hot or pressed) else p["acc"]
+            col = p["on_acc"] if (self.hot or pressed) else p["ink"]
             draw_icon(self, self.icon, x, (h - isz) / 2, isz, col, dim=anim.mix(fill, col, 0.3))
             x += isz + 14
         room = w - x - (40 if self.chevron else 14)
