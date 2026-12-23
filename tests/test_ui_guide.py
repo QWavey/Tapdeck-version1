@@ -95,6 +95,20 @@ class GuideTests(GuideBase):
         self.assertEqual((pg.view, pg.values()), ("card", {"destination": "example.com"}))
         self.assertFalse(pg.on_back(), "nothing was asked: Back leaves")
 
+    def test_enter_in_the_keyboard_dialog_only_answers(self):
+        import tkinter as tk
+        from tests import press
+        app = self.app
+        pg = self.open("ping")
+        pg.change()
+        self.pump(0.3)
+        entry = next(w for w in self._all(app.overlay) if isinstance(w, tk.Entry))
+        entry.insert(0, "example.com")
+        press(entry, "Return")
+        self.pump(0.5)
+        self.assertEqual((pg.values(), app.overlay), ({"destination": "example.com"}, None))
+        self.assertEqual(pg.view, "ask", "the same Enter must not press Next as well")
+
     def test_switches_dots_and_back(self):
         app = self.app
         pg = self.open("tar")
