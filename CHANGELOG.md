@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.0
+- Added: find in the terminal's output (⋯ or Ctrl+Shift+F), also in what has scrolled away.
+- Improved: the terminal scrolls with your finger, line by line, and rolls on after a flick. A button leads to the newest line.
+- Added: swipe through less, man and nano in the terminal.
+- Fixed: "Bigger text" no longer cuts long lines in the terminal, they go on in the next row.
+- Fixed: phones: the on-screen keyboard has the right size after turning the phone.
+- Fixed: the preview left 4 MB of sample files behind each time.
+
 ## 1.19.0
 - Added: phones: System and Search have their own look in each of the new home pages, straight on the wallpaper.
 - Added: phones: choose what is at the lower edge in Look & feel: a line, three buttons in Tapdeck's style, or the bar.

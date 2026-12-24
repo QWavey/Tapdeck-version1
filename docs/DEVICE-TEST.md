@@ -159,3 +159,9 @@ Repeat section 1 and the quick panel once on each desktop you use. The terminal 
 - [ ] Close the lid or suspend from the desktop's menu: the password question comes after waking (with "Ask for the password afterwards" on).
 - [ ] Keyboard only: Shift+Esc leaves the terminal, Ctrl+Enter opens an icon's menu, ← and → move the brightness slider.
 - [ ] Look & feel → Home page: the five pictures; a photo from Files as wallpaper.
+
+## New in 1.19 and 1.20
+- [ ] Terminal: run `dmesg`, drag: the lines stay under the finger; flick: it rolls on, a touch stops it; **Newest** leads back.
+- [ ] Terminal: `man ls`, swipe up and down: it scrolls. ⋯ → Bigger text: long lines go on in the next row.
+- [ ] Terminal: ⋯ → Find in the output, then ▲ and ▼.
+- [ ] Look & feel → a home page such as List or Folders: the other pages and the terminal have its colours.

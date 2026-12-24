@@ -927,7 +927,7 @@ class TerminalPage:
         w, y = c.winfo_width(), c.winfo_height() - low - 48
         x = c.bbox(c.create_text(w - 24, y + 19, text="Newest", anchor="e", fill=p["fg"], font=self.app.f_small, tags=("overlay", "newest")))[0] - 34
         wide = w - 10 - x
-        c.create_line(x + 19, y + 19, x + wide - 19, y + 19, width=38, capstyle="round", fill=p["tile2"], tags="overlay")
+        c.create_line(x + 19, y + 19, x + wide - 19, y + 19, width=38, capstyle="round", fill=p["line"], tags="overlay")
         c.create_line(x + 16, y + 17, x + 21, y + 22, x + 26, y + 17, width=2.4, capstyle="round", joinstyle="round", fill=p["acc"], tags="overlay")
         c.tag_raise("newest")
         self._newest = x - 8, y - 8

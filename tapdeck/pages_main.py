@@ -831,7 +831,7 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         ("Ctrl+Enter", "like holding: the menu of the marked one"),
         ("Tab / Shift+Tab", "next / previous item"),
         ("Type letters", "search apps and settings"),
-        ("In the terminal", "Shift+Esc: back · Ctrl+Shift+M: menu · Ctrl+Shift+V: paste"),
+        ("In the terminal", "Shift+Esc: back · Ctrl+Shift+M: menu · F: find · V: paste"),
     ]
 
     def show_notices(self):
