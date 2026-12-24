@@ -877,6 +877,7 @@ class FormsPage:
         self.job = None
         self.scripts = app.own_scripts()
         self.var.trace_add("write", self.soon)
+        app.keynav.for_entry(self.entry)
         for seq in ("<Return>", "<KP_Enter>"):
             self.entry.bind(seq, lambda e: (self.enter(), "break")[1])
         for seq, step in (("<Down>", 1), ("<Tab>", 1), ("<Up>", -1), ("<Shift-Tab>", -1), ("<ISO_Left_Tab>", -1)):

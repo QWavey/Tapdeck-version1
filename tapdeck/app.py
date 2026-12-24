@@ -1248,7 +1248,7 @@ class Tapdeck(MainPages):
         win.destroy()
         self.overlay = under
         self.overlay_cancel = None
-        self.keynav.reset()
+        self.keynav.reset(forget=False)
         under.resume()
         self.repaint()
 

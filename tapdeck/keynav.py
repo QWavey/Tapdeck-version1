@@ -79,7 +79,7 @@ class KeyNav:
     def candidates(self):
         """What the arrow keys can go to. self._at says where the middle of each one is: with 300 rows, asking
         Tk about them again and again made a held arrow key run on after it was let go."""
-        root, res, self._at = self.app.root, [], {}
+        root, res, self._at, self._wide = self.app.root, [], {}, {}
         rx, ry, rw, rh = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height()
         # the closed quick panel is only 2 px high, but what is in it still counts as shown
         parked = getattr(self.app, "_quick", None)
@@ -98,6 +98,7 @@ class KeyNav:
                     if x + cw > rx and x < rx + rw and (area or 0 <= y - ry + ch // 2 <= rh):
                         res.append(c)
                         self._at[c] = x + cw / 2, y + ch / 2
+                        self._wide[c] = cw / 2
                 walk(c, bool(c.winfo_ismapped()) if isinstance(c, ScrollArea) else area)
         scope = self._scope()
         area = self._area(scope)
@@ -209,7 +210,8 @@ class KeyNav:
             along = (cx - fx) * dx + (cy - fy) * dy          # distance in the arrow's direction
             if along <= 4:
                 continue
-            across = abs((cy - fy) if dx else (cx - fx))      # sideways offset
+            # sideways offset; up and down it counts from the edge: a row as wide as the page is right below everything
+            across = abs(cy - fy) if dx else max(0, abs(cx - fx) - self._wide[c]) + min(4, abs(cx - fx) / 80)
             score = along + 2.5 * across
             if best_score is None or score < best_score:
                 best, best_score = c, score
@@ -220,6 +222,8 @@ class KeyNav:
         return round(self._at[c][1] / 20), self._at[c][0]
 
     def step(self, d):
+        if not self._valid():
+            self._again()
         cands = sorted(self.candidates(), key=self._reading)
         if not cands:
             return
@@ -238,6 +242,14 @@ class KeyNav:
         area = area or next(areas(self._scope() if self._scope() is not self.app.root else self.app.body), None)
         if area is not None:
             area.scroll_by(int(d * area.canvas.winfo_height() * .8))
+
+    def for_entry(self, entry):
+        """A field that keeps the keyboard while a list below it is marked (Search): these keys are for the list."""
+        for seq, fn in (("<Control-Return>", self.hold), ("<Menu>", self.hold), ("<Prior>", lambda: self.page(-1)), ("<Next>", lambda: self.page(1))):
+            try:
+                entry.bind(seq, lambda e, fn=fn: (fn(), "break")[1])
+            except tk.TclError:
+                pass
 
     def hold(self):
         """The key for what holding a finger does: the menu of the marked one."""

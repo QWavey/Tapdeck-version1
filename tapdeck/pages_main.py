@@ -782,6 +782,7 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
                 entry.bind(seq, lambda e, step=step: mark(step))
             except tk.TclError:
                 pass                     # ISO_Left_Tab is only known on X11
+        self.keynav.for_entry(entry)
         for seq in ("<Return>", "<KP_Enter>"):
             entry.bind(seq, lambda e: key("\n"))
 

@@ -414,9 +414,15 @@ class TerminalPage:
         if ctrl and e.keysym in ("plus", "KP_Add", "minus", "KP_Subtract"):          # like every terminal. A phone sends it for two fingers
             self._font(1 if e.keysym in ("plus", "KP_Add") else -1)
             return "break"
-        if s is not None and not s.alive and not self._early and e.keysym in ("Escape", "BackSpace"):
-            self.app.root.after_idle(self.app.term_close, s)      # "Close" in the bar below
-            return "break"
+        if e.keysym in ("Escape", "BackSpace"):
+            last, now = getattr(self.app, "_closed_by", (None, 0.0)), time.monotonic()
+            if last[0] == e.keysym and now - last[1] < 0.6:       # held, or a double press: it closed one tab, not the next too
+                self.app._closed_by = e.keysym, now
+                return "break"
+            if s is not None and not s.alive and now >= self._armed:
+                self.app._closed_by = e.keysym, now
+                self.app.root.after_idle(self.app.term_close, s)      # "Close" in the bar below
+                return "break"
         data = term.key_bytes(e.keysym, e.char, ctrl=ctrl, alt=alt, app_cursor=bool(s and s.app_cursor()), shift=shift)
         if data:
             self._send(data)

@@ -2,6 +2,8 @@
 
 ## 1.18.0
 - Added: Look & feel → Home page shows the five home pages in pictures: tap the one you like.
+- Fixed: the arrow keys reach every row of a page, also from the left side. Ctrl+Enter, PgUp and PgDn work in Search and Command forms, too.
+- Fixed: Backspace held down on a finished terminal tab closes that one, not the next as well.
 
 ## 1.17.1
 - Added: with the keyboard alone: Shift+Esc leaves the terminal, Ctrl+Enter opens the menu that holding opens, PgUp and PgDn scroll everywhere, arrow keys scroll text files, and ← → move the brightness and volume sliders.

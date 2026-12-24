@@ -370,6 +370,58 @@ class LauncherTests(unittest.TestCase):
         self.pump(0.3)
         self.assertEqual((a.s["launcher"], a.stack[-1][0]), ("dots", "home"))
 
+    def test_down_the_left_side_misses_nothing(self):
+        a = self.app
+        a.s.set("launcher", "tiles")
+        a.build()
+        self.addCleanup(lambda: (a.s.set("launcher", "cards"), a.build(), a.go("home", reset=True, direction=0)))
+        self.root.geometry("640x480+0+0")
+        a.go("sys_look", reset=True, direction=0)
+        self.pump(0.4)
+        a.close_overlay(animate=False)
+        seen = []
+        for _ in range(14):
+            a.keynav.move(0, 1)
+            seen.append(a.keynav._name(a.keynav.focus))
+        for name in ("Wallpaper", "Tiles", "Hide the mouse pointer in full screen"):
+            self.assertIn(name, seen)
+
+    def test_an_ended_tab_closes_once(self):
+        from types import SimpleNamespace as NS
+        a = self.app
+        a.sessions.clear()
+        for name in "AB":
+            a.term_new(name, None, show=False)
+        for s in a.sessions:
+            s.alive = False
+        a.open_terminal()
+        self.pump(0.7)
+        a.close_overlay(animate=False)
+        for _ in range(5):                       # held down
+            a.current_page._key(NS(keysym="BackSpace", char="\b", state=0))
+            self.pump(0.05)
+        self.assertEqual(len(a.sessions), 1)
+        self.pump(0.7)
+        a.sessions.clear()
+        a.go("home", reset=True, direction=0)
+
+    def test_menu_of_a_search_result(self):
+        """The keyboard stays in the field: Ctrl+Enter opened the app instead of its menu."""
+        a = self.app
+        a.go("search", reset=True, direction=0, initial=a.apps[0].name)
+        self.pump(0.6)
+        a.close_overlay(animate=False)
+        entry = [w for w in a.body.winfo_children()[0].winfo_children() if isinstance(w, tk.Entry)][0]
+        launched = []
+        with mock.patch.object(a, "launch", launched.append), mock.patch.object(a, "app_menu", lambda item: launched.append("menu")):
+            row = next(c for c in a.keynav.candidates() if getattr(c, "title", None) == a.apps[0].name)
+            a.keynav._set(row)
+            entry.focus_force()
+            self.pump(0.1)
+            entry.event_generate("<Control-Return>")
+            self.pump(0.2)
+        self.assertEqual(launched, ["menu"])
+
     def test_first_and_away(self):
         a = self.app
         self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))
