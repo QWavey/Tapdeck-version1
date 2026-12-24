@@ -81,7 +81,7 @@ def painted(root, top):
     root.update_idletasks()
     todo = [top]
     for w in todo:
-        if w.winfo_ismapped():
+        if w.winfo_exists() and w.winfo_ismapped():              # (waiting work may have closed some of it a moment ago)
             todo += w.winfo_children()
             w.event_generate("<Expose>", x=0, y=0, width=w.winfo_width(), height=w.winfo_height())
     root.update_idletasks()

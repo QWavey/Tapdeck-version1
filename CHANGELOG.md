@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.22.0
+- Improved: phones: pages, windows, notices and the lock page are finished before they move.
+- Added: PocketTerm OS: what works in the background shows in the quick settings, with a notice when it ends.
+- Added: PocketTerm OS: Power and Volume down take a picture of the screen, `tapdeck-ui show FILE` opens a file.
+- Improved: a running command has the colour of your theme.
+
 ## 1.21.5
 - Added: ← and → go from letter to letter in every list of apps from A to Z.
 
