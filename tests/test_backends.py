@@ -970,8 +970,8 @@ class KeptThingsTests(unittest.TestCase):
     def test_what_another_computer_lacks(self):
         from types import SimpleNamespace as NS
         from tapdeck.pages_missing import _elsewhere
-        self.assertEqual([_elsewhere(NS(in_front=lambda p=p: p), None) for p in ("ssh", "bash", "")], [True, False, False])
-        self.assertEqual([_elsewhere(None, c) for c in ("ssh pi@server", "cd /x && sudo ssh a", "sshuttle -r a", "htop")], [True, True, False, False])
+        self.assertEqual([_elsewhere(NS(in_front=lambda p=p: p), None) for p in ("ssh", "bash", "")], ["ssh", None, None])
+        self.assertEqual([_elsewhere(None, c) for c in ("ssh pi@server", "cd /x && sudo mosh a", "sshuttle -r a", "ssh-audit x", "htop")], ["ssh", "mosh", None, None, None])
 
     def test_a_state_is_no_program(self):
         from types import SimpleNamespace as NS

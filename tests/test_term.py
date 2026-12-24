@@ -270,6 +270,29 @@ class EmulatorTests(unittest.TestCase):
         self.feed(b" -l")
         self.assertEqual(shown(s)[3], "$ ls -l")
 
+    def test_tabs_survive_another_width(self):
+        s = self.make(b"12K\tDocs\taa\tbb\tcc\tdd\tEND\r\n$ ", cols=60)
+        was = shown(s)[0]
+        term.resize_screen(s, 5, 40)
+        self.assertIn("END", term.screen_text(s))
+        term.resize_screen(s, 5, 60)
+        self.assertEqual(shown(s)[0], was)
+
+    def test_the_prompt_stays_on_its_own_line(self):
+        """zsh fills the row with blanks before each prompt, so that it wraps, and erases what follows."""
+        s = self.make(b"x" * 15 + b"\x1b[7m%\x1b[27m" + b" " * 25 + b"\r \r\x1b[J$ ls", cols=20)
+        term.resize_screen(s, 5, 60)
+        self.assertEqual(shown(s)[s.cursor.y], "$ ls")
+        s = self.make(b"a" * 70 + b"\x1b[H\x1b[2J$ ls", cols=20)            # Ctrl+L in the middle of a long line
+        term.resize_screen(s, 5, 60)
+        self.assertEqual(shown(s)[s.cursor.y], "$ ls")
+
+    def test_one_endless_line_is_quick(self):
+        s = self.make(b"y" * 150000 + b"\r\n$ ", cols=80)
+        t = time.perf_counter()
+        term.resize_screen(s, 5, 60)
+        self.assertLess(time.perf_counter() - t, 1.5)
+
     def test_other_width_after_clear_and_in_a_program(self):
         s = self.make(b"".join(b"%d %s\r\n" % (i, b"x" * 50) for i in range(9)) + b"\x1b[H\x1b[2J$ ", cols=60)
         term.resize_screen(s, 5, 30)
@@ -698,6 +721,21 @@ class PageTests(unittest.TestCase):
         page._release(NS(x=60, y=40))
         self.pump(1.2)
         self.assertEqual(s.screen.back, 0)
+
+    def test_rolling_ends_when_a_program_opens(self):
+        from types import SimpleNamespace as NS
+        page, s = self.filled(400)
+        page._press(NS(x=60, y=40))
+        for y in range(40, 200, 20):
+            time.sleep(0.01)
+            page._drag(NS(x=60, y=y))
+        page._release(NS(x=60, y=180))
+        sent = []
+        with unittest.mock.patch.object(s, "write", sent.append):
+            term._stream(s.screen).feed(b"\x1b[?1049hmenu")
+            self.pump(0.4)
+        self.assertEqual(sent, [])
+        term._stream(s.screen).feed(b"\x1b[?1049l")
 
     def test_a_program_gets_the_arrow_keys(self):
         from types import SimpleNamespace as NS

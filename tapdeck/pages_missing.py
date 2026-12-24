@@ -9,11 +9,13 @@ from .ui import Button, Pressable, ProgressBar, Row, ScrollArea, SwitchRow, roun
 
 
 def _elsewhere(sess, command):
-    """Does this tab show another computer (ssh)?"""
-    if command and re.match(r"(?:cd [^&;]*(?:&&|;)\s*)?(?:sudo\s+)?(?:\S*/)?(?:ssh|mosh|telnet)\b", command):
-        return True
+    """The program with which this tab shows another computer (ssh), or None"""
+    m = re.match(r"(?:cd [^&;]*(?:&&|;)\s*)?(?:sudo\s+)?(?:\S*/)?(ssh|mosh|telnet)(?=\s|$)", command or "")
+    if m:
+        return m[1]
     front = getattr(sess, "in_front", None)
-    return front is not None and front() in ("ssh", "mosh", "mosh-client", "telnet")
+    name = front() if front is not None else ""
+    return name if name in ("ssh", "mosh", "mosh-client", "telnet") else None
 
 
 class Watcher:
@@ -56,7 +58,8 @@ class Watcher:
         self.waiting = False
         if not app.s["offer_missing"] or self.title in app.s["missing_off"]:
             return
-        if _elsewhere(self.sess, self.command):  # what the other computer lacks is not to be installed here
+        remote = _elsewhere(self.sess, self.command)
+        if remote and shell:                     # what the other computer lacks is not to be installed here
             self.tail = b""
             return
         if shell:
@@ -72,6 +75,8 @@ class Watcher:
 
         def work():
             wants = missing.find(data)
+            if remote:                           # (only ssh itself can be missing here)
+                wants = [w for w in wants if w.name == remote]
             if shell:
                 # Kali's shell asks by itself whether to install it
                 asked = missing.plain(data)

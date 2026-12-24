@@ -1,6 +1,8 @@
 # Changelog
 
 ## 1.22.2
+- Fixed: terminal: lines with tabs keep their end when the text gets bigger, and the prompt stays on a line of its own.
+- Fixed: terminal: Find marks the right line while a program prints, and one endless line no longer holds everything up.
 - Fixed: the corners of the groups in "All apps" of the home page "Cards".
 - Improved: `tapdeck --doctor` names every way to dim the screen and what it says.
 

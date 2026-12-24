@@ -732,7 +732,7 @@ class TerminalPage:
         v, last = max(-6000, min(6000, v)), time.monotonic()
 
         def step(v, last):
-            if self._rolling is not me or not self.canvas.winfo_exists() or self.app._page_token is not self.token or self.session() is not s:
+            if s.screen.main is not None or self._rolling is not me or not self.canvas.winfo_exists() or self.app._page_token is not self.token or self.session() is not s:
                 return
             now = time.monotonic()
             self._acc += v * min(.1, now - last)
@@ -956,13 +956,9 @@ class TerminalPage:
             return
         text, now, _ = self._found
         a._term_find = text
-        hits = term.find_text(s.screen, text, s.lock)
-        if not hits:
-            self._find_end()
-            a.toast(f"“{text[:24]}” is not in the output" + (" of this program's page" if s.screen.main is not None else ""))
-            return
-        with s.lock:
+        with s.lock:                             # (looked for and shown in one go: what a program prints in between would move the lines)
             screen = s.screen
+            hits = term.find_text(screen, text)
             old = 0 if screen.main is not None else len(screen.history)
             rows = [*list(screen.history)[len(screen.history) - old:], *(screen.buffer[y] for y in range(screen.lines))]
             hits = [((r1 - len(screen.history) + old, c1), (r2 - len(screen.history) + old, c2)) for (r1, c1), (r2, c2) in hits]
@@ -977,6 +973,7 @@ class TerminalPage:
                 s.dirty = True
         if at is None:
             self._find_end()
+            a.toast(f"“{text[:24]}” is not in the output" + (" of this program's page" if screen.main is not None else ""))
             return
         self._sel, self._rows = None, None       # (all rows anew, then the marking on them)
         self._show_mark()

@@ -335,6 +335,11 @@ class Screen(pyte.Screen if pyte else object):
             self.back = 0
             return
         y = self.cursor.y
+        if how == 2 or how == 0 and self.cursor.x == 0:          # the line above does not go on here any more (zsh does this before each prompt)
+            top = 0 if how == 2 else y
+            above = self.buffer[top - 1] if top else self.history[-1] if self.history and self.main is None else None
+            if above is not None and getattr(above, "wrapped", 0):
+                above.wrapped = 0
         # whole new lines in the background colour (pyte colours only cells that were used before, which
         # leaves holes in the coloured background of a program that starts on an empty screen)
         blank = self.default_char._replace(bg=self.cursor.attrs.bg)
@@ -470,7 +475,7 @@ def _reflow(screen, cols):
     at = first = y0 + screen.cursor.y
     while first and getattr(old[first - 1], "wrapped", 0):
         first -= 1
-    if not any(getattr(row, "wrapped", 0) or len(row) > cols for row in old[:first]):
+    if not any(getattr(row, "wrapped", 0) or max(row, default=-1) >= cols for row in old[:first]):       # (a tab leaves its cells out: len says little)
         return                                   # (the usual case: nothing to do)
     full = at == len(old) - 1                    # the page is filled down to its last row
     new, top, i = [], None, 0
@@ -491,14 +496,15 @@ def _reflow(screen, cols):
         if i == start + 1 and len(cells) <= cols:
             new.append(old[start])               # (as it is, with its background)
             continue
-        while cells:
-            n = min(cols, len(cells))
-            if n < len(cells) and cells[n].data == "" and _wide(cells[n - 1].data):
+        pos = 0
+        while pos < len(cells):
+            n = min(cols, len(cells) - pos)
+            if pos + n < len(cells) and cells[pos + n].data == "" and _wide(cells[pos + n - 1].data):
                 n -= 1                           # a wide character stays in one piece
             row = screen.buffer.default_factory()
-            row.update(enumerate(cells[:n]))
-            cells = cells[n:]
-            if cells:
+            row.update(enumerate(cells[pos:pos + n]))
+            pos += n
+            if pos < len(cells):
                 if n < cols:
                     row[n] = row[n - 1]._replace(data="")
                 row.wrapped = cols
