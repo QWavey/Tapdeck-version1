@@ -8,6 +8,14 @@ from . import anim             # (missing.py is large: only read when something 
 from .ui import Button, Pressable, ProgressBar, Row, ScrollArea, SwitchRow, round_rect
 
 
+def _elsewhere(sess, command):
+    """Does this tab show another computer (ssh)?"""
+    if command and re.match(r"(?:cd [^&;]*(?:&&|;)\s*)?(?:sudo\s+)?(?:\S*/)?(?:ssh|mosh|telnet)\b", command):
+        return True
+    front = getattr(sess, "in_front", None)
+    return front is not None and front() in ("ssh", "mosh", "mosh-client", "telnet")
+
+
 class Watcher:
     """Reads along what one terminal tab prints. feed() runs in the terminal's reader thread and only keeps
     bytes; looking at them happens a few times, in a worker thread."""
@@ -47,6 +55,9 @@ class Watcher:
         app, shell = self.app, self.command is None
         self.waiting = False
         if not app.s["offer_missing"] or self.title in app.s["missing_off"]:
+            return
+        if _elsewhere(self.sess, self.command):  # what the other computer lacks is not to be installed here
+            self.tail = b""
             return
         if shell:
             data = self.tail

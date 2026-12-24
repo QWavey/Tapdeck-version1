@@ -331,6 +331,10 @@ def _run(argv, timeout=25):
         return 127, "", ""
 
 
+THINGS = {"bluetooth", "wifi", "wi-fi", "network", "internet", "display", "screen", "camera", "webcam", "audio", "sound", "microphone", "battery", "gps", "server",
+          "device", "printer", "keyboard", "mouse", "touchscreen", "monitor", "interface", "adapter", "host", "update", "service"}
+
+
 class Packages:
     """Reads dpkg and apt. Everything here may take a second: call it in a worker thread only."""
     STATUS = "/var/lib/dpkg/status"
@@ -470,6 +474,8 @@ class Packages:
             guess = base + ("-" if base[-1:].isdigit() and num else "") + num
             have = self.details([guess, guess + "t64"])
             return next(iter(have), None) or next(iter(self._by_file(rf"/{re.escape(n)}$")), None)
+        if want.kind == "exact":                 # "Bluetooth is not available": hardly ever a program of that name
+            return None if n.lower() in THINGS else self.by_command(n)
         same = [x for x in dict.fromkeys((n, n.lower())) if PACKAGE.fullmatch(x)]
         if want.kind == "package" and not exact:
             return next((x for x in same if x in self.details(same)), None) or self.by_command(n)

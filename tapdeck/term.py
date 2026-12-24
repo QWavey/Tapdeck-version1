@@ -859,6 +859,14 @@ class Session(_View):
         except OSError:
             return True
 
+    def in_front(self):
+        """The name of the program in front (the shell itself, or what was started from it), "" when it is not known"""
+        try:
+            with open(f"/proc/{os.tcgetpgrp(self.fd)}/comm", encoding="utf-8", errors="replace") as fh:
+                return "" if self._over else fh.read().strip()
+        except OSError:
+            return ""
+
     def root_in_front(self):
         """Does the program in front run as root (sudo, a root shell)?"""
         if self._over:

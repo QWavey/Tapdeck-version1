@@ -37,6 +37,7 @@ class Tapdeck(MainPages):
             except Exception:
                 pass
         self.s = Settings()
+        self.s.failed = lambda why: root.after(60, lambda: self.toast(f"The settings could not be saved: {why}"))
         self.phone = device.is_phone()
         self.device = "PocketTerm" if self.preview and not device.ptos() else device.name()
         self.pi = self.preview and not device.ptos() or device.is_pi()

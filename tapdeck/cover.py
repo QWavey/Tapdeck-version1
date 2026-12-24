@@ -362,7 +362,7 @@ class Cover:
         def other_shape(e):
             """Turned while locked, or drawn before the window had its size (restart)."""
             if e.widget is f and app.tall() != tall and not self.var.get():
-                self.root.after_idle(lambda: self.win is f and self.mode == "lock" and self.show_lock())
+                self.root.after(1, lambda: self.win is f and self.mode == "lock" and self.show_lock())      # (never while Tk lays it out)
         f.bind("<Configure>", other_shape)
         if whole:
             smooth.part(self.root)

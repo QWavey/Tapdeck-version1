@@ -5,6 +5,9 @@
 - Added: PocketTerm OS: what works in the background shows in the quick settings, with a notice when it ends.
 - Added: PocketTerm OS: Power and Volume down take a picture of the screen, `tapdeck-ui show FILE` opens a file.
 - Improved: a running command has the colour of your theme.
+- Fixed: "Start at login" stays as it was when the storage is full, and Tapdeck says when settings could not be saved.
+- Fixed: no offer to install what another computer lacks (ssh), or because an app says "Bluetooth is not available".
+- Fixed: going back to an older Tapdeck and forth again keeps the newer settings.
 
 ## 1.21.5
 - Added: ← and → go from letter to letter in every list of apps from A to Z.

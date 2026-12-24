@@ -932,6 +932,55 @@ class MenuEntryTests(unittest.TestCase):
                     self.assertEqual(perf.status()["mode"], mode)
 
 
+class KeptThingsTests(unittest.TestCase):
+    def test_settings_of_a_newer_version_and_a_full_disk(self):
+        import json
+        import tempfile
+        from tapdeck.settings import Settings
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "settings.json")
+            with open(path, "w") as fh:
+                json.dump({"theme": "light", "launcher": "of tomorrow", "new_thing": [1, 2]}, fh)
+            s, said = Settings(path), []
+            s.failed = said.append
+            self.assertEqual((s["theme"], s["launcher"]), ("light", "tiles"))
+            s.set("columns", 4)
+            with open(path) as fh:
+                self.assertEqual(json.load(fh)["new_thing"], [1, 2])
+            with unittest.mock.patch("builtins.open", side_effect=OSError(28, "No space left on device")):
+                s.set("columns", 3)
+                s.set("columns", 2)
+            self.assertEqual(said, ["No space left on device"], "said once")
+            s.set("columns", 3)
+            self.assertEqual(Settings(path)["columns"], 3)
+
+    def test_autostart_and_a_full_disk(self):
+        import tempfile
+        from tapdeck import autostart
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(autostart, "AUTO_DIR", d), \
+                unittest.mock.patch.object(autostart, "AUTO_FILE", os.path.join(d, "tapdeck.desktop")):
+            self.assertTrue(autostart.set_enabled(True)[0])
+            self.assertTrue(autostart.enabled())
+            with unittest.mock.patch.object(autostart, "_entry_lines", side_effect=OSError(28, "No space left on device")):
+                self.assertFalse(autostart.set_enabled(True)[0])
+            self.assertTrue(autostart.enabled(), "the entry that works is still there")
+            open(autostart.AUTO_FILE, "w").close()
+            self.assertFalse(autostart.enabled(), "an empty one starts nothing")
+
+    def test_what_another_computer_lacks(self):
+        from types import SimpleNamespace as NS
+        from tapdeck.pages_missing import _elsewhere
+        self.assertEqual([_elsewhere(NS(in_front=lambda p=p: p), None) for p in ("ssh", "bash", "")], [True, False, False])
+        self.assertEqual([_elsewhere(None, c) for c in ("ssh pi@server", "cd /x && sudo ssh a", "sshuttle -r a", "htop")], [True, True, False, False])
+
+    def test_a_state_is_no_program(self):
+        from types import SimpleNamespace as NS
+        from tapdeck import missing
+        p = missing.Packages.__new__(missing.Packages)
+        p.by_command = lambda n: "tlp" if n in ("bluetooth", "wifi") else n + "-pkg"
+        self.assertEqual([p.package_for(NS(name=n, kind="exact")) for n in ("Bluetooth", "wifi", "ffmpeg")], [None, None, "ffmpeg-pkg"])
+
+
 class KaliMenuTests(unittest.TestCase):
     def test_group_and_links(self):
         import tempfile

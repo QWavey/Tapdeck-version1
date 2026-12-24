@@ -34,7 +34,7 @@ def enabled():
     try:
         with open(AUTO_FILE, encoding="utf-8") as fh:
             txt = fh.read()
-        return "Hidden=true" not in txt and "X-GNOME-Autostart-enabled=false" not in txt
+        return "\nExec=" in txt and "Hidden=true" not in txt and "X-GNOME-Autostart-enabled=false" not in txt
     except OSError:
         return False
 
@@ -46,10 +46,11 @@ def set_enabled(on):
                 os.remove(AUTO_FILE)
             return True, ""
         os.makedirs(AUTO_DIR, exist_ok=True)
-        with open(AUTO_FILE, "w", encoding="utf-8") as fh:
+        with open(AUTO_FILE + ".new", "w", encoding="utf-8") as fh:             # (a full disk must not empty the one that works)
             fh.write("[Desktop Entry]\nType=Application\nName=Tapdeck\nComment=Big-tile touch launcher\n"
                      + "".join(l + "\n" for l in _entry_lines())
                      + AUTOSTART_EXTRA)
+        os.replace(AUTO_FILE + ".new", AUTO_FILE)
         return True, ""
     except OSError as exc:
         return False, exc.strerror or str(exc)

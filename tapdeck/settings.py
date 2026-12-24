@@ -141,7 +141,7 @@ def shade(color, factor):
 class Settings:
     def __init__(self, path=None):
         self.path = path or config_file()
-        self.data = self.start_values()
+        self.data, self.newer = self.start_values(), {}
         # the main file, else the backup kept from the save before (power lost mid-write, broken file)
         for candidate in (self.path, self.path + ".bak"):
             try:
@@ -153,11 +153,15 @@ class Settings:
                 for k, v in loaded.items():
                     if k in DEFAULTS and type(v) is type(DEFAULTS[k]):
                         self.data[k] = v
+                # of a newer Tapdeck: this one does not know them, but it must not lose them either
+                self.newer = {k: v for k, v in loaded.items() if k not in DEFAULTS}
                 break
         if self.data["accent"] not in ACCENTS:
             self.data["accent"] = DEFAULTS["accent"]
         if self.data["theme"] not in THEMES:
             self.data["theme"] = DEFAULTS["theme"]
+        if self.data["launcher"] != "tiles" and self.data["launcher"] not in LOOKS:
+            self.data["launcher"] = "tiles"
         if self.data["text_size"] not in TEXT_SCALE:
             self.data["text_size"] = "M"
         if self.data["columns"] not in (2, 3, 4):
@@ -190,7 +194,7 @@ class Settings:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             tmp = self.path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(self.data, fh, indent=2)
+                json.dump({**self.newer, **self.data}, fh, indent=2)
             try:
                 os.chmod(tmp, 0o600)    # may hold a GitHub token: owner only
             except OSError:
@@ -201,8 +205,13 @@ class Settings:
                 except OSError:
                     pass
             os.replace(tmp, self.path)
-        except OSError:
-            pass
+            self._told = False
+        except OSError as exc:
+            if not self._told and self.failed:   # said once: otherwise everything looks saved until the next start
+                self._told = True
+                self.failed(exc.strerror or str(exc))
+
+    failed, _told = None, False                  # failed(why): the settings could not be saved
 
     def look_bg(self):
         """The page colour of the launcher theme, "" without one"""
