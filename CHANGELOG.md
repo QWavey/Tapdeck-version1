@@ -2,6 +2,7 @@
 
 ## 1.21.4
 - Added: the step by step form lets you go on without an answer, and run anyway, when a program's help was read wrongly.
+- Fixed: Command forms: the lines for ip address, ip route and ip link have the right order.
 
 ## 1.21.3
 - Fixed: Command forms: nmap has all its scan types and output formats, ssh a field for -D, chown the group.

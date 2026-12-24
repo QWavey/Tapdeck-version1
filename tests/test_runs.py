@@ -39,6 +39,30 @@ class UsageLineTests(unittest.TestCase):
         self.assertEqual([a["name"] for a in spec["usages"][0]["args"]], ["destination", "command", "argument"])
         self.assertEqual(self.read("chown", "Usage: chown [OPTION]... [OWNER][:[GROUP]] FILE...\n")[1], ["OWNER:GROUP", "FILE"])
 
+    def test_ip(self):
+        from tapdeck import cliform
+        address = ("Usage: ip address {add|change|replace} IFADDR dev IFNAME [ LIFETIME ]\n       ip address {save|flush} [ dev IFNAME ] [ scope SCOPE-ID ]\n"
+                   "       ip address [ show [ dev IFNAME ] [ scope SCOPE-ID ] ]\nIFADDR := PREFIX | ADDR peer PREFIX\nSCOPE-ID := [ host | link | global | NUMBER ]\n"
+                   "LIFETIME := [ valid_lft LFT ] [ preferred_lft LFT ]\n")
+        route = ("Usage: ip route { list | flush } SELECTOR\n       ip route get [ to ] ADDRESS\n                            [ from ADDRESS iif STRING ]\n"
+                 "                            [ oif STRING ]\n       ip route { add | del } ROUTE\nSELECTOR := [ root PREFIX ] [ match PREFIX ]\nROUTE := NODE_SPEC [ INFO_SPEC ]\n")
+
+        def line(sub, text, usage, **values):
+            spec = cliform.parse_help(text, "ip", (sub,))
+            by = {a["name"]: a["id"] for a in spec["usages"][usage]["args"]}
+            by.update({o["names"][0]: o["id"] for o in spec["opts"]})
+            got = {by[k]: v for k, v in values.items()}
+            got[cliform.USAGE] = usage
+            return " ".join(cliform.build(spec, got)), cliform.missing(spec, got)
+        self.assertEqual(line("address", address, 2, dev="wlan0"), ("show dev wlan0", []))
+        self.assertEqual(line("address", address, 1, **{"save,flush": "flush", "dev": "wlan0"}), ("flush dev wlan0", []))
+        self.assertEqual(line("address", address, 0, **{"add,change,replace": "add", "IFADDR": "10.0.0.2/24", "IFNAME": "eth0"}), ("add 10.0.0.2/24 dev eth0", []))
+        self.assertEqual(line("route", route, 1, ADDRESS="1.1.1.1"), ("get 1.1.1.1", []))
+        self.assertEqual(line("route", route, 0, **{"list,flush": "list"}), ("list", []))
+        spec = cliform.parse_help(route, "ip", ("route",))
+        values = {a["id"]: v for a, v in zip(spec["usages"][2]["args"], ("add", "default via 192.168.1.1"))}
+        self.assertEqual(cliform.build(spec, {**values, cliform.USAGE: 2}), ["add", "default", "via", "192.168.1.1"])
+
     def test_words_that_explain_a_line(self):
         self.assertEqual(self.read("vim", "Usage: vim [arguments] [file ..]       edit specified file(s)\n   or: vim [arguments] -               read text from stdin\n\n"
                                           "Arguments:\n   -R\t\t\tReadonly mode\n")[1], [])

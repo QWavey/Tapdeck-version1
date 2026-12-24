@@ -709,8 +709,10 @@ class _Usage:
                 i += self.more_values(nodes[i:], n, follow[0] if used else "", top)
             elif self.literal and self.args and re.fullmatch(r"[a-z][a-z-]*", n) and i + 1 < len(nodes) and \
                     isinstance(nodes[i + 1], str) and re.match(r"<|[A-Z]", nodes[i + 1]):
+                had = len(self.args)
                 self.arg(nodes[i + 1], optional, False)     # … type TYPE: the word belongs to the value
-                self.args[-1]["word"] = n
+                if len(self.args) > had:                    # (not to one of the same name that was there before)
+                    self.args[-1]["word"] = n
                 i += 2
             else:
                 self.arg(n, optional, again)
@@ -906,7 +908,27 @@ def parse_help(text, name="", sub=()):
         ways, subs = [" ".join([name or "x"] + list(sub) + ["[arguments...]"])], []
     spec = _assemble(name, sub, ways, opts, subs if not general else [], arghelp, examples, terms)
     spec["about"] = _about(lines, u0, u1, man)
+    if sub:
+        _phrases(spec, text)
     return spec
+
+
+def _phrases(spec, text):
+    """ip and tc: settings are words without a dash, and a placeholder can stand for a whole phrase (`ROUTE := NODE_SPEC [ INFO_SPEC ]`)."""
+    plain = {o["id"] for o in spec["opts"] if not o["names"][0].startswith("-")}
+    for u in spec["usages"]:
+        for a in u["args"]:
+            m = re.search(rf"^{re.escape(a['name'])}\s*:=\s*(\S)", text, re.M) if a["name"].isupper() else None
+            if m and not a["choices"]:
+                a["kind"] = "words"                  # default via 192.168.1.1
+                a["required"] = a["required"] and m[1] != "["
+        first = u["args"][0] if u["args"] else None
+        if first and plain.intersection(u["opts"]):  # what to do stands before the settings: ip address show dev wlan0
+            if first["choices"] and first["required"]:
+                first["lead"] = True
+            elif re.fullmatch(r"[a-z]+", first["name"]) and re.search(rf"\[ ?{first['name']} \[", u["line"]):
+                u["words"].append(first["name"])
+                del u["args"][0]
 
 
 def _slashed(row):
@@ -1283,7 +1305,7 @@ def build(spec, values):
         parts = _together(parts, spec["cluster"])
     before = [a for o, argv in parts if not spec["last"] or o is None or o["id"] in u["opts"] for a in argv]
     after = [a for o, argv in parts if spec["last"] and o is not None and o["id"] not in u["opts"] for a in argv]
-    args, guard = [], False
+    args, lead, guard = [], [], False
     dashes = not spec["single"] and not spec["last"] and any(n.startswith("--") for o in spec["opts"] for n in o["names"])
     for a in u["args"]:
         v = values.get(a["id"])
@@ -1299,10 +1321,10 @@ def build(spec, values):
                     guard = True
                 elif a["kind"] in ("file", "folder"):
                     one = "./" + one                # the same file, but no program takes it for an option
-            args.append(one)
+            (lead if a.get("lead") else args).append(one)
     if args and any(o["many"] and _filled(vals.get(o["id"])) for o in spec["opts"]) and dashes:
         guard = True                                # --files a b -- c : where the list ends
-    return u["words"] + before + (["--"] if guard else []) + args + after + _split(values.get(EXTRA) or "")
+    return u["words"] + lead + before + (["--"] if guard else []) + args + after + _split(values.get(EXTRA) or "")
 
 
 def _together(parts, how):
