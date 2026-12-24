@@ -41,6 +41,7 @@ class SwitchKeyTests(unittest.TestCase):
         seen = []
         app = mock.Mock(preview=False, s={"on_top": on_top}, _aside=False, _aside_until=0, _left=True, _focused=True,
                         _guard_lock=threading.Lock())
+        app.cover.open.return_value = app.cover.locked = False
         app.bg = lambda work, done=None: work()
         app.startup.follow_guarded = lambda guard, on, full, owner, aside: seen.append(aside)
 
@@ -59,6 +60,21 @@ class SwitchKeyTests(unittest.TestCase):
         self.assertEqual(seen, [True, False])
         cls._regain_top(app)
         self.assertEqual(len(seen), 2, "only when something changed")
+
+    def test_locked(self):
+        """Alt+Tab is off while the lock is there, also without "Stay on top", and an app does not come up over it."""
+        cls, app, seen = self.app(on_top=False)
+        app.cover.locked = app.cover.open.return_value = True
+        app._aside = True
+        app.startup.follow_guarded = lambda guard, on, full, owner, aside: seen.append((on, aside))
+        with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "XFCE"}):
+            cls.switch_keys(app, force=True)
+            app._aside = False
+            cls.step_aside(app)
+            self.assertIs(app._aside, False)
+            app.cover.locked = False
+            cls.switch_keys(app, force=True)
+        self.assertEqual(seen, [(True, False), (False, False)])
 
     def test_only_there(self):
         for kw in ({"desktop": "KDE"}, {"desktop": "GNOME"}, {"on_top": False}):
