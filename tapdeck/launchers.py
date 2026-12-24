@@ -121,6 +121,7 @@ class Entry:
 class Launcher:
     """One home page. The frame is the page; self.live are the surfaces that show something that changes."""
     white, soft = "#ffffff", "#c9ccd2"
+    frozen = False                               # the page is on its way out: it stays as it is
 
     def __init__(self, app, kind, frame, folder=None):
         self.app, self.kind, self.frame, self.folder = app, kind, frame, folder
@@ -137,7 +138,7 @@ class Launcher:
 
     # ------------------------------------------------------------ the ground
     def _fit(self, e):
-        if e.widget is self.frame and e.width > 100 and e.height > 100 and (e.width, e.height) != self.size:
+        if not self.frozen and e.widget is self.frame and e.width > 100 and e.height > 100 and (e.width, e.height) != self.size:
             self._build(e.width, e.height)
 
     def _build(self, w, h):
@@ -816,6 +817,8 @@ class LauncherMixin:
 
     def show_nav(self, on):
         if on != bool(self.nav.winfo_manager()):
+            if isinstance(getattr(self, "current_page", None), Launcher):
+                self.current_page.frozen = True
             self.nav.pack(side="bottom", fill="x", before=self.stage) if on else self.nav.pack_forget()
             self.root.update_idletasks()
 

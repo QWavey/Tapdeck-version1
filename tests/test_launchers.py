@@ -96,6 +96,14 @@ class LauncherTests(unittest.TestCase):
         self.home("cards")
         self.assertTrue(self.app.nav.winfo_ismapped(), "not on the PocketTerm")
 
+    def test_the_page_that_goes_is_not_built_again(self):
+        page = self.home("glass", "411x700")
+        built = []
+        page._build = lambda *a: built.append(a)
+        self.app.go("wifi")
+        self.pump(0.5)
+        self.assertEqual(built, [])
+
     def swipe(self, page, dy):
         c = page.bg
         x, y = 200, page.h // 2
