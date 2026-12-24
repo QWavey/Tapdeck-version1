@@ -34,6 +34,11 @@ class Monkey:
         self.root.report_callback_exception = self.error
         self.app = Tapdeck(self.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
         self.app.s.set("welcomed", True)
+        if self.app.phone and os.name == "posix":      # (the preview leaves that out)
+            from tapdeck import anim, smooth
+            self.app.smooth = smooth.switch_on(self.root)
+            anim.FRAME_MS = 6 if self.app.smooth else anim.FRAME_MS
+            print("smooth:", self.app.smooth, flush=True)
         self.root.geometry(f"{size}+0+0")
         self.pump(1)
         self.app.close_overlay()
