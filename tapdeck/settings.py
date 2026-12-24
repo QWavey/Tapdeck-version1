@@ -13,6 +13,7 @@ DEFAULTS = {
     "text_size": "M",          # S | M | L
     "launcher": "tiles",      # home page: tiles | cards | thumb | glass | dots (launchers.py)
     "wallpaper": "",          # a picture behind the launcher themes; "" = the theme's own
+    "navigation": "auto",     # lower edge of an upright phone: bar (five buttons) | line | buttons (three); auto = line with a launcher theme
     "home_icons": [],         # icons of the launcher themes that you moved, in your order ("app:id", "own:page")
     "home_off": [],           # ... and those you took away
     "columns": 3,              # home tiles per row: 2 | 3 | 4
@@ -93,6 +94,14 @@ THEMES = {
     "graphite": {"bg": "#0f1012", "bar": "#08090a", "tile": "#1b1c1f", "tile2": "#24262a", "fg": "#e4e2dd", "mut": "#868a90", "line": "#2a2c30"},
     "light":    {"bg": "#e9e7e2", "bar": "#dcd9d2", "tile": "#f7f6f3", "tile2": "#ffffff", "fg": "#1c1d1f", "mut": "#5f6268", "line": "#c9c6be"},
     "contrast": {"bg": "#000000", "bar": "#000000", "tile": "#1a1a1a", "tile2": "#2a2a2a", "fg": "#ffffff", "mut": "#d0d0d0", "line": "#ffffff"},
+}
+
+# the pages of the launcher themes have colours that go with their wallpaper (as long as the theme is a dark one)
+LOOKS = {
+    "cards": {"bg": "#101113", "bar": "#0b0c0d", "tile": "#1e1f23", "tile2": "#2a2b30", "fg": "#f4f2ed", "mut": "#9a9da4", "line": "#33353b"},
+    "thumb": {"bg": "#081418", "bar": "#050e11", "tile": "#12262b", "tile2": "#1b363c", "fg": "#ffffff", "mut": "#9fb4b6", "line": "#234147"},
+    "glass": {"bg": "#101228", "bar": "#0a0c1d", "tile": "#26244a", "tile2": "#343060", "fg": "#ffffff", "mut": "#b0aecb", "line": "#3d3a66"},
+    "dots":  {"bg": "#000000", "bar": "#000000", "tile": "#17181b", "tile2": "#242529", "fg": "#ffffff", "mut": "#9a9a9e", "line": "#2c2d31"},
 }
 
 TEXT_SCALE = {"S": 0.88, "M": 1.0, "L": 1.18}
@@ -193,8 +202,14 @@ class Settings:
         except OSError:
             pass
 
+    def look_bg(self):
+        """The page colour of the launcher theme, "" without one"""
+        return LOOKS[self.data["launcher"]]["bg"] if self.data["launcher"] in LOOKS and self.data["theme"] in ("dark", "graphite") else ""
+
     def palette(self):
         p = dict(THEMES[self.data["theme"]])
+        if self.look_bg():
+            p.update(LOOKS[self.data["launcher"]])
         p["acc"] = ACCENTS[self.data["accent"]]
         p["on_acc"] = text_on(p["acc"])
         p["acc_dn"] = shade(p["acc"], 0.8)

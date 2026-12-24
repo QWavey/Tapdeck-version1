@@ -736,7 +736,7 @@ class ScrollArea(tk.Frame):
         self.stop_fling()
 
         def step(v=v):
-            if abs(v) < 0.8:
+            if abs(v) < 0.8 or not self.winfo_exists():          # (the page is gone: a new one was opened while it still rolled)
                 self._fling_job = None
                 return
             self.scroll_by(v)

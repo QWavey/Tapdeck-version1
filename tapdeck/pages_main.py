@@ -5,7 +5,7 @@ import sys
 import tkinter as tk
 
 # (the first page waits for everything that is imported here: the other pages import what they need themselves)
-from . import anim, catalog, terminal
+from . import anim, catalog, device, terminal
 from . import files as files_mod
 from .formstart import FormMixin
 from .pages_missing import MissingMixin
@@ -637,6 +637,10 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
                            title=f"What's new in Tapdeck {major}.{minor}")
 
     def page_search(self, initial=""):
+        from .launcher_pages import Search, page_there
+        if page_there(self) and not device.has_keyboard():
+            self.current_page = Search(self, self.launcher(), self.body, initial)
+            return
         p = self.pal
         top = tk.Frame(self.body, bg=p["bg"])
         top.pack(fill="x", padx=12, pady=(4, 2))
@@ -864,13 +868,10 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         self.current_page = PackagesPage(self, items)
 
     # ------------------------------------------------------------ system
-    def page_system(self):
-        """Everything about the device and Tapdeck itself, in four groups of big squares."""
-        self.header("System")
-        f = self.scroll().inner
-        p = self.pal
+    def system_groups(self):
+        """[(title, [(icon, name, what a tap does)])]"""
         go = lambda page: lambda: self.go(page)
-        groups = [
+        return [
             ("Connect and look", [("wifi", "Wi-Fi", go("wifi")), ("bt", "Bluetooth", go("bluetooth")),
                                   ("image", "Display", go("display")), ("palette", "Look & feel", go("sys_look"))]),
             ("Device", [("update", "Update", go("update")), ("chart", "Monitor", go("monitor")),
@@ -882,7 +883,17 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
              + ([] if self.phone else [("kbd", "Shortcuts", self.show_shortcuts)]) + [
                       ("diag", "Check keys & sound", go("diag")), ("info", "About", go("sys_about"))]),
         ]
-        for title, items in groups:
+
+    def page_system(self):
+        """Everything about the device and Tapdeck itself, in four groups of big squares."""
+        from .launcher_pages import System, page_there
+        if page_there(self):
+            self.current_page = System(self, self.launcher(), self.body, page="system")
+            return
+        self.header("System")
+        f = self.scroll().inner
+        p = self.pal
+        for title, items in self.system_groups():
             self._section(f, title)
             row = tk.Frame(f, bg=p["bg"])
             row.pack(fill="x")
@@ -1208,6 +1219,10 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
             self._section(f, "Home tiles per row")
             Segmented(f, p, [(2, "2 · huge"), (3, "3 · big"), (4, "4 · more")], self.s["columns"],
                       lambda v: self._set("columns", v), font=self.f_bold).pack(fill="x")
+        if self.phone and self.tall():
+            self._section(f, "Navigation at the lower edge")
+            Segmented(f, p, [("line", "Line"), ("buttons", "3 buttons"), ("bar", "Bar")], self.nav_style(),
+                      lambda v: self._set("navigation", v), font=self.f_bold).pack(fill="x")
         self._section(f, "Full screen")
         Segmented(f, p, [("auto", "Auto"), ("on", "On"), ("off", "Window")], self.s["fullscreen"],
                   lambda v: (self.s.set("fullscreen", v), self.apply_on_top(), v == "off" and self.s["on_top"] and

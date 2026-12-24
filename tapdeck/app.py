@@ -12,6 +12,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 
 from . import ui as _ui
+from . import launcher_pages
 from . import anim, appicons, bt, catalog, device, monitor, net, privileged, screen, session, smooth, switcher, sysinfo, windows
 from .pages_main import MainPages
 from .keynav import type_into
@@ -64,7 +65,7 @@ class Tapdeck(MainPages):
         # on a phone every part keeps its picture, so that panels and pages move in one piece (smooth.py). A Raspberry Pi has no memory to spare for that
         self.smooth = self.phone and not self.preview and smooth.switch_on(root)
         Pressable.gestures = Gestures(root)
-        Pressable.gestures.rise = (lambda w: f"{w}.".startswith(f"{self.nav}."), self.open_windows)
+        Pressable.gestures.rise = (lambda w: f"{w}.".startswith(f"{self.nav}."), self._rise)
         Pressable.gestures.flick = self.flick
         Pressable.gestures.pull = self._pull_down, self._sb_release
         Pressable.gestures.turn = self.turn_page
@@ -117,6 +118,7 @@ class Tapdeck(MainPages):
         root.after(1500, self.restore_rotation)
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
         root.after(1800, self.ready_board)
+        root.after(3200, lambda: launcher_pages.make_ready(self))
         self.go("home", reset=True)
         root.after(300, lambda: self.bg(self._read_the_rest))
         self._tick_status()
@@ -542,6 +544,12 @@ class Tapdeck(MainPages):
             self.status_bar.bind("<ButtonRelease-1>", self._sb_release)
         elif self.free_top():
             tk.Frame(self.root, bg=p["bar"], height=self.free_top()).pack(side="top", fill="x")      # the camera's place
+        from .launchers import Grounds
+        self.grounds, self.wall_cache = Grounds(self), {}
+        from . import pages_run, pages_term
+        pages_term.dress(p if self.s.look_bg() else None)
+        pages_run.CHROME = pages_term.CHROME
+        self._nav_btns = None
         self.nav = tk.Frame(self.root, bg=p["bar"], height=self.nav_h())
         self.nav.pack(side="bottom", fill="x")
         self.nav.pack_propagate(False)
@@ -598,8 +606,23 @@ class Tapdeck(MainPages):
         """Free space along the lower edge of an upright phone: the glass is round there."""
         return min(48, max(16, self.safe["corner"] // 2)) if self.tall() else 0
 
+    def nav_style(self):
+        """What is at the lower edge: "bar" (five buttons with names), "line" or "buttons" (three). The last two only on an upright phone"""
+        want = self.s["navigation"]
+        if not self.phone or not self.tall():
+            return "bar"
+        return want if want in ("bar", "line", "buttons") else "line" if self.launcher() else "bar"
+
     def nav_h(self):
-        return 96 + self.edge() if self.tall() else 74
+        from .launcher_pages import KEYS_H, LINE_H
+        return {"line": LINE_H, "buttons": KEYS_H + self.edge() // 4}.get(self.nav_style(), 96 + self.edge() if self.tall() else 74)
+
+    def _rise(self):
+        """A swipe up from the lower edge."""
+        if self.nav_style() == "line" and self.stack and self.stack[-1][0] != "home" and self.overlay is None:
+            self.home()
+        else:
+            self.open_windows()
 
     def _nav_fit(self, e):
         """The window became upright, or wide again: the bottom bar has another height there, or is not there."""
@@ -669,6 +692,11 @@ class Tapdeck(MainPages):
                  ("search", "Search", lambda: self.go("search")), ("term", "Terminal", self.open_terminal),
                  ("sys", "System", lambda: self.go("system"))]
         self._nav_btns, self._nav_pal = {}, self.pal
+        style = self.nav_style()
+        if style != "bar":
+            from .launcher_pages import build_nav
+            self._nav_btns = build_nav(self, style, {icon: cmd if icon == "back" else (lambda k=icon, c=cmd: self._nav_to(k, c)) for icon, _, cmd in items})
+            return
         high = self.nav_h() - self.edge()
         font = self.f_nav if high == 74 else (self.f_nav[0], round(self.f_nav[1] * 1.3))
         for i, (icon, label, cmd) in enumerate(items):
@@ -921,8 +949,9 @@ class Tapdeck(MainPages):
         old = self.body
         # every page lies in a frame of its own size, so that one can be cut off without the page noticing
         self.show_nav(not self.bare(page))
-        if page not in ("home", "folder") or not self.launcher():
-            self.bar_picture(None)
+        if not self.launcher() or not (page in ("home", "folder") or self.bare(page)):
+            from .launcher_pages import fade
+            self.bar_picture(fade(self))
         clip = tk.Frame(self.stage, bg=self.pal["bg"])
         clip.place(x=0, y=0, relwidth=1, relheight=1)
         clip.lower()                    # not over the old page while it is built (a big photo takes a moment)
