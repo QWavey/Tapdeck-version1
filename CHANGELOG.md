@@ -12,6 +12,14 @@
 - Added: Files and the text viewer have a magnifier to find a name or a word without a real keyboard, and questions have a Paste button.
 - Changed: a tile with only one app opens that app's page at once, without a list.
 - Changed: Alt+Tab no longer switches away from Tapdeck (GNOME; XFCE in on-top mode).
+- Added: Update → Watch in terminal shows a running system update live. Closing the tab stops nothing.
+- Added: Pi 5: the first Shut down asks once whether it shall really cut the power from now on. It shuts down whatever you answer.
+- Added: plug in an SDR or a Flipper and the notice opens a fitting app, if one is installed.
+- Added: programs that your own script needs, or that you type in Command forms, can be installed right there.
+- Added: KDE and XFCE with "Stay on top": a small house at the right edge of an app leads back to Tapdeck.
+- Improved: a terminal tab that runs something as root is green.
+- Improved: after an automatic Tapdeck update the notice says when something is missing, and offers the visible install.
+- Fixed: GNOME's keyboard no longer opens by itself over Tapdeck after a touch when you switched it off (after the next login).
 - Improved: every page was checked in pictures, at every text size: no cut or overlapping text, plain words, switches that can be seen when off.
 - Added: in the terminal, Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Shift+PgUp scrolls back, and Shift or Ctrl with arrows, Delete and F keys reach the program.
 - Fixed: in the terminal, the line you type on stays visible above the on-screen keyboard at every text size; Kill also stops what runs in the background of the tab; text after emoji and Chinese letters stays in its column.
