@@ -3,6 +3,9 @@
 ## 1.16.1
 - Added: move the icons of Cards, List and Dots: hold one and drag it to its place. Held without moving, it opens its menu (first, away, usual icons and order).
 - Improved: on the new home pages the quick settings follow your finger wherever you pull down. On phones all apps rise from below and go down there again.
+- Improved: List: a swipe from the edge leads from a letter back to your favourites, and "more" shows all apps with that letter. Choosing a wallpaper offers only what works.
+- Fixed: after choosing another home page, the arrow keys could press invisible buttons of the quick settings.
+- Fixed: a new favourite comes to the home page also after you arranged the icons.
 
 ## 1.16.0
 - Added: four new home pages to choose from in Look & feel: Cards shows clock, Wi-Fi, terminal and heat at a glance, List has large names and letters for the thumb, Folders lies on milky glass, Dots is black with a clock of dots. Tiles stays as it is.
