@@ -37,6 +37,8 @@ class Animation:
         # (not before the first step: a sheet would show at its final place and then jump down to slide up)
         if self.job is not None:
             self.host.tk.call("update", "idletasks")
+            if self.job is None or not self.widget.winfo_exists():
+                return                           # (that opened another page, which ended this)
         t = min(1.0, (time.monotonic() - self.t0) * 1000 / self.ms)
         self.step(self.ease(t))
         if t >= 1.0:
