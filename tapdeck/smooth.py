@@ -83,9 +83,13 @@ class _Mover:
         threading.Thread(target=self._run, daemon=True, name="mover").start()
 
     def _run(self):
-        x = ctypes.CDLL("libX11.so.6")
-        x.XOpenDisplay.restype = ctypes.c_void_p
-        d = x.XOpenDisplay(None)
+        x = d = None
+        try:
+            x = ctypes.CDLL("libX11.so.6")
+            x.XOpenDisplay.restype = ctypes.c_void_p
+            d = x.XOpenDisplay(None)
+        except (OSError, AttributeError):
+            pass                                 # (then everything is at its place at once: a page that waits for its move must get there)
         if d:
             self.own.add(d)
         d = ctypes.c_void_p(d)

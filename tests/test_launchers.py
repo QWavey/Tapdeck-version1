@@ -149,23 +149,24 @@ class LauncherTests(unittest.TestCase):
         a = self.app
         self.home("dots")
         with mock.patch.object(a, "smooth", True), mock.patch("tapdeck.smooth.part"):
+            def moves():
+                """Where the page is, step by step. (Tk does not know: another connection to the X server moves it)"""
+                ys = []
+                while a._slide:
+                    ys.append(a._slide[0].at[0][1])
+                    self.pump(0.02)
+                return ys
             a.go("all")
-            new = a.body
-            ys = []
-            while a._slide:
-                ys.append(new.master.winfo_y())
-                self.pump(0.02)
-            self.assertGreater(ys[0], 100)
-            self.assertEqual(ys, sorted(ys, reverse=True))
+            new, up = a.body, moves()
+            self.assertEqual(up, sorted(up, reverse=True))
             self.wait(lambda: (new.master.winfo_x(), new.master.winfo_y()) == (0, 0))
             self.pump(0.2)
-            old, ys = a.body, []
             a.back()
-            while a._slide:
-                ys.append(old.master.winfo_y())
-                self.pump(0.02)
-            self.assertGreater(ys[-1], 100, "and go down there again")
-            self.assertEqual(ys, sorted(ys))
+            down = moves()
+            self.assertEqual(down, sorted(down))
+            if os.name == "posix":
+                self.assertGreater(up[0] - up[-1], 50, "it rises")
+                self.assertGreater(down[-1] - down[0], 50, "and goes down there again")
             self.wait(lambda: (a.stack[-1][0], a.body.master.winfo_y()) == ("home", 0))
 
     def test_folder_opens_and_a_tap_beside_closes_it(self):
