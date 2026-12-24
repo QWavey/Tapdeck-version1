@@ -16,7 +16,7 @@ from . import anim, appicons, bt, catalog, device, monitor, net, privileged, scr
 from .pages_main import MainPages
 from .keynav import type_into
 from .settings import TEXT_SCALE, Settings
-from .ui import Button, Gestures, Keyboard, NavButton, Pressable, ProgressBar, draw_icon, round_rect
+from .ui import Board, BoardPlace, Button, Gestures, Keyboard, NavButton, Pressable, ProgressBar, draw_icon, round_rect
 
 APP_NAME = "Tapdeck"
 from . import __version__ as VERSION  # noqa: E402  (single source of the version)
@@ -116,6 +116,7 @@ class Tapdeck(MainPages):
         self.start_ui_server()
         root.after(1500, self.restore_rotation)
         root.after(90 * 1000, self._auto_update_tick)    # first check shortly after start
+        root.after(1800, self.ready_board)
         self.go("home", reset=True)
         root.after(300, lambda: self.bg(self._read_the_rest))
         self._tick_status()
@@ -564,6 +565,33 @@ class Tapdeck(MainPages):
         """Keys of the on-screen keyboard: an upright phone has the room for keys as high as a finger."""
         return px + 14 if self.tall() else px
 
+    board = None
+
+    def keyboard(self, master, on_key, enter_label):
+        """The on-screen keyboard at the lower edge of a page. On a phone all pages share one that is ready (Board)"""
+        if not self.smooth:
+            return Keyboard(master, self.pal, on_key, font=self.f_bold, small=self.f_small, key_h=self.key_h(36), enter_label=enter_label)
+        if self.board is None or not self.board.alive(self.pal):
+            if self.board is not None and self.board.kb.winfo_exists():
+                self.board.end()
+            self.keep_stage()
+            self.board = Board(self.stage, self.pal, self.f_bold, self.f_small, self.key_h(36))
+        return BoardPlace(master, self.board, on_key, enter_label)
+
+    def ready_board(self):
+        """While nothing happens: so it is there for the first page that wants it"""
+        if self.smooth and self.stack and (self.board is None or not self.board.alive(self.pal)):
+            if getattr(self, "_slide", None) or self.overlay is not None:
+                self.root.after(700, self.ready_board)
+            else:
+                self.keyboard(self.stage, lambda k: None, "Enter").destroy()
+
+    def keep_stage(self):
+        """The parts of the stage (pages, keyboard) keep their pictures (smooth.py)"""
+        if not getattr(self.stage, "_kept", False):
+            smooth.part(self.stage)
+            self.stage._kept = True
+
     NAV_ORDER = ("back", "home", "search", "term", "sys")
 
     def edge(self):
@@ -878,6 +906,8 @@ class Tapdeck(MainPages):
         if push:
             self.stack.append((page, kw))
         self.close_overlay(animate=False)
+        if self.board is not None:
+            self.board.down()
         if getattr(self, "keynav", None):
             self.keynav.reset(forget=push or reset or bool(direction))
         slide = getattr(self, "_slide", None)
@@ -963,15 +993,15 @@ class Tapdeck(MainPages):
     def _slide_whole(self, old, new, direction, w, rise=0):
         """As on a phone: the new page comes in from the side of its button, over the old one, which gives way a little.
         rise: the height, for all apps on a launcher theme: they come up from below, and go down there again"""
-        if not getattr(self.stage, "_kept", False):
-            smooth.part(self.stage)
-            self.stage._kept = True
+        self.keep_stage()
         down = rise and direction < 0             # the old page goes down, the home page lies there already
         if not down:
             new.master.place_configure(**({"y": rise} if rise else {"x": direction * w}))
             tk.Misc.tkraise(new.master)
         else:
             tk.Misc.tkraise(old.master)
+        if self.board is not None:
+            self.board.top()
         self.stage.update()                   # drawn once, still beside the screen
 
         def step(t):

@@ -9,7 +9,7 @@ import tkinter.font as tkfont
 
 from . import term
 from .settings import brightness, contrast, shade, text_on
-from .ui import Button, Keyboard
+from .ui import Button
 
 # Concept #1 "Graphite Gold" (picked from concepts/terminal-palettes.html): mid-grey background,
 # yellow text. The shell colours a command green while you type once it knows it (zsh syntax
@@ -66,7 +66,7 @@ class TerminalPage:
         self.bottom.pack(side="bottom", fill="x")
         self.canvas.pack(fill="both", expand=True)
         self._keyrow()
-        self.kb = Keyboard(self.bottom, p, self._osk, font=app.f_bold, small=app.f_small, key_h=app.key_h(36), enter_label="Enter")
+        self.kb = app.keyboard(self.bottom, self._osk, "Enter")
         self.canvas.bind("<Configure>", lambda e: self._fit())
         self.canvas.bind("<Key>", self._key)
         self.canvas.bind("<ButtonPress-1>", self._press)

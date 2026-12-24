@@ -9,7 +9,7 @@ from . import cliform, runs, scripts
 from .keynav import type_into
 from .numberpad import NumberPad
 from .pages_files import held_backspace
-from .ui import Button, Expander, Keyboard, Pressable, Row, ScrollArea, Segmented, Spinner, SwitchRow, arm, draw_icon, switch_off, \
+from .ui import Button, Expander, Pressable, Row, ScrollArea, Segmented, Spinner, SwitchRow, arm, draw_icon, switch_off, \
     round_rect
 from . import anim
 
@@ -872,7 +872,7 @@ class FormsPage:
         self.hint.bind("<ButtonRelease-1>", lambda e: (self.entry.focus_set(), None if self.kb.winfo_ismapped() else self.toggle_kb()))
         self.kb_btn = Button(top, p, "", icon="kbd", command=self.toggle_kb, font=app.f_bold, height=52, width=64)
         self.kb_btn.pack(side="left", fill="y", padx=(8, 0))
-        self.kb = Keyboard(app.body, p, self.key, font=app.f_bold, small=app.f_small, key_h=app.key_h(36), enter_label="Open")
+        self.kb = app.keyboard(app.body, self.key, "Open")
         self.area = app.scroll()
         self.job = None
         self.scripts = app.own_scripts()

@@ -12,7 +12,7 @@ from .pages_missing import MissingMixin
 from .launchers import LauncherMixin
 from .settings import ACCENTS, THEMES
 from .keynav import type_into
-from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, \
+from .ui import Button, Expander, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, \
     draw_icon, round_rect, Pressable
 
 
@@ -745,7 +745,7 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
             else:
                 type_into(entry, k)
 
-        kb = Keyboard(self.body, p, key, font=self.f_bold, small=self.f_small, key_h=self.key_h(36), enter_label="Open")
+        kb = self.keyboard(self.body, key, "Open")
 
         def toggle_kb():
             state["kb"] = not state["kb"]
@@ -770,7 +770,10 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
             except tk.TclError:
                 pass
         from .app import SLIDE_MS
-        self.root.after(SLIDE_MS + 20 if getattr(self, "sliding_in", False) else 0, show_kb)
+        if self.smooth:                          # (there it is ready and rises while the page comes)
+            show_kb()
+        else:
+            self.root.after(SLIDE_MS + 20 if getattr(self, "sliding_in", False) else 0, show_kb)
 
         def physical(e):
             if state["kb"] and e.char and e.char.isprintable():
