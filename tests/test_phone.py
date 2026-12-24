@@ -138,6 +138,50 @@ class PowerButtonTests(unittest.TestCase):
             time.sleep(0.1)
             os.close(keep)
 
+    @unittest.skipUnless(os.name == "posix", "needs a fifo")
+    def test_together_with_volume_down_it_is_a_screenshot(self):
+        with tempfile.TemporaryDirectory() as d:
+            paths, keep, got = {"power": d + "/event0", "volume": d + "/event1"}, {}, []
+            for n, path in paths.items():
+                os.mkfifo(path)
+                keep[n] = os.open(path, os.O_RDWR)
+            li = pb.Listener(lambda: got.append("short"), find=lambda: [{"path": paths["power"], "readable": True}],
+                             on_long=lambda: got.append("long"), beside=lambda: [{"path": paths["volume"], "readable": True}])
+            li.start()
+            time.sleep(0.2)
+            now = [100.0]
+
+            def play(*steps):
+                """(button, value, seconds after the one before)"""
+                for name, value, after in steps:
+                    time.sleep(after)
+                    now[0] += after
+                    code = pb.KEY_POWER if name == "power" else pb.KEY_VOLUMEDOWN
+                    os.write(keep[name], pb.EVENT.pack(int(now[0]), int(now[0] % 1 * 1e6), 1, code, value))
+                time.sleep(0.5)
+                now[0] += 5
+                out, got[:] = list(got), []
+                return out
+            for one, two in (("power", "volume"), ("volume", "power")):
+                self.assertEqual(play((one, 1, 0), (two, 1, 0.1), (two, 0, 0.1), (one, 0, 0.1)), [], one)
+                self.assertEqual(play((one, 1, 0), (two, 1, 0.1), (one, 0, 0.8), (two, 0, 0.1)), [], "held: " + one)
+            self.assertEqual(play(("power", 1, 0), ("power", 0, 0.1)), ["short"])
+            self.assertEqual(play(("volume", 1, 0), ("power", 1, 0.4), ("power", 0, 0.1), ("volume", 0, 0.1)), ["short"])
+            self.assertEqual(play(("power", 1, 0), ("volume", 1, 0.4), ("volume", 0, 0.1), ("power", 0, 0.3)), ["long"])
+            # both at once, and the end of the press as well, before anybody has read a thing
+            li._open_new, stay = lambda: time.sleep(0.2), li._open_new
+            os.write(keep["volume"], pb.EVENT.pack(200, 0, 1, 1, 0))                    # wakes it, now it is busy for a moment
+            time.sleep(0.05)
+            os.write(keep["power"], pb.EVENT.pack(201, 0, 1, pb.KEY_POWER, 1) + pb.EVENT.pack(201, 300000, 1, pb.KEY_POWER, 0))
+            os.write(keep["volume"], pb.EVENT.pack(201, 100000, 1, pb.KEY_VOLUMEDOWN, 1) + pb.EVENT.pack(201, 200000, 1, pb.KEY_VOLUMEDOWN, 0))
+            time.sleep(0.6)
+            li._open_new = stay
+            self.assertEqual(got, [])
+            li.stop()
+            time.sleep(0.4)
+            for fd in keep.values():
+                os.close(fd)
+
 
 class Phone(unittest.TestCase):
     """Tapdeck in a window as large as a phone's screen."""
@@ -195,6 +239,32 @@ class Phone(unittest.TestCase):
         for c in (w or self.root).winfo_children():
             out += [c] + self.all(c)
         return out
+
+
+class ShowTests(Phone):
+    """Another program hands over a file (PocketTerm OS: a new screenshot was tapped)."""
+
+    def ask(self, path):
+        from tapdeck.uiserver import clean
+        got = []
+        self.app.ui_asked(clean({"kind": "show", "text": path}), [os.getpid()], got.append)
+        self.pump(0.5)
+        return got
+
+    def test_a_picture_opens_in_the_viewer(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            path = d + "/Screenshot_2026-12-24_15-30-05.png"
+            Image.new("RGB", (1440, 3168), "#204060").save(path)
+            self.app.go("home", reset=True, direction=0)
+            self.assertEqual(self.ask(path), [{"ok": True}])
+            self.assertEqual(self.app.stack[-1], ("viewer", {"path": path}))
+            for wrong in (d + "/none.png", "Screenshot.png", d):
+                self.assertEqual(self.ask(wrong), [None])
+            self.app.go("home", reset=True, direction=0)
+            with mock.patch.object(self.app.cover, "open", return_value=True):
+                self.assertEqual(self.ask(path), [None], "never past the lock page")
+            self.assertEqual(self.app.stack[-1][0], "home")
 
 
 class WidthTests(Phone):

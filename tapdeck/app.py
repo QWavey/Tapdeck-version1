@@ -1806,7 +1806,8 @@ class Tapdeck(MainPages):
             if any(d["readable"] for d in devs):
                 if getattr(self, "_power_btn", None) is None:
                     self._power_btn = pb.Listener(
-                        lambda: self.call_soon(self.cover.power_short), on_long=lambda: self.call_soon(self.cover.power_held)
+                        lambda: self.call_soon(self.cover.power_short), on_long=lambda: self.call_soon(self.cover.power_held),
+                        beside=(lambda: pb.devices(key=pb.KEY_VOLUMEDOWN)) if self.ptos else None
                     ) if self.phone else pb.Listener(lambda: self.call_soon(self.cover.power_pressed))
                     self._power_btn.start()
 

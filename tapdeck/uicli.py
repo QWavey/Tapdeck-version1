@@ -6,6 +6,7 @@
     tapdeck-ui confirm "Delete the old copies?" && rm old-*
     tapdeck-ui alert "The backup is finished"
     tapdeck-ui log "copying pictures"          (shown in the coloured bar while the script runs)
+    tapdeck-ui show /home/kali/picture.png     (opens a file in Tapdeck's viewer; from every program, not only in Tapdeck's terminal)
 
 The answer is printed. Exit code 0 = answered / yes, 1 = cancelled / no, 2 = wrong use.
 pick takes up to 199 choices. Outside of Tapdeck the same questions are asked as plain text in the terminal."""
@@ -14,7 +15,7 @@ import os
 import sys
 
 LIMIT = 64 * 1024                  # bytes of one message
-KINDS = {"ask-text": (1, 2), "ask-number": (1, 2), "pick": (2, 200), "confirm": (1, 1), "alert": (1, 1), "log": (1, 1)}
+KINDS = {"ask-text": (1, 2), "ask-number": (1, 2), "pick": (2, 200), "confirm": (1, 1), "alert": (1, 1), "log": (1, 1), "show": (1, 1)}
 
 
 def socket_paths():
@@ -79,6 +80,9 @@ def plain(req, ask=input, out=sys.stderr):
         out.write(line + end)
         out.flush()
     try:
+        if kind == "show":
+            say("Tapdeck can't show this now: " + text)
+            return {"ok": False}
         if kind == "log":
             say(text)
             return {"ok": True}
