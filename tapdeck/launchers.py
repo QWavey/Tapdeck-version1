@@ -664,6 +664,7 @@ class Launcher:
         self._names()
         self.show_rail()
         if self.rows:
+            self.frame.update_idletasks()        # (on the screen before the next press of a held key)
             self.app.keynav._set(self.rows[-1 if dy < 0 else 0])
         return True
 
