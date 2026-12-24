@@ -185,9 +185,11 @@ class Cover:
         else:
             app.bg(lambda: app.windows.activate(there))
 
-    def _frame(self, bg):
+    def _frame(self, bg, dim=False):
         self.app.hands_free()
         f = tk.Frame(self.root, bg=bg)
+        if dim:
+            self.app.ground(f)
         f.place(relx=0, rely=0, relwidth=1, relheight=1)
         tk.Misc.tkraise(f)
         if Pressable.gestures:
@@ -513,7 +515,7 @@ class Cover:
     def show_prompt(self):
         app, p = self.app, self.app.pal
         self._come_front()
-        self.prompt = f = self._frame(p["bar"])
+        self.prompt = f = self._frame(p["bar"], dim=True)
         f.bind("<Escape>", lambda e: (self.close_prompt(), "break")[1])
         box = tk.Frame(f, bg=p["tile"], padx=20, pady=16)
         head = tk.Frame(box, bg=p["tile"])
@@ -570,7 +572,7 @@ class Cover:
         """By force everything ends in the middle of its work, so this is asked once more, in red"""
         app, p = self.app, self.app.pal
         self.close_prompt(back=False)
-        self.prompt = f = self._frame(p["bar"])
+        self.prompt = f = self._frame(p["bar"], dim=True)
         f.bind("<Escape>", lambda e: (self.close_prompt(), "break")[1])
         box = tk.Frame(f, bg=p["tile"], padx=20, pady=18)
         off = what == "poweroff"

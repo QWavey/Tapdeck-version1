@@ -281,8 +281,11 @@ class QuickPanel(tk.Frame):
         if self.shade is None or not self.shade.winfo_exists():
             p = self.pal
             self.shade = tk.Frame(self.app.root, bg=p["bg"])
-            hint = tk.Label(self.shade, text="Tap here or swipe up to close", bg=p["bg"], fg=p["mut"], font=self.app.f_small)
-            hint.place(relx=0.5, rely=0.5, anchor="center")
+            if not self.app.smooth:
+                hint = tk.Label(self.shade, text="Tap here or swipe up to close", bg=p["bg"], fg=p["mut"], font=self.app.f_small)
+                hint.place(relx=0.5, rely=0.5, anchor="center")
+        if not self.shade.winfo_ismapped():
+            self.app.ground(self.shade, self.h)          # the page as it is now, darker
         self.shade.place(x=0, y=self.h, relwidth=1, relheight=1, height=-self.h)
         tk.Misc.tkraise(self.shade)
         tk.Misc.tkraise(self)

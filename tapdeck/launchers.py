@@ -148,7 +148,8 @@ class Entry:
 
     @property
     def colours(self):
-        return COLOURS.get(self.icon, ("#33363c", "#f2f0ea"))
+        p = self.app.pal
+        return {"term": ("#2b2d31", p["acc"]), "folder": (p["acc"], p["on_acc"])}.get(self.icon) or COLOURS.get(self.icon, ("#33363c", "#f2f0ea"))
 
     def held(self):
         self.app.app_menu(self.item) if self.item else self.app.own_menu(self)
@@ -446,6 +447,30 @@ class Launcher:
             x, y, w, h = cell.box
             up["at"] = max(0, min(self.w - w, x + dx)), max(0, min(self.h - h, y + dy))
             cell.place_configure(x=up["at"][0], y=up["at"][1])
+            self.make_room(up, cell)
+
+    def make_room(self, up, cell):
+        """The others go where they will be when the finger lifts"""
+        if not getattr(self.app, "smooth", False) or not anim.ENABLED:
+            return
+        cells = [c for _, c in self.spots]
+        x, y = up["at"][0] + cell.box[2] / 2, up["at"][1] + cell.box[3] / 2
+        far = [(c.box[0] + c.box[2] / 2 - x) ** 2 + (c.box[1] + c.box[3] / 2 - y) ** 2 for c in cells]
+        old, new = cells.index(cell), far.index(min(far))
+        if new == up.get("over", old):
+            return
+        up["over"] = new
+        order = [c for c in cells if c is not cell]
+        order.insert(new, cell)
+        if up.get("glide"):
+            up["glide"].cancel()
+        from . import smooth
+        places = up.setdefault("places", {c: c.box[:2] for c in cells})
+        moves = [(c, *places[c], *slot.box[:2]) for c, slot in zip(order, cells) if c is not cell and places[c] != slot.box[:2]]
+        for c, _, _, a, b in moves:
+            places[c] = a, b
+        if moves:
+            up["glide"] = smooth.Glide(self.app.root, moves, 170)
 
     def drop(self, cell, entry, e):
         self.carry(cell, e)                      # (the last step of the finger)
@@ -461,13 +486,19 @@ class Launcher:
         keys = [k for k, _ in self.spots]
         far = [(c.box[0] + c.box[2] / 2 - x) ** 2 + (c.box[1] + c.box[3] / 2 - y) ** 2 for _, c in self.spots]
         old, new = keys.index(entry.key), far.index(min(far))
-        if old == new:
+        glide = getattr(self.app, "smooth", False) and anim.ENABLED
+        if old == new and not (glide and up.get("glide")):
             cell.place_configure(x=cell.box[0], y=cell.box[1])
             return
         keys.insert(new, keys.pop(old))
         # (what does not fit on this screen keeps its place behind)
         self.app.s.set("home_icons", keys + [k for k in self.app.s["home_icons"] if k not in keys])
-        self.app.root.after_idle(self.app.refresh)
+        if not glide:
+            self.app.root.after_idle(self.app.refresh)
+            return
+        from . import smooth
+        # it lands in its place; then the page is drawn once more, exactly the same, so nobody sees it
+        smooth.Glide(self.app.root, [(cell, *up["at"], *self.spots[new][1].box[:2])], 150, lambda: self.frame.winfo_exists() and self.app.refresh())
 
     def dock_bar(self, r_icon, size=58, fill=("#ffffff", .16), **kw):
         """The four that are always there, at the lower edge."""
@@ -570,7 +601,7 @@ class Launcher:
         step = a.root.tk.call("font", "metrics", self.mono, "-linespace") + 2
         room = max(1, int((h - 48) // step))
         for i, line in enumerate(lines[-room:] or ["$ tap to open a shell"]):
-            c.create_text(16, 14 + i * step, text=clip_text(c, line, self.mono, w - 32), anchor="nw", fill="#f2d36b", font=self.mono)
+            c.create_text(16, 14 + i * step, text=clip_text(c, line, self.mono, w - 32), anchor="nw", fill=anim.mix(self.app.pal["acc"], "#ffffff", .25), font=self.mono)
 
     # ------------------------------------------------------------ thumb
     def _thumb(self):

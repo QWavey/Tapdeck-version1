@@ -64,8 +64,10 @@ class Tapdeck(MainPages):
         self._geometry()
         # on a phone every part keeps its picture, so that panels and pages move in one piece (smooth.py). A Raspberry Pi has no memory to spare for that
         self.smooth = self.phone and not self.preview and smooth.switch_on(root)
+        if self.smooth:
+            anim.FRAME_MS = 6                    # (these screens show 90 to 120 pictures a second)
         Pressable.gestures = Gestures(root)
-        Pressable.gestures.rise = (lambda w: f"{w}.".startswith(f"{self.nav}."), self._rise)
+        Pressable.gestures.rise = (lambda w: f"{w}.".startswith(f"{self.nav}.") or ".loweredge" in str(w), self._rise)
         Pressable.gestures.flick = self.flick
         Pressable.gestures.pull = self._pull_down, self._sb_release
         Pressable.gestures.turn = self.turn_page
@@ -286,6 +288,9 @@ class Tapdeck(MainPages):
             pass
 
     def _regain_top(self, e=None, typed=False):
+        lost = getattr(self, "_lost_at", None)
+        if self._opening is not None and getattr(self, "_left", False) and isinstance(lost, float) and time.monotonic() - lost > .35:
+            self.opened()                        # the app was there and is gone: its icon goes too, at once. (Not after the blip when it opens)
         if not self._focused:
             gone, self._focused = self.is_away(), True
             if gone and not self.is_away():
@@ -434,6 +439,7 @@ class Tapdeck(MainPages):
     def _lost_focus(self, e=None):
         """On-top mode: the desktop took the focus (a swipe from the screen edge, a notification),
         so its top bar shows. Check again in a moment and take the focus back at once."""
+        self._lost_at = time.monotonic()
         if not self._has_focus():
             self._left = True
 
@@ -584,7 +590,11 @@ class Tapdeck(MainPages):
                 self.board.end()
             self.keep_stage()
             self.board = Board(self.stage, self.pal, self.f_bold, self.f_small, self.key_h(36))
-        return BoardPlace(master, self.board, on_key, enter_label)
+        place = BoardPlace(master, self.board, on_key, enter_label)
+        place.edge = self._page_low              # the line or the buttons stay below it
+        return place
+
+    _page_low = 0
 
     def ready_board(self):
         """While nothing happens: so it is there for the first page that wants it"""
@@ -626,7 +636,7 @@ class Tapdeck(MainPages):
 
     def _nav_fit(self, e):
         """The window became upright, or wide again: the bottom bar has another height there, or is not there."""
-        if e.widget is self.root and self.stack and self.launcher() and self.bare(self.stack[-1][0]) == bool(self.nav.winfo_manager()):
+        if e.widget is self.root and self.stack and self.launcher() and self.no_bar(self.stack[-1][0]) == bool(self.nav.winfo_manager()):
             self.root.after_idle(self._nav_again)
         if e.widget is self.root and getattr(self, "_nav_btns", None) and self.nav.winfo_exists() and \
                 int(str(self.nav.cget("height"))) != self.nav_h():
@@ -635,12 +645,17 @@ class Tapdeck(MainPages):
             self._build_nav(self._nav_active)
 
     def _nav_again(self):
-        if self.stack and self.nav.winfo_exists() and self.bare(self.stack[-1][0]) == bool(self.nav.winfo_manager()):
+        if self.stack and self.nav.winfo_exists() and self.no_bar(self.stack[-1][0]) == bool(self.nav.winfo_manager()):
             if self.overlay is not None or self.cover.open():
                 self.root.after(500, self._nav_again)      # (a question or the wizard is open: it must not close by itself)
                 return
-            self.show_nav(not self.bare(self.stack[-1][0]))
+            self.show_nav(not self.no_bar(self.stack[-1][0]))
             self.refresh()
+
+    def no_bar(self, page):
+        """The bar with the five buttons is not there: a page of the launcher themes, or the line and the three buttons, which belong to
+        each page. (So the pages all have the same size, and nothing has to be drawn anew when one follows the other)"""
+        return self.nav_style() != "bar" or self.bare(page)
 
     def _nav_to(self, key, cmd):
         """Nav bar tap: the new page slides in from the side of the button (right of the current one:
@@ -695,8 +710,9 @@ class Tapdeck(MainPages):
         style = self.nav_style()
         if style != "bar":
             from .launcher_pages import build_nav
-            self._nav_btns = build_nav(self, style, {icon: cmd if icon == "back" else (lambda k=icon, c=cmd: self._nav_to(k, c)) for icon, _, cmd in items})
+            self._nav_btns = build_nav(self, {icon: cmd if icon == "back" else (lambda k=icon, c=cmd: self._nav_to(k, c)) for icon, _, cmd in items})
             return
+        self.nav.configure(bg=self.pal["bar"])
         high = self.nav_h() - self.edge()
         font = self.f_nav if high == 74 else (self.f_nav[0], round(self.f_nav[1] * 1.3))
         for i, (icon, label, cmd) in enumerate(items):
@@ -737,6 +753,8 @@ class Tapdeck(MainPages):
 
     def _back_again(self):
         """In front again after being away: show fresh values at once."""
+        if time.monotonic() - getattr(self, "_lost_at", 0) > .35:
+            self.opened()
         page = getattr(self, "current_page", None)
         if hasattr(page, "look_now"):
             page.look_now()
@@ -950,15 +968,26 @@ class Tapdeck(MainPages):
         self.after_slide = []           # what in_batches puts off until the page stands still
         old = self.body
         # every page lies in a frame of its own size, so that one can be cut off without the page noticing
-        self.show_nav(not self.bare(page))
+        self.show_nav(not self.no_bar(page))
         if not self.launcher() or not (page in ("home", "folder") or self.bare(page)):
             from .launcher_pages import fade
             self.bar_picture(fade(self))
         clip = tk.Frame(self.stage, bg=self.pal["bg"])
-        clip.place(x=0, y=0, relwidth=1, relheight=1)
-        clip.lower()                    # not over the old page while it is built (a big photo takes a moment)
+        low = self._page_low = self.nav_h() if self.nav_style() != "bar" and not self.bare(page) else 0
         new = tk.Frame(clip, bg=self.pal["bg"])
-        new.place(x=0, y=0, relwidth=1, relheight=1)
+        new.place(x=0, y=0, relwidth=1, relheight=1, height=-low)
+        if low:
+            from .launcher_pages import build_edge
+            strip = tk.Frame(clip, bg=self.pal["bg"], name="loweredge")
+            strip.place(x=0, rely=1, y=-low, relwidth=1, height=low)
+            build_edge(self, strip, self.nav_style())
+        early = self.smooth and old is not None and direction and anim.ENABLED
+        was_there = getattr(self, "_shown", None)
+        if early:                       # it is on its way before it is finished: smooth.py
+            self._set_off(old, clip, direction, bool(self.launcher() and {page, was_there} == {"home", "all"}))
+        else:
+            clip.place(x=0, y=0, relwidth=1, relheight=1)
+            clip.lower()                # not over the old page while it is built (a big photo takes a moment)
         self.body = new
         self._page_token = None
         self.current_page = None        # pages with async work set this again
@@ -967,6 +996,11 @@ class Tapdeck(MainPages):
             getattr(self, "page_" + page)(**kw)
         except Exception:                # a page with a bug: the one before comes back
             self.sliding_in = False
+            if early and self._slide:
+                self._slide[0].cancel()
+                self._slide, Pressable.leaving = None, None
+                old.master.place_configure(x=1, y=1)             # (Tk believes that it never moved)
+                old.master.place_configure(x=0, y=0)
             if old is not None and old.winfo_exists() and self.body is new:
                 clip.destroy()
                 self.body, self.stack = old, before
@@ -978,6 +1012,10 @@ class Tapdeck(MainPages):
         nav_active = {"home": "home", "search": "search", "system": "sys", "terminal": "term"}.get(
             page, "sys" if page.startswith("sys_") or page in ("setup", "diag", "display", "homes") else None)
         self._build_nav(nav_active)
+        if early:
+            if self.board is not None:
+                self.board.top()
+            return
         if old is None or not direction or not anim.ENABLED:
             if old is not None:
                 old.master.destroy()
@@ -986,8 +1024,6 @@ class Tapdeck(MainPages):
         # between them moves: moving pages have to paint every button anew in every step, and half painted
         # buttons were what you saw.
         w, h = self.stage.winfo_width(), self.stage.winfo_height()
-        if self.smooth:
-            return self._slide_whole(old, new, direction, w, h if self.launcher() and {page, was} == {"home", "all"} else 0)
         part, whole = (old, new) if direction > 0 else (new, old)       # the one whose right side is cut off
         part.place_configure(relwidth=0, relheight=0, width=w, height=h)
         tk.Misc.tkraise(part.master)
@@ -1010,7 +1046,7 @@ class Tapdeck(MainPages):
                 old.master.destroy()
             if new.winfo_exists():
                 new.master.place_configure(relwidth=1, width=0)
-                new.place_configure(relwidth=1, relheight=1, width=0, height=0)
+                new.place_configure(relwidth=1, relheight=1, width=0, height=-low)
 
         def done():
             self._slide, self.sliding_in = None, False
@@ -1021,33 +1057,24 @@ class Tapdeck(MainPages):
         self._slide = (anim.Animation(new, SLIDE_MS, step, done=lambda: (done(), self.repaint()),
                                       ease=anim.ease_out), end)
 
-    def _slide_whole(self, old, new, direction, w, rise=0):
-        """As on a phone: the new page comes in from the side of its button, over the old one, which gives way a little.
-        rise: the height, for all apps on a launcher theme: they come up from below, and go down there again"""
+    def _set_off(self, old, clip, direction, rise):
+        """As on a phone: the new page comes in from the side of its button, over the old one, which gives way a little. It begins now, the
+        page itself is built meanwhile. rise: all apps on a launcher theme: they come up from below, and go down there again"""
         self.keep_stage()
+        w, h = self.stage.winfo_width(), self.stage.winfo_height()
         down = rise and direction < 0             # the old page goes down, the home page lies there already
-        if not down:
-            new.master.place_configure(**({"y": rise} if rise else {"x": direction * w}))
-            tk.Misc.tkraise(new.master)
-        else:
-            tk.Misc.tkraise(old.master)
+        x, y = (0, 0) if down else (0, h) if rise else (direction * w, 0)
+        clip.place(x=x, y=y, relwidth=1, relheight=1)
+        tk.Misc.tkraise(old.master if down else clip)
         if self.board is not None:
             self.board.top()
-        self.stage.update()                   # drawn once, still beside the screen
-
-        def step(t):
-            if not (new.winfo_exists() and old.winfo_exists()):
-                return
-            if rise:
-                (old if down else new).master.place_configure(y=round(rise * (t if down else 1 - t)))
-            else:
-                new.master.place_configure(x=round(direction * w * (1 - t)))
-                old.master.place_configure(x=round(-direction * w * 0.25 * t))
+        clip.update_idletasks()
+        moves = [(old.master, 0, 0, 0, h)] if down else [(clip, x, y, 0, 0)] + ([] if rise else [(old.master, 0, 0, round(-direction * w * .25), 0)])
 
         def end():
             Pressable.leaving = None
-            if new.winfo_exists():
-                new.master.place_configure(x=0, y=0)
+            if clip.winfo_exists():
+                clip.place_configure(x=0, y=0)
             if old.winfo_exists():
                 old.master.destroy()
 
@@ -1056,8 +1083,8 @@ class Tapdeck(MainPages):
             end()
             for fn in self.after_slide:
                 fn()
-        Pressable.leaving = str(old)
-        self._slide = (anim.Animation(new, 230, step, done=done, ease=anim.ease_out), end)
+        Pressable.leaving = str(old)          # its buttons don't act any more (a double tap)
+        self._slide = (smooth.Glide(self.root, moves, 240, done), end)
 
     def home(self):
         self.go("home", reset=True, direction=-1 if len(self.stack) > 1 else 0)
@@ -1243,21 +1270,39 @@ class Tapdeck(MainPages):
         self.close_overlay(animate=False)
         self.keys_to_overlay()
         ov = tk.Frame(self.root, bg=self.pal["bar"])
+        dim = self.ground(ov)
         ov.place(relx=0, rely=0, relwidth=1, relheight=1)
-        if self.free_top():
-            tk.Frame(ov, bg=self.pal["bar"], height=self.free_top()).pack(side="top", fill="x")
-        if self.edge():
-            tk.Frame(ov, bg=self.pal["bar"], height=self.edge()).pack(side="bottom", fill="x")
+        for side, high in (("top", self.free_top()), ("bottom", self.edge())):
+            if high:
+                room = tk.Frame(ov, bg=self.pal["bar"], height=high)
+                room.pack(side=side, fill="x")
+                if dim:
+                    smooth.through(self.root, room)
         self.overlay = ov
         self.cover.hold()                 # it must not lie over the lock screen or the screen saver
         return ov
 
     def _slide_in(self, widget, **place):
         """Place `widget` and let it rise from below."""
-        if isinstance(widget, tk.Frame):
+        glides = self.smooth and anim.ENABLED
+        if isinstance(widget, tk.Frame) and not glides:
             _ui.card(widget, 18)
         widget.place(**place)
         rely = place.get("rely", 0)
+        if glides:
+            widget.bind("<Configure>", lambda e: e.widget is widget and smooth.rounded(self.root, widget, 28), add="+")
+            smooth.part(widget.master)
+            self.root.update_idletasks()
+            x, y, far = widget.winfo_x(), widget.winfo_y(), widget.master.winfo_height() * (.9 if place.get("anchor") == "sw" else .25)
+            widget.place_configure(y=far)
+            widget.update_idletasks()
+
+            def there():
+                if widget.winfo_exists():
+                    widget.place_configure(y=0)
+            widget.sheet_far = x, y, widget.master.winfo_height()
+            smooth.Glide(self.root, [(widget, x, y + far, x, y)], 230, there)
+            return
 
         def step(t):
             widget.place_configure(rely=rely + 0.25 * (1 - t))
@@ -1275,11 +1320,28 @@ class Tapdeck(MainPages):
             under = getattr(ov, "under", None)
             if hasattr(ov, "hide"):
                 ov.hide()                 # the quick panel is kept for the next pull
-            else:
+            elif not (animate and self._sink(ov)):
                 ov.destroy()
             ov = under
         self._keys_back()
         self.repaint()
+
+    def _sink(self, ov):
+        """A dialog goes down again, then the page below it is bright again. False: it can't"""
+        box = next((c for c in ov.winfo_children() if hasattr(c, "sheet_far")), None) if self.smooth and anim.ENABLED else None
+        if box is None or not ov.winfo_ismapped():
+            return False
+        x, y, h = box.sheet_far
+        try:
+            ov.grab_release()
+        except tk.TclError:
+            pass
+        smooth.Glide(self.root, [(box, x, y, x, h)], 150, lambda: ov.winfo_exists() and ov.destroy(), smooth.away)
+        return True
+
+    def ground(self, frame, y=0):
+        """What one sees around a dialog: the page, darker. frame: not placed yet"""
+        return bool(self.smooth and smooth.dimmed(self.root, frame, y=y))
 
     def hands_free(self):
         """Something opens over the page: an icon that is being carried goes back to its place."""
