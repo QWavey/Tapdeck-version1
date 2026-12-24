@@ -5,6 +5,7 @@ moves one window, over the page that stays visible below. Everything is shown fr
 state right away and refreshed when the panel has stopped moving. Hold Wi-Fi or Bluetooth (or tap the
 arrow on it) for a floating window to switch networks and devices (popup.py)."""
 import math
+import subprocess
 import time
 import tkinter as tk
 
@@ -221,6 +222,9 @@ class QuickPanel(tk.Frame):
             return
         for w in self.news.winfo_children():
             w.destroy()
+        from . import jobs
+        self.jobs = jobs.running() if app.ptos else []
+        self.bars = [self._job(n) for n in range(min(3, len(self.jobs)))]
         for when, text in getattr(app, "notice_log", [])[:3]:
             c = Pressable(self.news, command=lambda: self._leave(app.show_notices), width=200, height=62, bg=p["tile"])
             c.pal = p
@@ -232,6 +236,51 @@ class QuickPanel(tk.Frame):
                 c.create_text(16, h * .7, text=when, anchor="w", fill=p["mut"], font=app.f_nav)
             c.draw = draw
             c.pack(fill="x", pady=(8, 0))
+
+    def _job(self, n):
+        """Something that works in the background, and how far it is"""
+        app, p = self.app, self.pal
+
+        def tap():
+            name = self.jobs[n]["app"] if n < len(self.jobs) else ""
+            if name:
+                self._leave(lambda: subprocess.Popen([name], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        c = Pressable(self.news, command=tap, width=200, height=84, bg=p["tile"])
+        c.pal = p
+
+        def draw(pressed):
+            if n >= len(self.jobs):
+                return
+            j, w, h = self.jobs[n], c.winfo_width(), c.winfo_height()
+            round_rect(c, 0, 0, w, h, 22, fill=anim.mix(p["tile2"], p["acc"], .3 * c.press_t), outline="")
+            right = w - 16
+            if j["done"] is not None:
+                right -= c.tk.call("font", "measure", app.f_bold, "-displayof", c._w, "100 %") + 8
+                c.create_text(w - 16, h * .26, text=f"{j['done']:.0f} %", anchor="e", fill=p["ink"], font=app.f_bold)
+            c.create_text(16, h * .26, text=clip_text(c, j["title"], app.f_bold, right - 16), anchor="w", fill=p["fg"], font=app.f_bold)
+            c.create_text(16, h * .55, text=clip_text(c, j["say"], app.f_nav, w - 32), anchor="w", fill=p["mut"], font=app.f_nav)
+            y = h * .8
+            round_rect(c, 16, y - 3, w - 16, y + 3, 3, fill=anim.mix(p["tile2"], p["mut"], .35), outline="")
+            if j["done"]:
+                round_rect(c, 16, y - 3, max(22, 16 + (w - 32) * j["done"] / 100), y + 3, 3, fill=p["acc"], outline="")
+        c.draw = draw
+        c.pack(fill="x", pady=(8, 0))
+        return c
+
+    def _jobs_tick(self):
+        """Once a second while the panel is open"""
+        from . import jobs
+        if not self.winfo_exists() or self.state == "hidden" or not self.app.ptos or not self.app.tall():
+            return
+        if self.state == "open":
+            now = jobs.running()
+            if len(now) != len(self.jobs):
+                self._show_news()
+            else:
+                self.jobs = now
+                for c in self.bars:
+                    c.redraw()
+        self.after(1000, self._jobs_tick)
 
     @property
     def soft(self):
@@ -308,6 +357,7 @@ class QuickPanel(tk.Frame):
             self._an.cancel()
         self._show_clock()
         self._show_news()
+        self.after(1000, self._jobs_tick)
         self.update_idletasks()         # a panel built just now does not know its height yet
         self.h = self._height()
         self.state = "moving"

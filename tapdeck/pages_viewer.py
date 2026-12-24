@@ -11,6 +11,7 @@ import tkinter as tk
 from . import files
 from .monitor import human_bytes
 from .pages_files import held_backspace
+from .pages_form import cut
 from .ui import Button, Spinner
 
 TEXT_LIMIT = 256 * 1024          # show at most this much of a big log file
@@ -107,7 +108,7 @@ class ViewerPage:
         self.gone = self.loading = False
         p = app.pal
         name = os.path.basename(path)
-        app.header(name if len(name) < 34 else name[:32] + "…")
+        app.header(cut(name, app.f_title, app.wrap(600)))        # as much of it as fits, a phone is narrow
         bar = tk.Frame(app.body, bg=p["bg"], height=50)      # its buttons come later: a picture is fitted before that
         bar.pack(fill="x", side="bottom", padx=10, pady=(0, 8))      # first, so the content can't push it off
         self.box = tk.Frame(app.body, bg=p["bg"])

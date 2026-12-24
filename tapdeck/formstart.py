@@ -222,11 +222,23 @@ class RunMixin:
 
     def ui_asked(self, req, pids, answer):
         """Only programs in Tapdeck's own terminals may ask; for others tapdeck-ui asks in their terminal."""
+        if req["kind"] == "show":                # (no question. PocketTerm OS sends a new screenshot this way when it is tapped)
+            answer({"ok": True} if self.show_file(req["text"]) else None)
+            return
         sess = next((s for s in self.sessions if s.alive and getattr(s, "pid", None) in pids), None)
         if sess is None:
             answer(None)
             return
         self.asker.ask(req, next((r for r in self.runs if r.sess is sess), None), answer)
+
+    def show_file(self, path):
+        """A file in the viewer, over the app that is in front. Never past the lock page."""
+        if self.cover.open() or not os.path.isabs(path) or not os.path.isfile(path):
+            return False
+        self.come_front()
+        self.root.focus_force()
+        self.go("viewer", path=path)
+        return True
 
 
 class FormMixin(RunMixin):

@@ -134,7 +134,10 @@ class Switcher:
                              wraplength=app.wrap(590))
         if self.wins is not None:
             self.render()                         # back from a question
-        if getattr(app, "smooth", False):         # the whole sheet from below the screen, in one piece; what is running is asked for when it stands still
+        if app.layer_in(win, low=False, relx=0, rely=1.0, anchor="sw", relwidth=1, relheight=0.86):
+            self._busy, self._read = False, time.monotonic()
+            app.root.after(260, lambda: self.alive() and self.fetch())
+        elif getattr(app, "smooth", False):         # the whole sheet from below the screen, in one piece; what is running is asked for when it stands still
             win.place(relx=0, rely=1.87, anchor="sw", relwidth=1, relheight=0.86)
             app.root.update()
             if not self.alive():

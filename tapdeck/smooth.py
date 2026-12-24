@@ -75,6 +75,19 @@ def known(root):
     root.winfo_pointerxy()
 
 
+def painted(root, top):
+    """All of `top` has its picture now, also where it lies outside of the screen or below something (part() keeps it). Otherwise Tk draws each
+    button only when the server asks for it, and an empty page comes in that gets its buttons when it is there"""
+    root.update_idletasks()
+    todo = [top]
+    for w in todo:
+        if w.winfo_ismapped():
+            todo += w.winfo_children()
+            w.event_generate("<Expose>", x=0, y=0, width=w.winfo_width(), height=w.winfo_height())
+    root.update_idletasks()
+    known(root)
+
+
 class _Mover:
     """Moves windows in a thread of its own, over a connection of its own: so a page is on its way while Tk still builds it, and no
     button that has to be drawn makes it stutter. Tk's calls and Pillow let other threads run meanwhile."""
@@ -210,8 +223,8 @@ def through(root, frame):
     x.XSync(d, 0)
 
 
-def rounded(root, widget, r):
-    """Round corners cut out of the window itself, so what lies below shows there, also while it moves"""
+def rounded(root, widget, r, low=True):
+    """Round corners (low: also the lower ones) cut out of the window itself, so what lies below shows there, also while it moves"""
     if getattr(root, "_smooth", None) is None:
         return
     import tkinter as tk
@@ -230,8 +243,8 @@ def rounded(root, widget, r):
     rows = []
     for y in range(k):
         cut = k - round((k * k - (k - y - .5) ** 2) ** .5)
-        rows += [(cut, y, w - 2 * cut, 1), (cut, h - 1 - y, w - 2 * cut, 1)]
-    rows.append((0, k, w, h - 2 * k))
+        rows += [(cut, y, w - 2 * cut, 1)] + ([(cut, h - 1 - y, w - 2 * cut, 1)] if low else [])
+    rows.append((0, k, w, h - k * (2 if low else 1)))
     strips = (Strip * len(rows))(*(Strip(*q) for q in rows))
     x.XSync(ctypes.c_void_p(d.value), 0)
     ext.XShapeCombineRectangles(d, ctypes.c_ulong(widget.winfo_id()), 0, 0, 0, strips, len(rows), 0, 0)
