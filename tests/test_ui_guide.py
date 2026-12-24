@@ -95,6 +95,25 @@ class GuideTests(GuideBase):
         self.assertEqual((pg.view, pg.values()), ("card", {"destination": "example.com"}))
         self.assertFalse(pg.on_back(), "nothing was asked: Back leaves")
 
+    def test_a_way_on_when_the_help_was_read_wrongly(self):
+        app, started = self.app, []
+        app.form_start = started.append
+        pg = self.open("ping")
+
+        def choose(text):
+            self.pump(0.6)
+            self.tap(next(b for b in self._all(app.overlay) if getattr(b, "text", None) == text))
+            self.pump(0.4)
+        pg.next()
+        self.pump(0.3)
+        app.close_overlay(animate=False)         # the keyboard, left empty
+        pg.next()
+        choose("Go on without it")
+        self.assertEqual(pg.view, "card")
+        pg.next()                                # Run
+        choose("Run anyway")
+        self.assertEqual([r["values"] for r in started], [{}])
+
     def test_enter_in_the_keyboard_dialog_only_answers(self):
         import tkinter as tk
         from tests import press

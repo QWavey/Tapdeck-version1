@@ -222,9 +222,19 @@ class GuidePage(FormPage):
         what = self.current()
         if what is None:
             self.run()
-        elif self.is_needed(what):
+        elif self.is_needed(what) and self.st.get("refused") != what["id"]:
+            self.st["refused"] = what["id"]
             self.change()                        # it can't be left out: fill it in
-        elif self.st.get("edit"):
+        elif self.is_needed(what):               # pressed again, still empty. (A help text can be read wrongly: there has to be a way on)
+            self.app.sheet(cut(wording(what)[1], self.app.f_title, self.app.wrap(440)), f"{self.name()} needs this, as far as its help says.",
+                           [("Fill it in", "primary", self.change), ("Go on without it", "normal", self.step_on)])
+        else:
+            self.step_on()
+
+    def step_on(self):
+        if self.st["step"] == CARD and not self.st.get("edit"):
+            return
+        if self.st.get("edit"):
             self.move(CARD)
         else:
             n = self.st["step"] + 1
@@ -515,8 +525,8 @@ class GuidePage(FormPage):
 
     def run(self, sure=False):
         need = cliform.missing(self.spec, self.values(), ids=True) if self.spec else []
-        if self.simple or not need:
-            FormPage.run(self, sure)
+        if self.simple or not need or sure or self.st.get("refused") in need:
+            FormPage.run(self, sure)             # (still empty although it was asked for: it offers "Run anyway")
         else:
             self.move(CARD, edit=need[0])        # (the question says that it is needed)
 
