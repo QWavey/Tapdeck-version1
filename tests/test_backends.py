@@ -868,6 +868,20 @@ class VersionCompareTests(unittest.TestCase):
         self.assertTrue(is_newer("v2.0", "1.12.17"))
 
 
+class KaliMenuTests(unittest.TestCase):
+    def test_group_and_links(self):
+        import tempfile
+        from tapdeck import catalog
+        with tempfile.TemporaryDirectory() as d:
+            for name, lines in (("wifite", "Exec=sudo wifite\nTerminal=true\nX-Kali-Package=wifite"),
+                                ("bugs", "Exec=sh -c \"xdg-open https://bugs.kali.org\"\nX-Kali-Package=kali-menu"), ("odd", "Exec=odd")):
+                with open(os.path.join(d, name + ".desktop"), "w") as fh:
+                    fh.write(f"[Desktop Entry]\nType=Application\nName={name}\n{lines}\n")
+            apps = catalog.load_apps([d])
+        self.assertEqual({a.name: (a.kali, a.link) for a in apps}, {"wifite": (True, False), "bugs": (True, True), "odd": (False, False)})
+        self.assertEqual({c.label: [a.name for a in c.apps] for c in catalog.build_categories(apps)}, {"Kali": ["bugs", "wifite"], "Other": ["odd"]})
+
+
 class BacklightTests(unittest.TestCase):
     """Without the right to write to the light itself: the login service first, a password last."""
 

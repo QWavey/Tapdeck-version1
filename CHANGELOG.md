@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.0
+- Added: phones: System and Search have their own look in each of the new home pages, straight on the wallpaper.
+- Added: phones: choose what is at the lower edge in Look & feel: a line, three buttons in Tapdeck's style, or the bar.
+- Changed: all pages and the terminal take the colours of the home page you chose (with the themes Dark and Graphite).
+- Added: the tools of Kali's own menu get a group "Kali". On phones, links to web pages no longer lie among the apps.
+- Improved: phones: the on-screen keyboard is there at once, and Home, System and Search open faster.
+- Improved: PocketTerm OS: one wallpaper for Tapdeck and Kali's desktop.
+
 ## 1.18.2
 - Fixed: the lock screen that comes after the device slept switches the display on, and never asks a second time where the desktop asks itself.
 - Fixed: XFCE: Alt+F2 and Alt+Tab stay off when Tapdeck restarts while it is locked.

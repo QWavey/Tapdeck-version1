@@ -203,7 +203,7 @@ class Launcher:
         self.free()
         self.w, self.h = w, h
         app, bar = self.app, self.app.bar_h() if self.app.status_bar.winfo_ismapped() else 0
-        path = app.s["wallpaper"]
+        path = app.wallpaper()
         if Image:
             z = scale()
             key = (self.kind, w, h + bar, path, z)
@@ -856,8 +856,8 @@ class Launcher:
         if Image:
             z, big = scale(), 4
             w, h = round((len(now) * 6 - 1) * (r + 3)), 7 * (r + 3)
-            img = Image.new("RGB", (round(w * z * big / 2) * 2, round(h * z * big / 2) * 2), self.mean if not self.app.s["wallpaper"] else "#000000")
-            if self.app.s["wallpaper"]:
+            img = Image.new("RGB", (round(w * z * big / 2) * 2, round(h * z * big / 2) * 2), self.mean if not self.app.wallpaper() else "#000000")
+            if self.app.wallpaper():
                 part = self.wall.crop((round(x0 * z), round(y0 * z), round((x0 + w) * z), round((y0 + h) * z)))
                 img = part.resize(img.size)
             d, q = ImageDraw.Draw(img), z * big
@@ -1125,10 +1125,24 @@ class LauncherMixin:
         self.s.set("home_off", [k for k in self.s["home_off"] if k != key] + [key])
         self.refresh()
 
+    @staticmethod
+    def ptos_wallpaper():
+        return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "ptos", "wallpaper")
+
+    def wallpaper(self):
+        """The picture behind the launcher themes, "" = the theme's own. PocketTerm OS keeps the one you chose for the whole phone
+        in a place of its own (a link), so Kali's desktop and Tapdeck show the same."""
+        mine = self.s["wallpaper"]
+        if mine == "own":
+            return ""
+        if not mine and self.ptos and os.path.exists(self.ptos_wallpaper()):
+            return os.path.realpath(self.ptos_wallpaper())
+        return mine
+
     def pick_wallpaper(self):
         """Look & feel: the theme's own, or one of your pictures."""
         def own():
-            self.s.set("wallpaper", "")
+            self.s.set("wallpaper", "own" if self.ptos and os.path.exists(self.ptos_wallpaper()) else "")
             self.toast("The theme's own wallpaper")
 
         def pick():
@@ -1141,8 +1155,8 @@ class LauncherMixin:
                 if path and os.path.isfile(path):
                     self.set_wallpaper(path)
             self.go("files", path=self._pictures(), pick={"title": "Wallpaper", "want": "picture", "done": done, "type": False})
-        self.sheet("Wallpaper", "your picture" if self.s["wallpaper"] else "the theme's own",
-                   [("Choose a picture", "primary", pick)] + ([("The theme's own", "normal", own)] if self.s["wallpaper"] else []))
+        self.sheet("Wallpaper", "your picture" if self.wallpaper() else "the theme's own",
+                   [("Choose a picture", "primary", pick)] + ([("The theme's own", "normal", own)] if self.wallpaper() else []))
 
     def _pictures(self):
         return next((path for label, path in self.files_backend.places() if label == "Pictures"), None)
@@ -1172,6 +1186,16 @@ class LauncherMixin:
                 self.toast("This is no picture that can be a wallpaper")
                 return
             self.s.set("wallpaper", new)
+            if self.ptos:
+                link = self.ptos_wallpaper()
+                try:
+                    os.makedirs(os.path.dirname(link), exist_ok=True)
+                    if os.path.lexists(link + ".new"):
+                        os.remove(link + ".new")
+                    os.symlink(new, link + ".new")
+                    os.replace(link + ".new", link)
+                except (OSError, NotImplementedError):
+                    pass                         # (then only Tapdeck shows it)
             for old in glob.glob(os.path.join(glob.escape(folder), "wallpaper-*.jpg")):
                 if old != new:
                     try:

@@ -479,6 +479,114 @@ class LauncherTests(unittest.TestCase):
         c.fails, c.blocked_until = 0, 0.0
         c.unlock()
 
+    # ------------------------------------------------------------ the themes' own pages, on phones
+    def test_system_page_of_each_theme(self):
+        a = self.app
+        for kind in launchers.WALLS:
+            with self.subTest(kind):
+                self.home(kind, "411x820")
+                a.go("system", direction=0)
+                self.pump(0.3)
+                page = a.current_page
+                self.assertIsInstance(page, launchers.Launcher)
+                cells = self.cells(page)
+                self.assertLessEqual({name for _, group in a.system_groups() for _, name, _ in group}, set(cells))
+                for w in cells.values():
+                    x, y, ww, h = w.box
+                    self.assertTrue(x >= 0 and y >= 0 and x + ww <= page.w + 1 and y + h <= page.h + page.low + 1, (kind, w.title, w.box))
+                self.assertFalse(a.nav.winfo_ismapped())
+        cells["Display"].command()
+        self.pump(0.3)
+        self.assertEqual(a.stack[-1][0], "display")
+        self.home("cards")
+        a.go("system", direction=0)
+        self.assertNotIsInstance(a.current_page, launchers.Launcher, "the PocketTerm keeps its page")
+
+    def test_search_page(self):
+        from tapdeck import launcher_pages
+        a = self.app
+        item = next(x for x in a.apps if x.terminal)
+        for kind in ("cards", "thumb"):
+            with self.subTest(kind), mock.patch("tapdeck.device.has_keyboard", lambda *x: False):
+                self.home(kind, "411x820")
+                a.go("search", direction=0)
+                self.pump(0.3)
+                a.close_overlay(animate=False)
+                page = a.current_page
+                self.assertIsInstance(page, launcher_pages.Search)
+                for ch in item.name:
+                    page.key(ch)
+                self.pump(0.3)
+                self.assertIn(item.name, [r.title for r in page.rows])
+                n = len(page.stores)
+                page.fill()
+                self.assertEqual(len(page.stores), n, "no pictures pile up")
+                next(e for e in page.hits if e.label == item.name).command()
+                self.pump(0.3)
+                self.assertEqual(a.stack[-1], ("app", {"app_id": item.id}))
+                a.back()
+                self.pump(0.3)
+                self.assertEqual(a.current_page.words, item.name, "the whole word is still there")
+
+    def test_navigation(self):
+        a = self.app
+        self.addCleanup(lambda: (setattr(a, "phone", False), a.s.set("navigation", "auto"), a.build(), a.go("home", reset=True, direction=0)))
+        a.phone = True
+
+        def names(w):
+            own = [c.title for c in w.winfo_children() if isinstance(getattr(c, "title", None), str)]
+            return own + sum((names(c) for c in w.winfo_children()), [])
+        for want, titles in (("line", {"Home"}), ("buttons", {"Open apps", "Home", "Back"}), ("bar", set())):
+            with self.subTest(want):
+                a.s.set("navigation", want)
+                a.build()
+                self.home("glass", "411x820")
+                a.go("wifi", direction=0)
+                self.pump(0.3)
+                a.close_overlay(animate=False)
+                self.assertEqual(set(names(a.nav)), titles)
+                self.assertTrue(a.nav.winfo_ismapped())
+        a.s.set("navigation", "buttons")
+        a.build()
+        page = self.home("dots", "411x820")
+        self.assertLessEqual({"Open apps", "Home", "Back"}, set(self.cells(page)))
+        a.phone = False
+        self.assertEqual(a.nav_style(), "bar", "nothing of that on the PocketTerm")
+
+    def test_one_keyboard_for_all_pages(self):
+        from tapdeck.ui import BoardPlace
+        a, got = self.app, []
+        self.home("cards")
+        self.addCleanup(lambda: (setattr(a, "board", None), a.build(), a.go("home", reset=True, direction=0)))
+        with mock.patch.object(a, "smooth", True), mock.patch("tapdeck.smooth.part"):
+            one = a.keyboard(a.body, got.append, "Open")
+            self.assertIsInstance(one, BoardPlace)
+            board = a.board
+            one.pack(side="bottom")
+            board.kb.on_key("x")
+            two = a.keyboard(a.body, lambda k: got.append("two " + k), "Enter")
+            self.assertIs(a.board, board)
+            two.pack(side="bottom")
+            board.kb.on_key("y")
+            self.assertEqual((got, board.kb.enter_label), (["x", "two y"], "Enter"))
+            one.destroy()
+            self.assertIs(board.place, two, "the page that goes does not take it away")
+            two.destroy()
+            self.assertIsNone(board.place)
+
+    def test_wallpaper_of_the_whole_phone(self):
+        a = self.app
+        link = a.ptos_wallpaper()
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        with open(link, "w") as fh:
+            fh.write("x")
+        self.addCleanup(os.remove, link)
+        self.assertEqual(a.wallpaper(), "", "only there")
+        with mock.patch.object(a, "ptos", True):
+            self.assertEqual(a.wallpaper(), os.path.realpath(link))
+            a.s.set("wallpaper", "own")
+            self.assertEqual(a.wallpaper(), "")
+
     def test_first_and_away(self):
         a = self.app
         self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))

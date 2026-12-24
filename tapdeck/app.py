@@ -2285,6 +2285,9 @@ class Tapdeck(MainPages):
         else:
             self.apps = catalog.load_apps(self.app_dirs)
             self.cats = catalog.build_categories(self.apps)
+        if self.phone and any(a.link for a in self.apps):      # links to web pages are no apps there
+            self.apps = [a for a in self.apps if not a.link]
+            self.cats = catalog.build_categories(self.apps)
         self.icons.reset([a.icon for a in self.apps])
 
 

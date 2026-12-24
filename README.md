@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.18)
+# Tapdeck version 1 (1.19)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -29,7 +29,7 @@ New users get a short **setup wizard**: look (theme, accent), tap sounds, the de
 
 ![Cards, List, Folders and Dots on a phone](docs/launchers.png)
 
-On the four new ones, **swipe up** for all apps and **down** for the quick settings (on a phone, up from the lowest edge: what is running); **Wallpaper** (Look & feel) takes one of your pictures. They show your favourites first. In Cards, List and Dots, **hold an icon and drag it** to its place; held without moving, it opens its menu. On an upright phone they have a dock instead of the bottom bar.
+On the four new ones, **swipe up** for all apps and **down** for the quick settings (on a phone, up from the lowest edge: what is running); **Wallpaper** (Look & feel) takes one of your pictures. They show your favourites first. In Cards, List and Dots, **hold an icon and drag it** to its place; held without moving, it opens its menu. On an upright phone they have a dock instead of the bottom bar, System and Search look like them, and **Look & feel → Navigation at the lower edge** offers a line, three buttons or the bar.
 
 ### Simple first, Advanced when you need it
 Every page shows the one or two things you usually want, as big buttons and switches. The deeper options sit in a collapsed **Advanced** drawer at the bottom of the page (tap it to slide it open). **Hold** a tile or an app for extra actions.

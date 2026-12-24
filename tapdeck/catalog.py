@@ -46,6 +46,7 @@ FIELD_CODES = re.compile(r"%(?:(%)|[fFuUdDnNickvm])")      # "%%" is a plain %
 
 
 class App:                       # (no dataclass: importing that costs the start more than reading the menu)
+    kali = False                 # a tool of Kali's own menu (X-Kali-Package)
     as_root = False              # its own Exec line uses sudo or pkexec (known after start())
 
     def __init__(self, id, name, comment, exec_line, terminal, categories=(), path="", icon="", keywords=""):
@@ -58,6 +59,11 @@ class App:                       # (no dataclass: importing that costs the start
     def letter(self):
         c = self.name[:1].upper()
         return c if c.isalpha() else "#"
+
+    @property
+    def link(self):
+        """Only opens a web page (Kali's menu has some: its forum, its bug list)."""
+        return re.search(r"\b(xdg-open|exo-open|x-www-browser|sensible-browser|gio open)\b.*https?://", self.exec_line) is not None
 
     def program(self):
         """The tool's own program name. Menu entries often wrap it, e.g.
@@ -172,6 +178,7 @@ def load_apps(dirs=None):
                 icon=e.get("Icon", ""),
                 keywords=e.get("Keywords", ""),
             ))
+            apps[-1].kali = bool(e.get("X-Kali-Package"))
     apps.sort(key=lambda a: a.name.lower())
     return apps
 
@@ -217,7 +224,7 @@ def build_categories(apps, dir_dirs=None):
                     keys.append((label, label, icon))
                     break
         if not keys:
-            keys.append(("Other", "Other", "dots"))
+            keys.append(("Kali", "Kali", "sniff") if app.kali else ("Other", "Other", "dots"))
         for key, label, icon in keys:
             cat = cats.setdefault(key, Category(key, label, icon))
             if app not in cat.apps:

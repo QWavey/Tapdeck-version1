@@ -251,6 +251,8 @@ class Search(Launcher):
         del self.stores[self.fixed:]
         self.bg.delete("say")
         self.words = self.var.get()
+        if not self.trial and self.app.stack and self.app.stack[-1][0] == "search" and self.app.current_page is self:
+            self.app.stack[-1] = ("search", {"initial": self.words} if self.words else {})      # (Back finds the whole word again)
         x, y, w, h = self.box
         self.rows, self.hits = [], []
         if not self.words.strip():
@@ -311,10 +313,10 @@ def fade(app):
     kind, w, h = app.launcher(), app.root.winfo_width(), app.bar_h()
     if kind is None or Image is None or w < 100 or app.pal["bg"] != app.s.look_bg():
         return None
-    key = (kind, w, h, app.s["wallpaper"], app.pal["bg"])
+    key = (kind, w, h, app.wallpaper(), app.pal["bg"])
     if getattr(app, "_fade", (None,))[0] != key:
         z = scale()
-        whole = paint_wall(kind, round(w * z), round(app.root.winfo_height() * z), app.s["wallpaper"]).crop((0, 0, round(w * z), round(h * z)))
+        whole = paint_wall(kind, round(w * z), round(app.root.winfo_height() * z), app.wallpaper()).crop((0, 0, round(w * z), round(h * z)))
         ground = Image.new("RGB", whole.size, app.pal["bg"])
         ground.paste(whole, (0, 0), Image.linear_gradient("L").resize(whole.size).point(lambda v: 255 - v))
         app._fade = key, photo(app, ground)
