@@ -63,13 +63,14 @@ class FilesPage:
         self.find_btn.pack(side="right", padx=(6, 0))
         tk.Label(top, text="Home" if self.path == self.home else _short(self.path, self.home), bg=p["bg"], fg=p["fg"], font=app.f_bold, anchor="w").pack(
             side="left", fill="x", expand=True, padx=10)
+        n = 5 if app.root.winfo_width() >= 480 else 3
         for i, (label, ppath) in enumerate(fs.places()):
-            if i % 5 == 0:                       # rows of five: every drive gets its button
+            if i % n == 0:                       # rows of five (three on a narrow phone): every drive gets its button
                 pl = tk.Frame(app.body, bg=p["bg"])
                 pl.pack(fill="x", padx=10, pady=(4, 2))
             Button(pl, p, label, command=lambda pp=ppath: self.open_dir(pp),
                    kind="primary" if os.path.normpath(ppath) == os.path.normpath(self.path) else "normal",
-                   font=app.f_small, height=40, width=90).pack(side="left", expand=True, fill="x", padx=(0 if i % 5 == 0 else 4, 0))
+                   font=app.f_small, height=40, width=90).pack(side="left", expand=True, fill="x", padx=(0 if i % n == 0 else 4, 0))
         clip = getattr(app, "file_clip", None)
         if pick:
             self._pick_bar(pick)

@@ -395,11 +395,19 @@ class PhoneTests(Phone):
         from tapdeck.ui import Tile
         a = self.app
         self.assertLess({1}, {len(c.apps) for c in a.cats}, "the sample has both")
-        for cat in a.cats:
-            a.go("home", reset=True, direction=0)
-            {t.label: t for t in self.all(a.body) if isinstance(t, Tile)}[cat.label].command()
-            page, kw = a.stack[-1]
-            self.assertEqual((page, kw), ("category", {"key": cat.key}) if len(cat.apps) > 1 else ("app", {"app_id": cat.apps[0].id}))
+        started = []
+        with mock.patch.object(a, "launch", started.append):
+            for cat in a.cats:
+                a.go("home", reset=True, direction=0)
+                started.clear()
+                {t.label: t for t in self.all(a.body) if isinstance(t, Tile)}[cat.label].command()
+                page, kw = a.stack[-1]
+                if len(cat.apps) > 1:
+                    self.assertEqual((page, kw), ("category", {"key": cat.key}))
+                elif cat.apps[0].terminal:
+                    self.assertEqual((page, kw), ("app", {"app_id": cat.apps[0].id}), "it mostly wants to be asked something first")
+                else:
+                    self.assertEqual((page, started), ("home", [cat.apps[0]]), "a phone starts it at once")
 
     # ------------------------------------------------------------ edges of the screen
     def test_status_bar_keeps_clear_of_the_camera(self):

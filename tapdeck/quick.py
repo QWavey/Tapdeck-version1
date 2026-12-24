@@ -67,10 +67,11 @@ class QuickToggle(Pressable):
         fg = p["on_acc"] if self.on else p["fg"]
         mut = p["on_acc"] if self.on else p["mut"]
         round_rect(self, 0, 0, w, h, 16, fill=fill, outline="")
-        draw_icon(self, self.icon, 14, (h - 32) / 2, 32, fg)
-        room = w - 58 - ARROW
-        self.create_text(58, h * 0.34, text=self.label, anchor="w", fill=fg, font=self.font)
-        self.create_text(58, h * 0.68, text=clip_text(self, self.sub, self.small, room), anchor="w", fill=mut,
+        x = 58 if w >= 230 else 46                # (a narrow phone)
+        draw_icon(self, self.icon, x - 44 if x == 58 else 8, (h - 32) / 2, 32, fg)
+        room = w - x - ARROW
+        self.create_text(x, h * 0.34, text=self.label, anchor="w", fill=fg, font=self.font)
+        self.create_text(x, h * 0.68, text=clip_text(self, self.sub, self.small, room), anchor="w", fill=mut,
                          font=self.small)
         x = w - ARROW
         self.create_line(x, h * 0.28, x, h * 0.72, fill=anim.mix(fill, fg, 0.3), width=1)
@@ -170,7 +171,7 @@ class QuickPanel(tk.Frame):
         sc = tk.Frame(self.box, bg=bg)
         sc.pack(fill="x", pady=(10, 0))
         tiles = [("update", "Update", lambda: app.go("update")), ("term", "Terminal", app.open_terminal),
-                 ("image", "Display", lambda: app.go("display")), ("camera", "Screenshot", None),
+                 ("image", "Display", lambda: app.go("display")), ("camera", "Screenshot" if app.root.winfo_width() >= 480 else "Capture", None),
                  ("refresh", "Reload", self._ask_restart), ("power", "Power", lambda: app.go("sys_power"))]
         for i, (icon, label, fn) in enumerate(tiles):
             cmd = self._capture if fn is None else (lambda fn=fn: self._leave(fn))
