@@ -301,6 +301,7 @@ class Cover:
         self.app._saver_on = False
         self.locked, self.mode = True, "lock"
         self._remember(True)
+        self.app.lock_keys()
         if self.win is not None:
             self.win.destroy()
         app, p = self.app, self.app.pal
@@ -346,6 +347,9 @@ class Cover:
         self.entry.bind("<Return>", lambda e: (self._try(), "break")[1])
         self.entry.bind("<Escape>", lambda e: (self.show_saver(), "break")[1])
         self.entry.focus_force()
+        if not app.preview:                      # a window that opens under the lock takes the keyboard: back at once
+            self.entry.bind("<FocusOut>", lambda e: self.root.after(30, lambda: self.win is f and self.mode == "lock" and self.prompt is None and
+                                                                    self.entry.winfo_exists() and self.entry.focus_force()))
         self.busy = False
 
         def other_shape(e):
@@ -375,26 +379,29 @@ class Cover:
         self.busy = True
         self.msg.configure(text="Checking…", fg=self.app.pal["mut"])
         win = self.win
+        # counted before the answer: who leaves with Esc while it is checked has tried as well
+        self.fails += 1
+        pause = 0 if self.fails < 3 else min(60, 5 * 2 ** (self.fails - 3))
+        self.blocked_until = time.monotonic() + pause
+        self._remember(True)
 
         def done(ok):
             if self.win is not win or self.mode != "lock":
                 return
             self.busy = False
             if ok is True:
-                self.fails = 0
+                self.fails, self.blocked_until = 0, 0.0
                 self.unlock()
                 return
             self.var.set("")
-            self.fails += 1
-            pause = 0 if self.fails < 3 else min(60, 5 * 2 ** (self.fails - 3))
             self.blocked_until = time.monotonic() + pause
-            self._remember(True)
             self.msg.configure(text="Wrong password" + (f". Try again in {pause} s" if pause else ""), fg="#f0524f")
         self.app.check_login(pw, done)
 
     def unlock(self):
         self.locked = False
         self._remember(False)
+        self.app.lock_keys()
         self.close()
 
     def _watch(self):
@@ -490,6 +497,7 @@ class Cover:
         self.close_prompt(back=False)
         if self.app.can_check_password():
             self.locked = True
+            self.app.lock_keys()
             self._remember(True)
         self.show_saver(off=True)
 
@@ -541,7 +549,7 @@ class Cover:
                      if app.update_running() else "Files are still being copied. Shutting down stops that.",
                      bg=p["tile"], fg="#f2a200", font=app.f_small, wraplength=app.wrap(540), justify="left", anchor="w").pack(
                          fill="x", pady=(10, 0))
-        if not app.phone:                        # (there it asks every time: a short press does the usual thing)
+        if not app.phone and not self.locked:    # (nobody sets that without the password; on a phone: there it asks every time: a short press does the usual thing)
             remember = CheckRow(box, p, "Remember my decision", app.f_body)
             remember.pack(fill="x", pady=(12, 0))
             tk.Label(box, text="The button then does this at once. Change it in System → Power.", bg=p["tile"], fg=p["mut"],

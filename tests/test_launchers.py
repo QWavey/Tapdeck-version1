@@ -435,6 +435,50 @@ class LauncherTests(unittest.TestCase):
             a.current_page.menu(entry)
         self.assertEqual(["Use as wallpaper" in x for x in said], [True, False, False])
 
+    def test_nothing_gets_over_the_lock(self):
+        from types import SimpleNamespace as NS
+        a, c = self.app, self.app.cover
+        page = self.home("cards")
+        a.close_overlay(animate=False)
+        g = self.root
+        page.bg.event_generate("<ButtonPress-1>", x=200, y=100, time=100)        # a finger that lies there already
+        c.lock_now()
+        self.addCleanup(lambda: c.locked and c.unlock())
+        self.pump(0.3)
+        for y in (140, 200, 260):
+            page.bg.event_generate("<B1-Motion>", x=200, y=y, time=200 + y)
+        a._pull_down(NS(y_root=300, time=900), 100, 100)
+        a._sb = None
+        self.assertIsNone(a.overlay, "no quick settings over it")
+        a.step_aside()
+        self.assertFalse(a._aside, "an app that starts now stays behind")
+        a.toast("something is done")
+        a.notify("nmap is done")
+        self.assertIs(g.winfo_containing(g.winfo_rootx() + 300, g.winfo_rooty() + 60).winfo_toplevel(), g)
+        order = g.tk.splitlist(g.tk.call("winfo", "children", "."))
+        self.assertIn(str(c.win), order)
+        c.unlock()
+        a.step_aside()
+        self.assertTrue(a._aside)
+        a._aside, a._aside_until = False, 0
+
+    def test_a_try_counts_also_when_you_leave_at_once(self):
+        c = self.app.cover
+        c.lock_now()
+        self.pump(0.2)
+        before = c.fails
+        for _ in range(3):
+            c.busy = False
+            c.blocked_until = 0
+            c.var.set("wrong")
+            c._try()
+            c.show_saver()                       # Esc, before the answer
+            c.show_lock()
+        self.assertEqual(c.fails, before + 3)
+        self.assertGreater(c.blocked_until, time.monotonic())
+        c.fails, c.blocked_until = 0, 0.0
+        c.unlock()
+
     def test_first_and_away(self):
         a = self.app
         self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))

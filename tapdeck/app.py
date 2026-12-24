@@ -230,20 +230,40 @@ class Tapdeck(MainPages):
                 self._desktop_bars()
         self.bg(work, done)
 
-    def switch_keys(self):
-        """XFCE with "Stay on top": Alt+Tab is off only while Tapdeck itself is in front, or you could be stuck in
-        an app. Called at every change; the last one that runs sees how it is then."""
+    def switch_keys(self, force=False):
+        """XFCE with "Stay on top", or while locked: Alt+Tab is off while Tapdeck itself is in front, or you could be
+        stuck in an app. Called at every change; the last one that runs sees how it is then."""
         from . import bars
-        if self.preview or not self.s["on_top"] or not getattr(self, "guard", None) or not bars.on_xfce():
+        if self.preview or not (self.s["on_top"] or force) or not getattr(self, "guard", None) or not bars.on_xfce():
             return
 
         def work():
             with self._guard_lock:
-                self.startup.follow_guarded(self.guard, self.s["on_top"], True, "", getattr(self, "_aside", False))
+                locked = self.cover.locked
+                self.startup.follow_guarded(self.guard, self.s["on_top"] or locked, True, "", getattr(self, "_aside", False) and not locked)
         self.bg(work)
+
+    def lock_keys(self):
+        """While locked, the desktop's window for typing a command (Alt+F2) is off, or it could end Tapdeck."""
+        if self.preview or not getattr(self, "guard", None):
+            return
+        from .guard import GSetting, XfSetting
+        keys = {GSetting("org.gnome.desktop.lockdown", "disable-command-line"): "true"} if session.on("GNOME") else {
+            XfSetting("xfce4-keyboard-shortcuts", f"/commands/custom/{k}", "string"): "true" for k in ("<Alt>F2", "<Alt>F3", "<Primary><Alt>t")} \
+            if session.on("XFCE") else {}
+
+        def work():
+            with self._guard_lock:
+                self.guard.take(keys) if self.cover.locked else self.guard.give_back([k.id for k in keys])
+        if keys:
+            self.bg(work)
+        self.switch_keys(force=True)
 
     def step_aside(self):
         """An app was opened: let its window be seen (Tapdeck goes below until you come back)."""
+        if self.cover.open():                       # locked or dark meanwhile: it waits behind that
+            self.cover.was_aside = True
+            return
         self._left = False                          # becomes True when the app takes the keyboard
         self._aside_cover = False
         self._aside_until = time.monotonic() + 2.0
@@ -1205,6 +1225,8 @@ class Tapdeck(MainPages):
         page = getattr(self, "current_page", None)
         if hasattr(page, "let_go"):
             page.let_go()
+        if Pressable.gestures:
+            Pressable.gestures.start = None      # nor does a swipe go on that began before
 
     def open_layer(self):
         """A floating window over the open quick panel (which stays visible) or over the page.
@@ -1280,6 +1302,7 @@ class Tapdeck(MainPages):
         def rise(k):
             if t.winfo_exists():
                 t.place_configure(y=40 - way * k)
+        self.cover.hold()                        # (under the lock or the dark screen, if there is one)
         anim.Animation(t, 220, rise)
 
         def leave():
@@ -1754,12 +1777,17 @@ class Tapdeck(MainPages):
         os._exit(0)
 
     def _beat(self):
+        from . import cover
         if getattr(self, "_closing", False):
             return
         dog = getattr(self, "_dog", None)
         if dog:
             dog.beat()
         self._windows_asked()                # (in case the focus was here already)
+        gap = cover.awake_clock() - time.monotonic()
+        if gap - getattr(self, "_gap", gap) > 20 and self.s["saver_lock"] and not self.cover.locked and self.can_check_password():
+            self.cover.lock_now()            # the device slept (lid, the desktop's menu): the password question comes now
+        self._gap = gap
         self.root.after(1000 if not getattr(self, "_saver_on", False) else 5000, self._beat)      # (the watchdog waits 30 s)
 
     def _hung(self):
@@ -1867,6 +1895,7 @@ class Tapdeck(MainPages):
         anim.Animation(b, 220, lambda t: b.winfo_exists() and b.place_configure(y=-80 + (80 + top) * t))
         self.root.after(int(seconds * 1000), lambda: b.winfo_exists() and anim.Animation(
             b, 200, lambda t: b.winfo_exists() and b.place_configure(y=top - (80 + top) * t), done=b.destroy))
+        self.cover.hold()
 
     def on_banner(self, e):
         b = getattr(self, "_banner", None)
@@ -2083,7 +2112,8 @@ class Tapdeck(MainPages):
             wait = waits_for()
             # behind another app nobody sees this: the 30 seconds to say no begin when you are back. (Not is_away():
             # that is also the screen saver with nothing behind it, and an update at night does restart.)
-            if wait or getattr(self, "_aside", False) or self.cover.was_aside or not self._focused:
+            # Nor while locked: with automatic login the desktop would be open afterwards.
+            if wait or getattr(self, "_aside", False) or self.cover.was_aside or self.cover.locked or not self._focused:
                 left["n"] = 30
                 title.configure(text=f"Rebooting when the {wait} is done" if wait else "Rebooting in 30 s")
                 self.root.after(1000, tick)
@@ -2152,7 +2182,7 @@ class Tapdeck(MainPages):
         if not sb:
             return
         sb["dy"] = e.y_root - sb["y0"]
-        if sb["ctl"] is None and sb["dy"] > 8 and self.overlay is None:
+        if sb["ctl"] is None and sb["dy"] > 8 and self.overlay is None and not self.cover.open():
             from .quick import open_quick
             sb["ctl"] = open_quick(self, drag=True)
         if sb["ctl"]:

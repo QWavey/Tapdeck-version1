@@ -71,9 +71,15 @@ def saver_settings():
     if "XFCE" in d:
         return {**x, XfSetting("xfce4-screensaver", "/saver/enabled", "bool"): "false",
                 XfSetting("xfce4-power-manager", "/xfce4-power-manager/dpms-enabled", "bool"): "false"}
+    if "KDE" in d and os.environ.get("XDG_SESSION_TYPE") == "wayland":
+        return x                           # (nobody tells us there how long nothing was touched in other programs: KDE's own lock stays)
     if "KDE" in d:
         return {**x, KSetting("kscreenlockerrc", ["Daemon"], "Autolock"): "false"}
     return x
+
+
+def on(name):
+    return name in _desktop()
 
 
 def saver_reload():
