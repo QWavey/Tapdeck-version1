@@ -7,14 +7,21 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
-from . import term
+from . import anim, term
 from .settings import brightness, contrast, shade, text_on
-from .ui import Button, Keyboard
+from .ui import Button
 
 # Concept #1 "Graphite Gold" (picked from concepts/terminal-palettes.html): mid-grey background,
 # yellow text. The shell colours a command green while you type once it knows it (zsh syntax
 # highlighting) -> shown blue; unknown commands are red. [ OK ] stays green (bright green).
-TBG, TFG, CHROME = "#2b2d31", "#f2d36b", "#1f2023"
+PLAIN = "#2b2d31", "#f2d36b", "#1f2023"
+TBG, TFG, CHROME = PLAIN
+
+
+def dress(p):
+    """The terminal's own colours, or those of a launcher theme (its palette)"""
+    global TBG, TFG, CHROME
+    TBG, TFG, CHROME = (p["bg"], anim.mix(p["fg"], p["acc"], .22), p["bar"]) if p else PLAIN
 PALETTE = {
     "black": "#3a3d42", "red": "#ff6b6b", "green": "#4d9bff", "brown": "#f2c200", "yellow": "#f2c200",
     "blue": "#8cc8ff", "magenta": "#ff79c6", "cyan": "#6fe3d6", "white": "#e8e6e1",
@@ -66,7 +73,7 @@ class TerminalPage:
         self.bottom.pack(side="bottom", fill="x")
         self.canvas.pack(fill="both", expand=True)
         self._keyrow()
-        self.kb = Keyboard(self.bottom, p, self._osk, font=app.f_bold, small=app.f_small, key_h=app.key_h(36), enter_label="Enter")
+        self.kb = app.keyboard(self.bottom, self._osk, "Enter")
         self.canvas.bind("<Configure>", lambda e: self._fit())
         self.canvas.bind("<Key>", self._key)
         self.canvas.bind("<ButtonPress-1>", self._press)

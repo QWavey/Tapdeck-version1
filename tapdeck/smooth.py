@@ -28,6 +28,15 @@ def switch_on(root):
     except (OSError, AttributeError):
         return False
     root._smooth = x, comp, d                    # the connection has to stay open: it ends with it
+    # a complaint of the server about this connection (a window that has just gone) must not end the program: that is what Xlib does by
+    # itself. Everything else goes to Tk's own handler, as before
+    kind = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+    x.XSetErrorHandler.restype, before = ctypes.c_void_p, []
+    ours = kind(lambda at, event: 0 if at == d.value or not before else before[0](at, event))
+    old = x.XSetErrorHandler(ours)
+    if old:
+        before.append(kind(old))
+    root._smooth_quiet = ours, before
     return True
 
 

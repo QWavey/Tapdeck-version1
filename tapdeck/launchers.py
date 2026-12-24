@@ -32,7 +32,9 @@ WALLS = {"cards": ("#101113", [(.85, .12, 1.5, .9, "#5a4712"), (.1, 1.0, 1.2, .6
          "dots": ("#000000", [])}
 COLOURS = {"term": ("#2b2d31", "#f2d36b"), "folder": ("#f2c200", "#17130a"), "wifi": ("#5b6ee1", "#ffffff"), "bt": ("#3a6df0", "#ffffff"),
            "update": ("#2fb5a5", "#ffffff"), "chart": ("#7b61c9", "#ffffff"), "form": ("#c77b30", "#ffffff"), "sliders": ("#6b7078", "#ffffff"),
-           "search": ("#3b7a57", "#ffffff"), "az": ("#e8e6e1", "#22242a"), "star": ("#f4d47c", "#3a2c00")}
+           "image": ("#2f7fd6", "#ffffff"), "palette": ("#d6478b", "#ffffff"), "power": ("#d0433f", "#ffffff"), "door": ("#4f8f5a", "#ffffff"),
+           "refresh": ("#3f8f9a", "#ffffff"), "bell": ("#e0a030", "#1c1400"), "diag": ("#5f9e4a", "#ffffff"), "info": ("#5c6f8a", "#ffffff"),
+           "kbd": ("#6b7078", "#ffffff"), "setup": ("#8a6fd0", "#ffffff"), "search": ("#3b7a57", "#ffffff"), "az": ("#e8e6e1", "#22242a"), "star": ("#f4d47c", "#3a2c00")}
 DOTS = {"0": "0111010001100111010111001100010111000000", "1": "001000110000100001000010000100011100", "2": "01110100010000100010001000100011111",
         "3": "11111000100010000010000011000101110", "4": "00010001100101010010111110001000010", "5": "11111100001111000001000011000101110",
         "6": "00110010001000011110100011000101110", "7": "11111000010001000100010000100001000", "8": "01110100011000101110100011000101110",
@@ -53,6 +55,35 @@ def photo(app, img):
         _count[0] += 1
         kw["name"] = f"hd_wall{_count[0]}"
     return ImageTk.PhotoImage(img, master=app.root, **kw)
+
+
+class Grounds:
+    """The finished wallpapers of the pages opened last (with the panes on them), on a phone. Making one and handing it to the X server took
+    0.1 s of the 0.17 s until a page moved. They stay with the server as long as some widget shows them: a canvas that nobody sees does"""
+    MOST = 6
+
+    def __init__(self, app):
+        self.app, self.kept, self.canvas = app, {}, None
+        self.pieces = {}                         # surfaces of buttons and cards, cut out of these pages
+
+    def get(self, key):
+        got = self.kept.pop(key, None)
+        if got:
+            self.kept[key] = got                 # (used last: at the end)
+        return got
+
+    def put(self, key, wall, pic):
+        if self.canvas is None or not self.canvas.winfo_exists():
+            self.kept, self.canvas = {}, tk.Canvas(self.app.root, width=1, height=1, highlightthickness=0)
+        while len(self.kept) >= self.MOST:
+            old = self.kept.pop(next(iter(self.kept)))
+            self.canvas.delete(old[2])
+        self.kept[key] = wall, pic, self.canvas.create_image(0, 0, image=pic)
+
+    def clear(self):
+        if self.canvas is not None and self.canvas.winfo_exists():
+            self.canvas.delete("all")
+        self.kept = {}
 
 
 def paint_wall(kind, w, h, path=""):
@@ -79,6 +110,7 @@ def paint_wall(kind, w, h, path=""):
 
 class Glass(Pressable):
     """A rounded surface over the wallpaper. paint(canvas, w, h, lit) draws what stands on it."""
+    lit_whole = True                             # under the finger all of it has the accent colour
 
     def __init__(self, page, x, y, w, h, paint, command=None, r=28, fill=("#ffffff", .16), title=None, on_long=None):
         self.page, self.pal, self.title = page, dict(page.app.pal, fg=page.white), title      # (the keyboard's ring is white here)
@@ -90,7 +122,7 @@ class Glass(Pressable):
     def surface(self, lit):
         if lit not in self._pics:
             col, part = self.fill
-            if lit and self.command:
+            if lit and self.command and self.lit_whole:
                 col, part = self.pal["acc"], max(part, .55)
             self._pics[lit] = self.page.surface(self.box, self.r, col, part)
         return self._pics[lit]
@@ -127,8 +159,8 @@ class Launcher:
     white, soft = "#ffffff", "#c9ccd2"
     frozen = False                               # the page is on its way out: it stays as it is
 
-    def __init__(self, app, kind, frame, folder=None):
-        self.app, self.kind, self.frame, self.folder = app, kind, frame, folder
+    def __init__(self, app, kind, frame, folder=None, page=None):
+        self.app, self.kind, self.frame, self.folder, self.page = app, kind, frame, folder, page
         self.stores, self.spots = [], []
         self.live, self.keep, self._seen = [], self.store(), None
         frame.bind("<Destroy>", lambda e: e.widget is frame and self.free(), add="+")
@@ -180,23 +212,63 @@ class Launcher:
             whole = app.wall_cache["img"]
             if self.folder is not None:
                 whole = ImageEnhance.Brightness(whole).enhance(.55)
-            self.wall = whole.crop((0, round(bar * z), round(w * z), round((h + bar) * z)))
-            self.mean = "#%02x%02x%02x" % whole.resize((1, 1)).getpixel((0, 0))
-            app.bar_picture(photo(app, whole.crop((0, 0, round(w * z), round(bar * z)))) if bar else None)
+            self.ground = (key, self.kind_of_page(), app.nav_style()) if app.smooth and self.folder is None else None
+            got = app.grounds.get(self.ground) if self.ground else None
+            self.wall, self.done = (got[0], got[1]) if got else (whole.crop((0, round(bar * z), round(w * z), round((h + bar) * z))), None)
+            if self.folder is None and app.wall_cache.get("mean"):
+                self.mean, strip = app.wall_cache["mean"]
+            else:
+                self.mean, strip = "#%02x%02x%02x" % whole.resize((1, 1)).getpixel((0, 0)), photo(app, whole.crop((0, 0, round(w * z), round(bar * z)))) if bar else None
+                if self.folder is None:
+                    app.wall_cache["mean"] = self.mean, strip
+            app.bar_picture(strip)
+        self.keys_ground = self.wall             # (what the three buttons lie on)
+        self.low = 0
+        if app.nav_style() == "buttons" and not app.nav.winfo_ismapped():
+            from .launcher_pages import KEYS_H
+            self.low = KEYS_H + app.edge() // 4
+            self.h = h - self.low
         fam = app.f_body[0]
         self.font = lambda px, *style: (fam, -max(8, round(px)), *style)
         self.mono = (tkfont.nametofont("TkFixedFont", app.root).actual("family"), -13)
         self.tall = h > w
-        getattr(self, "_folder" if self.folder is not None else "_" + self.kind)()
+        getattr(self, "_folder" if self.folder is not None else "_page" if self.page else "_" + self.kind)()
+        self._lower_edge()
         if Image:                                # (last: panes that stand still are part of it)
-            self.keep["bg"] = photo(app, self.wall)
+            self.keep["bg"] = self.done or photo(app, self.wall)
+            if self.ground and not self.done:
+                app.grounds.put(self.ground, self.wall, self.keep["bg"])
             self.bg.tag_lower(self.bg.create_image(0, 0, image=self.keep["bg"], anchor="nw"))
         self.tick(first=True)
+
+    done = ground = None
+    row = None                                   # the letter under the finger. (It can come from beside the letters: a move without a press)
+
+    def kind_of_page(self):
+        """What makes the panes on the wallpaper different: they are kept by this"""
+        return self.page
+
+    def _lower_edge(self):
+        """Three buttons on the wallpaper, or the line."""
+        a = self.app
+        if self.low:
+            from .launcher_pages import KEYS, KEYS_H, draw_key, key_command
+            cell = self.w / len(KEYS)
+            for i, (icon, title) in enumerate(KEYS):
+                def paint(c, w, h, lit, icon=icon):
+                    draw_key(c, icon, w, h, a.pal["on_acc"] if lit else self.white, a.pal["acc"] if lit else None)
+                g = Glass(self, round(i * cell), round(self.h), round(cell), KEYS_H, paint, key_command(a, icon), fill=("#ffffff", 0), title=title)
+                g.command, g.lit_whole = key_command(a, icon), False
+        elif self.tall and not a.nav.winfo_ismapped():
+            self.bg.create_line(self.w / 2 - 66, self.h - 10, self.w / 2 + 66, self.h - 10, fill=self.soft, width=5, capstyle="round")
 
     def surface(self, box, r, colour, part):
         """The wallpaper there under a layer of `colour`, with round corners. None without Pillow."""
         if not Image:
             return None
+        pieces, key = self.app.grounds.pieces if self.ground else None, (self.ground, box, r, colour, part)
+        if pieces is not None and key in pieces:
+            return pieces[key]
         z = scale()
         x, y, w, h = box
         w, h = max(1, w), max(1, h)
@@ -207,11 +279,18 @@ class Launcher:
         if part:
             over = Image.blend(under, Image.new("RGB", size, colour), part)
             under.paste(over, (0, 0), self.mask(size, min(r, w / 2, h / 2) * z))
-        return photo(self.app, under)
+        pic = photo(self.app, under)
+        if pieces is not None:
+            if len(pieces) > 150:
+                pieces.clear()
+            pieces[key] = pic
+        return pic
 
     def pane(self, x, y, w, h, r, fill):
         """A surface that stands still and carries others: it becomes part of the wallpaper."""
         x, y, w, h = (round(v) for v in (x, y, w, h))
+        if Image and self.done:                  # (it is in there already)
+            return
         if not Image:
             round_rect(self.bg, x, y, x + w, y + h, r, fill=anim.mix(self.mean, *fill), outline="")
             return
@@ -221,7 +300,17 @@ class Launcher:
         over = Image.blend(part, Image.new("RGB", part.size, fill[0]), fill[1])
         self.wall.paste(over, box[:2], self.mask(part.size, r * z))
 
+    masks = {}                                   # (always the same few sizes)
+
     def mask(self, size, r):
+        if (size, r) not in self.masks:
+            if len(self.masks) > 60:
+                self.masks.clear()
+            self.masks[size, r] = self._mask(size, r)
+        return self.masks[size, r]
+
+    @staticmethod
+    def _mask(size, r):
         big = 3 if max(size) < 700 else 2
         m = Image.new("L", (size[0] * big, size[1] * big), 0)
         ImageDraw.Draw(m).rounded_rectangle((0, 0, size[0] * big - 1, size[1] * big - 1), r * big, fill=255)
@@ -327,7 +416,7 @@ class Launcher:
 
     def on_back(self):
         """Back, a swipe from the edge, Esc: from a letter to the favourites."""
-        if self.kind != "thumb" or self.folder is not None or self.at is None:
+        if self.kind != "thumb" or self.folder is not None or self.page or self.at is None:
             return False
         self.at = None
         self._names()
@@ -387,8 +476,6 @@ class Launcher:
         if fill:
             self.pane(16, y, self.w - 32, h, 32, fill)
         self.icons(self.dock(), 22, y + 12, self.w - 44, 4, size, h, r=r_icon, label=False, **kw)
-        if not self.app.nav.winfo_ismapped():
-            self.bg.create_line(self.w / 2 - 66, self.h - 10, self.w / 2 + 66, self.h - 10, fill=self.soft, width=5, capstyle="round")
         return y
 
     def text(self, x, y, text, px, *style, anchor="nw", fill=None, on=None, **kw):
@@ -532,10 +619,10 @@ class Launcher:
             for e, cell in zip(items, self.rows):
                 self.movable(cell, e)
 
-    def _name(self, e, x, y, w, h):
+    def _name(self, e, x, y, w, h, sub=""):
         from .quick import clip_text
-        keep, k = self.store(), 40
-        f = self.font(23 if self.tall else 20)
+        keep, k = self.store(), min(40, h - 4)
+        f, s = self.font((20 if sub else 23) if self.tall else 20), self.font(13)
 
         def paint(c, cw, ch, lit):
             if Image:
@@ -549,7 +636,9 @@ class Launcher:
                 c.create_text(k / 2, ch / 2, text=e.label[:1].upper(), fill=self.white, font=self.font(18, "bold"))
             else:
                 draw_icon(c, e.icon, k / 2 - 11, ch / 2 - 11, 22, self.app.pal["on_acc"] if lit else self.white)
-            c.create_text(k + 16, ch / 2, text=clip_text(c, e.label, f, cw - k - 18), anchor="w", fill=self.app.pal["acc"] if lit else self.white, font=f)
+            c.create_text(k + 16, ch / 2 - (9 if sub else 0), text=clip_text(c, e.label, f, cw - k - 18), anchor="w", fill=self.app.pal["acc"] if lit else self.white, font=f)
+            if sub:
+                c.create_text(k + 16, ch / 2 + 13, text=clip_text(c, sub, s, cw - k - 18), anchor="w", fill=self.soft, font=s)
         g = Glass(self, round(x), round(y), round(w), round(h), paint, e.command, fill=("#ffffff", 0), title=e.label, on_long=e.held if e.item else None)
         if e.item:
             self.app.icons.show(g, e.icon, 26, lambda pic: (keep.update(app=pic), g.redraw()))
@@ -729,8 +818,6 @@ class Launcher:
                 cell = (self.w - 24) / 4
                 self.icon(e, 12 + i * cell, bottom + 6, cell, 64, label=False, fill=a.pal["acc"] if i == 0 else grey,
                           ink=a.pal["on_acc"] if i == 0 else self.white)
-            if not a.nav.winfo_ismapped():
-                self.bg.create_line(self.w / 2 - 66, self.h - 10, self.w / 2 + 66, self.h - 10, fill="#8a8d92", width=5, capstyle="round")
             return
         r = 7
         self.dot = (22, 26, r)
@@ -801,7 +888,7 @@ class Launcher:
                 term = tuple(s.screen.display)
         seen = (time.strftime("%H:%M %d"), st.get("ssid"), st.get("ip"), st.get("temp") and round(st["temp"]), st.get("battery"), st.get("charging"),
                 a.s["updates_available"], a.update_job and a.update_job.state, term)
-        if (seen == self._seen and not first) or self.folder is not None or self.size is None:
+        if (seen == self._seen and not first) or self.folder is not None or self.page or self.size is None:
             return
         clock = first or self._seen is None or seen[0] != self._seen[0]
         self._seen = seen
@@ -928,6 +1015,7 @@ class HomePicture(Pressable):
 
 class LauncherMixin:
     """What the app needs of it."""
+    grounds = None
     wall_cache = {}
     bar_pic = None
     temps = ()
@@ -960,7 +1048,8 @@ class LauncherMixin:
 
     def bare(self, page):
         """No bottom bar there: the home page of a launcher theme on an upright phone has a dock of its own."""
-        return page in ("home", "folder") and self.launcher() is not None and self.tall()
+        from .launcher_pages import page_there
+        return self.launcher() is not None and self.tall() and (page in ("home", "folder") or page in ("system", "search") and page_there(self))
 
     def show_nav(self, on):
         if on != bool(self.nav.winfo_manager()):
@@ -972,6 +1061,9 @@ class LauncherMixin:
     def flick(self, e):
         """A swipe up on the home page of a launcher theme: all apps (from the lower edge: what is running). Returns what
         to do, or None: no such page. (There a finger that moves down pulls the quick settings.)"""
+        if self.stack and self.stack[-1][0] in ("system", "search", "folder") and self.bare(self.stack[-1][0]) and self.overlay is None and not self.cover.open() and \
+                e.y_root - self.root.winfo_rooty() > self.root.winfo_height() - 40:
+            return self.home                     # from the line at the lower edge
         if self.launcher() is None or not self.stack or self.stack[-1][0] != "home" or self.overlay is not None or self.cover.open() or \
                 not f"{e.widget}.".startswith(f"{self.body}.") or getattr(e.widget, "captures_drag", False):
             return None

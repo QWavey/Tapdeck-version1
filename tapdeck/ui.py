@@ -736,7 +736,7 @@ class ScrollArea(tk.Frame):
         self.stop_fling()
 
         def step(v=v):
-            if abs(v) < 0.8:
+            if abs(v) < 0.8 or not self.winfo_exists():          # (the page is gone: a new one was opened while it still rolled)
                 self._fling_job = None
                 return
             self.scroll_by(v)
@@ -1005,7 +1005,7 @@ class Keyboard(tk.Frame):
         self.pal, self.on_key, self.font, self.small, self.key_h = pal, on_key, font, small, key_h
         self.enter_label = enter_label
         self.layout, self.caps, self._shift_t = "lower", False, 0.0
-        self.keys = None
+        self.keys = self.enter = None
 
     @staticmethod
     def share(widget):
@@ -1053,8 +1053,9 @@ class Keyboard(tk.Frame):
         Key(fr, p, "space", lambda: self.on_key(" "), sound="space", font=self.small, height=h,
             width=int(200 * n)).pack(side="left", expand=True, fill="x", padx=2)
         # Enter often closes the dialog: only when the finger lifts, so the lift can't hit what is below
-        Key(fr, p, self.enter_label, lambda: self.on_key("\n"), sound="enter", now=False, kind="primary",
-            font=self.small, height=h, width=int(110 * n)).pack(side="left", padx=2)
+        self.enter = Key(fr, p, self.enter_label, lambda: self.on_key("\n"), sound="enter", now=False, kind="primary",
+                         font=self.small, height=h, width=int(110 * n))
+        self.enter.pack(side="left", padx=2)
         self._show_shift()
 
     def _show_shift(self):
@@ -1096,6 +1097,92 @@ class Keyboard(tk.Frame):
     def _page(self, layout):
         self.caps, self.layout = False, layout
         self.render()
+
+    def fresh(self, enter_label):
+        """As new, for the next page: small letters, and its own word on Enter."""
+        if self.layout == "upper":
+            self.caps, self.layout = False, "lower"
+            self._show_shift()
+        elif self.layout != "lower":
+            self._page("lower")
+        if self.enter_label != enter_label:
+            self.enter_label = self.enter.text = enter_label
+            self.enter.redraw()
+
+
+class Board:
+    """One keyboard for all pages of a phone, made and drawn once. It lies below the lower edge, finished, and is only pushed up: with
+    smooth.py that is a copy of its picture. (A page that made its own one showed it 0.35 s after the tap: 43 canvases, and only when
+    the page stood still.)"""
+
+    def __init__(self, stage, pal, font, small, key_h):
+        self.pal, self.place, self._an, self.at = pal, None, None, 0.0
+        self.kb = Keyboard(stage, pal, self._key, font=font, small=small, key_h=key_h)
+        self.kb.render()
+        self.kb.place(x=0, rely=1.0, y=0, relwidth=1)
+        self.kb.update_idletasks()
+
+    def high(self):
+        return self.kb.winfo_reqheight()
+
+    def alive(self, pal):
+        try:
+            return self.pal is pal and bool(self.kb.winfo_exists())
+        except tk.TclError:
+            return False
+
+    def end(self):
+        if self._an:
+            self._an.cancel()
+        self.kb.destroy()
+
+    def _key(self, k):
+        if self.place is not None:
+            self.place.on_key(k)
+
+    def _move(self, to, ms):
+        if self._an:
+            self._an.cancel()
+        was, high = self.at, self.high()
+
+        def step(t):
+            if self.kb.winfo_exists():
+                self.at = was + (to - was) * t
+                self.kb.place_configure(y=-round(high * self.at))
+        self._an = anim.Animation(self.kb, ms * abs(to - was), step)
+
+    def up(self, place):
+        self.place = place
+        self.kb.fresh(place.enter_label)
+        self.top()
+        self._move(1.0, 190)
+
+    def down(self, place=None):
+        """place: only when it is still the one of this page."""
+        if self.place is not None and place in (None, self.place):
+            self.place = None
+            self._move(0.0, 150)
+
+    def top(self):
+        if self.place is not None:
+            tk.Misc.tkraise(self.kb)
+
+
+class BoardPlace(tk.Frame):
+    """What a page packs instead of a keyboard of its own: the room that the board covers."""
+
+    def __init__(self, master, board, on_key, enter_label="Enter"):
+        super().__init__(master, bg=board.pal["bar"], height=board.high())
+        self.board, self.on_key, self.enter_label = board, on_key, enter_label
+        self.bind("<Destroy>", lambda e: board.down(self))
+
+    def pack(self, *args, **kw):
+        super().pack(*args, **kw)
+        self.board.up(self)
+
+    def pack_forget(self):
+        super().pack_forget()
+        self.board.down(self)
 
 
 # ---------------------------------------------------------------- advanced drawer, slider
