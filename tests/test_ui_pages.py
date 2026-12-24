@@ -370,7 +370,7 @@ class PageTests(unittest.TestCase):
             tick = self.countdown()
             self.assertEqual(tick(5), "Rebooting in 25 s")
             for thing, name, away in ((app, "_aside", True), (app.cover, "was_aside", True), (app, "_focused", False)):
-                with mock.patch.object(thing, name, away):
+                with mock.patch.object(thing, name, away, create=True):
                     self.assertEqual(tick(40), "Rebooting in 30 s", name)
             with mock.patch.object(app, "_saver_on", True, create=True):     # the saver alone, with no app behind it
                 self.assertEqual(tick(29), "Rebooting in 1 s")

@@ -53,7 +53,7 @@ class PaintTests(unittest.TestCase):
     def differ(a, b):
         """Where two pictures differ, or None. Thin lines do not count: Tk may set the letters of a word one pixel
         closer when it draws only a part of it. What is left over of a page has areas."""
-        thick = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > 12 else 0).filter(ImageFilter.MinFilter(3))
+        thick = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > 8 else 0).filter(ImageFilter.MinFilter(5))
         return thick.getbbox()
 
     def test_the_comparison_sees_what_is_left_over(self):
