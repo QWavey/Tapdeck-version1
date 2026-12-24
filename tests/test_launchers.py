@@ -576,6 +576,10 @@ class LauncherTests(unittest.TestCase):
             self.assertIs(board.place, two, "the page that goes does not take it away")
             two.destroy()
             self.assertIsNone(board.place)
+            with mock.patch.object(a, "key_h", lambda px: px + 14):            # the phone was turned
+                a.keyboard(a.body, got.append, "Open").destroy()
+                self.assertIsNot(a.board, board)
+                self.assertFalse(board.kb.winfo_exists())
 
     def test_wallpaper_of_the_whole_phone(self):
         a = self.app

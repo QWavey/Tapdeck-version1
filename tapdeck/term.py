@@ -455,12 +455,66 @@ def _stream(screen):
     return Stream(screen)
 
 
+def _reflow(screen, cols):
+    """Another width: long lines go on in the next row instead of being cut, and come together again when there is room.
+    Only what stands above the line with the cursor: that one belongs to the shell, which draws it anew itself."""
+    old, y0 = [*screen.history, *(screen.buffer[y] for y in range(screen.lines))], len(screen.history)
+    at = first = y0 + screen.cursor.y
+    while first and getattr(old[first - 1], "wrapped", 0):
+        first -= 1
+    if not any(getattr(row, "wrapped", 0) or len(row) > cols for row in old[:first]):
+        return                                   # (the usual case: nothing to do)
+    full = at == len(old) - 1                    # the page is filled down to its last row
+    new, top, i = [], None, 0
+    while i < first:
+        start, cells = i, []
+        while True:                              # one line, as the program wrote it
+            row, wide = old[i], getattr(old[i], "wrapped", 0)
+            i += 1
+            if not wide:
+                wide = max((x for x, c in row.items() if c.data != " "), default=-1) + 1
+            elif row[wide - 1].data == "" and not (wide > 1 and _wide(row[wide - 2].data)):
+                wide -= 1                        # (left empty because a wide character did not fit)
+            cells += [row[x] for x in range(wide)]
+            if i >= first or not getattr(row, "wrapped", 0):
+                break
+        if start <= y0 < i:
+            top = len(new)
+        if i == start + 1 and len(cells) <= cols:
+            new.append(old[start])               # (as it is, with its background)
+            continue
+        while cells:
+            n = min(cols, len(cells))
+            if n < len(cells) and cells[n].data == "" and _wide(cells[n - 1].data):
+                n -= 1                           # a wide character stays in one piece
+            row = screen.buffer.default_factory()
+            row.update(enumerate(cells[:n]))
+            cells = cells[n:]
+            if cells:
+                if n < cols:
+                    row[n] = row[n - 1]._replace(data="")
+                row.wrapped = cols
+            new.append(row)
+    cursor = len(new) + at - first
+    top = cursor - screen.cursor.y if top is None else top
+    if full or cursor - top >= screen.lines:
+        top = max(0, cursor - screen.lines + 1)
+    new += old[first:]
+    screen.history.clear()
+    screen.history.extend(new[:top])
+    screen.buffer.clear()
+    screen.buffer.update(enumerate(new[top:top + screen.lines]))
+    screen.cursor.y = cursor - top
+
+
 def resize_screen(screen, rows, cols):
     """Resize like a real terminal: when it gets shorter, keep the top and drop empty lines at the
     bottom; only if the cursor would fall off, scroll that many lines into the history.
     (pyte's own resize always deletes from the top and leaves the cursor misplaced.)"""
     if (rows, cols) == (screen.lines, screen.columns):
         return
+    if cols != screen.columns and screen.main is None and screen.margins is None:
+        _reflow(screen, cols)
     screen.back, screen.margins = 0, None
     if rows < screen.lines:
         extra = max(0, screen.cursor.y - (rows - 1))

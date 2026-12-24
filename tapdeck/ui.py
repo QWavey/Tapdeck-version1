@@ -1116,7 +1116,7 @@ class Board:
     the page stood still.)"""
 
     def __init__(self, stage, pal, font, small, key_h):
-        self.pal, self.place, self._an, self.at = pal, None, None, 0.0
+        self.pal, self.key_h, self.place, self._an, self.at = pal, key_h, None, None, 0.0
         self.kb = Keyboard(stage, pal, self._key, font=font, small=small, key_h=key_h)
         self.kb.render()
         self.kb.place(x=0, rely=1.0, y=0, relwidth=1)
@@ -1125,13 +1125,14 @@ class Board:
     def high(self):
         return self.kb.winfo_reqheight()
 
-    def alive(self, pal):
+    def alive(self, pal, key_h):
         try:
-            return self.pal is pal and bool(self.kb.winfo_exists())
+            return self.pal is pal and self.key_h == key_h and bool(self.kb.winfo_exists())
         except tk.TclError:
             return False
 
     def end(self):
+        self.place = None
         if self._an:
             self._an.cancel()
         self.kb.destroy()

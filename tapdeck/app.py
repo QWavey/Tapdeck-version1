@@ -579,7 +579,7 @@ class Tapdeck(MainPages):
         """The on-screen keyboard at the lower edge of a page. On a phone all pages share one that is ready (Board)"""
         if not self.smooth:
             return Keyboard(master, self.pal, on_key, font=self.f_bold, small=self.f_small, key_h=self.key_h(36), enter_label=enter_label)
-        if self.board is None or not self.board.alive(self.pal):
+        if self.board is None or not self.board.alive(self.pal, self.key_h(36)):       # (new colours, or the phone was turned)
             if self.board is not None and self.board.kb.winfo_exists():
                 self.board.end()
             self.keep_stage()
@@ -588,7 +588,7 @@ class Tapdeck(MainPages):
 
     def ready_board(self):
         """While nothing happens: so it is there for the first page that wants it"""
-        if self.smooth and self.stack and (self.board is None or not self.board.alive(self.pal)):
+        if self.smooth and self.stack and (self.board is None or not self.board.alive(self.pal, self.key_h(36))):
             if getattr(self, "_slide", None) or self.overlay is not None:
                 self.root.after(700, self.ready_board)
             else:

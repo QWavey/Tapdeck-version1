@@ -248,6 +248,38 @@ class EmulatorTests(unittest.TestCase):
         s.next_page()
         self.assertEqual(shown(s)[-1], "hello world")
 
+    def test_long_lines_go_on_in_the_next_row(self):
+        text = "漢 " + "abcdefgh" * 5
+        s = self.make(b"one\r\n" + text.encode() + b"\r\n\x1b[44mtwo\x1b[0m\r\n$ ls", cols=60)
+        whole = term.screen_text(s)
+        for cols in (20, 13, 33, 10, 60):
+            term.resize_screen(s, 5, cols)
+            self.assertEqual("".join(term.screen_text(s).split()), "".join(whole.split()), cols)
+            self.assertEqual(shown(s)[s.cursor.y], "$ ls")
+            self.assertTrue(all(len(line) <= cols for line in [*s.history, *s.view()]), cols)
+        self.assertEqual((shown(s), len(s.history), s.cursor.y), (["one", text, "two", "$ ls", ""], 0, 3), "as before")
+        self.feed(b" -l")
+        self.assertEqual(shown(s)[3], "$ ls -l")
+
+    def test_other_width_after_clear_and_in_a_program(self):
+        s = self.make(b"".join(b"%d %s\r\n" % (i, b"x" * 50) for i in range(9)) + b"\x1b[H\x1b[2J$ ", cols=60)
+        term.resize_screen(s, 5, 30)
+        self.assertEqual(shown(s), ["$", "", "", "", ""], "the page stays clear")
+        term.resize_screen(s, 5, 60)
+        s = self.make(b"y" * 50 + b"\r\n$ vi\r\n\x1b[?1049h\x1b[H" + b"z" * 50, cols=60)
+        term.resize_screen(s, 5, 30)
+        self.assertEqual(shown(s)[:2], ["z" * 30, ""], "a program draws itself")
+        self.feed(b"\x1b[?1049l")
+        self.assertEqual(shown(s)[:3], ["y" * 30, "y" * 20, "$ vi"])
+
+    def test_other_width_with_a_full_history_is_quick(self):
+        import time
+        s = self.make(b"".join(b"%d %s\r\n" % (i, b"x" * 90) for i in range(2100)) + b"$ ", cols=100)
+        t = time.perf_counter()
+        term.resize_screen(s, 5, 40)
+        self.assertLess(time.perf_counter() - t, 2)
+        self.assertEqual((len(s.history), shown(s)[-2:]), (s.history.maxlen, ["x" * 15, "$"]))
+
     def test_scrolling_up_in_a_program_leaves_nothing_behind(self):
         s = self.make(b"".join(b"line %d\r\n" % i for i in range(9)) + b"\x1b[H\x1bM\x1bM\x1b[5;1H\x1b[K$ ls")
         s.prev_page()
