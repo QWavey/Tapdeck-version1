@@ -929,6 +929,9 @@ def _phrases(spec, text):
             elif re.fullmatch(r"[a-z]+", first["name"]) and re.search(rf"\[ ?{first['name']} \[", u["line"]):
                 u["words"].append(first["name"])
                 del u["args"][0]
+        for a in u["args"]:
+            if ":=" in text and a["kind"] == "text" and not a["required"] and not a.get("word") and re.fullmatch(r"[a-z][a-z_]+", a["name"]):
+                a["kind"], a["choices"] = "choice", [a["name"]]          # [ nomaster ]: the word itself, or not
 
 
 def _slashed(row):

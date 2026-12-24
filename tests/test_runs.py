@@ -58,6 +58,7 @@ class UsageLineTests(unittest.TestCase):
         self.assertEqual(line("address", address, 1, **{"save,flush": "flush", "dev": "wlan0"}), ("flush dev wlan0", []))
         self.assertEqual(line("address", address, 0, **{"add,change,replace": "add", "IFADDR": "10.0.0.2/24", "IFNAME": "eth0"}), ("add 10.0.0.2/24 dev eth0", []))
         self.assertEqual(line("route", route, 1, ADDRESS="1.1.1.1"), ("get 1.1.1.1", []))
+        self.assertEqual(line("route", route, 1, ADDRESS="1.1.1.1", to="to"), ("get to 1.1.1.1", []))
         self.assertEqual(line("route", route, 0, **{"list,flush": "list"}), ("list", []))
         spec = cliform.parse_help(route, "ip", ("route",))
         values = {a["id"]: v for a, v in zip(spec["usages"][2]["args"], ("add", "default via 192.168.1.1"))}
