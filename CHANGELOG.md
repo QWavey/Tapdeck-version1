@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.22.4
+- Fixed: the terminal's menu did nothing when a tab ended while it was open.
 - Fixed: a key pressed right after a new home page was chosen, and phones: quick settings after turning the phone.
 
 ## 1.22.3

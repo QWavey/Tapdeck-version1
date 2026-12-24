@@ -673,6 +673,23 @@ class PageTests(unittest.TestCase):
         page._draw(s)
         return page, s
 
+    def test_menu_of_a_page_that_was_drawn_anew(self):
+        page, s = self.filled()
+        a, size = self.app, self.app.s["term_font"]
+        page._more()
+        acts = {name: page._act(*what) for name, what in (("bigger", ("_font", 2)), ("smaller", ("_font", -2)))}
+        a.close_overlay(animate=False)
+        a.refresh()
+        self.pump(0.3)
+        self.assertIsNot(a.current_page, page)
+        acts["bigger"]()
+        self.assertEqual(a.s["term_font"], size + 2)
+        acts["smaller"]()
+        a.go("home", direction=0)
+        self.pump(0.2)
+        acts["bigger"]()                         # no terminal there any more: nothing happens
+        self.assertEqual((a.s["term_font"], self.errors), (size, []))
+
     def test_the_lines_go_with_the_finger(self):
         from types import SimpleNamespace as NS
         page, s = self.filled()

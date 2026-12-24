@@ -202,16 +202,24 @@ class TerminalPage:
         self._tabs()
         self._grab_keys()
 
+    def _act(self, name, *args):
+        """For the menu: the page may have been drawn anew while it was open (a tab ended). Then the new one does it"""
+        def run():
+            page = self if self.canvas.winfo_exists() else self.app.current_page
+            if isinstance(page, TerminalPage) and page.canvas.winfo_exists():
+                getattr(page, name)(*args)
+        return run
+
     def _more(self):
         a = self.app
         s = self.session()
         acts = []
         if s is not None:
             acts.append(("Open this in the desktop's terminal", "normal", lambda: a.open_external(s.title, s.command)))
-        acts += [("Paste", "normal", self._paste), ("Copy visible text", "normal", self._copy),
-                 ("Save output to a file", "normal", self._save),
-                 ("Find in the output", "normal", self._find), ("Saved commands", "normal", self._snippets),
-                 ("Bigger text", "normal", lambda: self._font(+2)), ("Smaller text", "normal", lambda: self._font(-2))]
+        acts += [("Paste", "normal", self._act("_paste")), ("Copy visible text", "normal", self._act("_copy")),
+                 ("Save output to a file", "normal", self._act("_save")),
+                 ("Find in the output", "normal", self._act("_find")), ("Saved commands", "normal", self._act("_snippets")),
+                 ("Bigger text", "normal", self._act("_font", +2)), ("Smaller text", "normal", self._act("_font", -2))]
         req = getattr(s, "missing", None)        # the offer whose banner is gone
         if req and req.items:                    # (what is installed is taken out of them)
             def offer():
