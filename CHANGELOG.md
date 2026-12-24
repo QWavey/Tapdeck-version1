@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.22.1
+- Improved: a brightness slider that can't work yet says why: after an update GNOME needs you to log out and in once.
+
 ## 1.22.0
 - Improved: phones: pages, windows, notices and the lock page are finished before they move.
 - Added: PocketTerm OS: what works in the background shows in the quick settings, with a notice when it ends.

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -295,6 +296,21 @@ class TapTests(unittest.TestCase):
         for ev in ("<ButtonPress-1>", "<ButtonRelease-1>"):
             w.event_generate(ev, x=x, y=y, rootx=w.winfo_rootx() + x, rooty=w.winfo_rooty() + y)
         self.pump(0.5)                      # (what this opened takes no tap for 0.4 s: ui.arm)
+
+    def test_dead_brightness_slider_says_why(self):
+        app = self.app
+        with mock.patch.object(app.screen, "status", lambda *a: {"mode": None, "value": 1.0, "detail": "Log out and in once", "login": True}):
+            app.open_quick()
+            self.pump(1.2)
+            q, said = app._quick, []
+            self.assertFalse(q.bright.enabled)
+            with mock.patch.object(app, "toast", said.append):
+                self.tap(q.bright)
+            self.assertEqual(said, ["Log out and in once"])
+            app.close_overlay(animate=False)
+            app.go("display", direction=0)
+            self.pump(0.6)
+            self.assertTrue([w for w in self._all(app.body) if w.winfo_class() == "Label" and w.cget("text") == "Log out and in once."])
 
     def test_taps_that_rebuild_the_screen(self):
         from tapdeck.pages_main import SysTile

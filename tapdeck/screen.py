@@ -187,7 +187,20 @@ def status(prefer="auto"):
             st = None
         if st:
             return st
+    if _waits_for_login():
+        return {"mode": None, "value": 1.0, "detail": LOGIN_FIRST, "login": True}
     return {"mode": None, "value": 1.0, "detail": "no adjustable backlight on this screen"}
+
+
+LOGIN_FIRST = "Log out and in once: then Tapdeck can dim this screen"
+
+
+def _waits_for_login():
+    """Tapdeck's own GNOME extension is switched on, but GNOME still runs the one from before the update, or none yet"""
+    if "GNOME" not in os.environ.get("XDG_CURRENT_DESKTOP", "").upper() or not shutil.which("gsettings"):
+        return False
+    rc, out = run_user(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], timeout=5)
+    return rc == 0 and "tapdeck-kiosk@tapdeck" in out
 
 
 MIN_LEVEL = 0.08  # never go fully black from a slider

@@ -175,6 +175,7 @@ class QuickPanel(tk.Frame):
             row.columnconfigure(i, weight=1, uniform="q")
 
         self.bright = self._slider_row("sys", lambda v, f: self._bright(v, f), None)
+        self.bright.why_not = lambda: self.app.toast((self.known.get("screen") or {}).get("detail") or "Still looking how this screen can be dimmed")
         self.vol = self._slider_row("speaker", lambda v, f: self._volume(v, f), self._mute)
 
         self.prow = tk.Frame(self.box, bg=bg)

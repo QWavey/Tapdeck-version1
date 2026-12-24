@@ -120,6 +120,16 @@ class SoftBrightnessTests(unittest.TestCase):
             with mock.patch.object(screen.glob, "glob", lambda p: found[:1]):
                 self.assertIsNone(screen._backlight())
 
+    def test_says_that_a_login_is_needed(self):
+        def fake(on):
+            return lambda cmd, timeout=None: (0, "['tapdeck-kiosk@tapdeck']" if on else "[]") if cmd[0] == "gsettings" else (1, "")
+        with mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n if n in ("gsettings", "gdbus") else None), \
+                mock.patch.object(screen, "_backlight", lambda: None), mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "GNOME", "XDG_SESSION_TYPE": "wayland"}):
+            for on in (True, False):
+                with mock.patch.object(screen, "run_user", fake(on)):
+                    st = screen.status()
+                self.assertEqual((st["mode"], st.get("login", False), "Log out" in st["detail"]), (None, on, on))
+
     def test_tapdecks_own_extension_dims(self):
         calls, answer = [], ["('{\"version\":6,\"dim\":0.5}',)"]
 

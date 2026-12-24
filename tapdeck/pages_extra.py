@@ -351,7 +351,7 @@ class DisplayPage:
             if self.bri["mode"] != "backlight":
                 tk.Label(f, text="Dimmed by: " + how, bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", padx=4)
         else:
-            tk.Label(f, text="Not adjustable: " + self.bri["detail"] + ("." if not startup.on_gnome() else
+            tk.Label(f, text=self.bri["detail"] + "." if self.bri.get("login") else "Not adjustable: " + self.bri["detail"] + ("." if not startup.on_gnome() else
                              ". Tapdeck can dim it itself: switch on “Block the desktop's edge swipes” (System → Startup → Advanced), then log out and in once."), bg=p["bg"], fg=p["mut"], font=app.f_small,
                      anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4)
         if self.hz:

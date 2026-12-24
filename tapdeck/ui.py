@@ -1321,8 +1321,12 @@ class Slider(tk.Canvas):
             self.bind(seq, lambda e: self._at(e.x, False))
         self.bind("<ButtonRelease-1>", lambda e: self._at(e.x, True))
 
+    why_not = None                       # called when a finger is on it although there is nothing to move
+
     def _at(self, x, final):
         if not self.enabled:
+            if final and self.why_not:
+                self.why_not()
             return
         w = self.winfo_width()
         pad = self.winfo_height() / 2
