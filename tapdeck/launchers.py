@@ -1,0 +1,781 @@
+"""Launcher themes: other home pages to choose from. "tiles" is Tapdeck's own (page_home); here are
+
+  cards   what is going on at a glance: clock, network, the last lines of the terminal, heat, then the apps
+  thumb   a big clock, the favourites as large names, letters at the edge for the thumb
+  glass   every group of apps is a folder on milky glass over the wallpaper
+  dots    black, a clock of dots, round grey keys, one colour
+
+Every surface is a picture of the wallpaper behind it (Tk knows no transparency), made with Pillow. Without
+Pillow they are plain."""
+import os
+import time
+import tkinter as tk
+import tkinter.font as tkfont
+
+from . import anim
+from .ui import Pressable, draw_icon, round_rect
+
+try:
+    from PIL import Image, ImageDraw, ImageEnhance, ImageOps, ImageTk
+except ImportError:
+    Image = None
+
+NAMES = [("tiles", "Tiles"), ("cards", "Cards"), ("thumb", "List"), ("glass", "Folders"), ("dots", "Dots")]
+# background colour, then spots of light: x, y, width, height (parts of the screen), colour
+WALLS = {"cards": ("#101113", [(.85, .12, 1.5, .9, "#5a4712"), (.1, 1.0, 1.2, .6, "#23262d")]),
+         "thumb": ("#081418", [(.95, .08, 1.9, 1.1, "#1f6f6b"), (.0, 1.0, 1.4, .8, "#0f2f3a")]),
+         "glass": ("#101228", [(.5, .75, 2.4, 1.3, "#3a2560"), (.15, 1.0, 2.0, 1.0, "#a34a5e"), (.1, 1.08, 1.3, .6, "#f2a24a")]),
+         "dots": ("#000000", [])}
+COLOURS = {"term": ("#2b2d31", "#f2d36b"), "folder": ("#f2c200", "#17130a"), "wifi": ("#5b6ee1", "#ffffff"), "bt": ("#3a6df0", "#ffffff"),
+           "update": ("#2fb5a5", "#ffffff"), "chart": ("#7b61c9", "#ffffff"), "form": ("#c77b30", "#ffffff"), "sliders": ("#6b7078", "#ffffff"),
+           "search": ("#3b7a57", "#ffffff"), "az": ("#e8e6e1", "#22242a"), "star": ("#f4d47c", "#3a2c00")}
+DOTS = {"0": "0111010001100111010111001100010111000000", "1": "001000110000100001000010000100011100", "2": "01110100010000100010001000100011111",
+        "3": "11111000100010000010000011000101110", "4": "00010001100101010010111110001000010", "5": "11111100001111000001000011000101110",
+        "6": "00110010001000011110100011000101110", "7": "11111000010001000100010000100001000", "8": "01110100011000101110100011000101110",
+        "9": "01110100011000101111000010001001100", ":": "00000001000010000000001000010000000"}
+
+
+def scale():
+    """Real pixels per pixel of ours (PocketTerm OS on a very sharp screen, see appicons.py)."""
+    return getattr(tk, "PTOS_SCALE", 1)
+
+
+_count = [0]
+
+
+def photo(app, img):
+    kw = {}
+    if hasattr(tk, "PTOS_SCALE"):
+        _count[0] += 1
+        kw["name"] = f"hd_wall{_count[0]}"
+    return ImageTk.PhotoImage(img, master=app.root, **kw)
+
+
+def paint_wall(kind, w, h, path=""):
+    """The wallpaper as a picture of w x h."""
+    if path:
+        try:
+            with Image.open(path) as img:
+                img.draft("RGB", (w, h))
+                img = ImageOps.exif_transpose(img).convert("RGB")
+            # (a little darker: the letters on it are white)
+            return ImageEnhance.Brightness(ImageOps.fit(img, (w, h), Image.LANCZOS)).enhance(0.72)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            pass                                 # the file is gone: the theme's own
+    base, spots = WALLS[kind]
+    sw, sh = max(8, w // 4), max(8, h // 4)      # soft light needs no detail
+    img = Image.new("RGB", (sw, sh), base)
+    light = ImageOps.invert(Image.radial_gradient("L")).point(lambda v: max(0, v - 78) * 255 // 177)      # (0 at the edges, not only in the corners)
+    for x, y, bw, bh, col in spots:
+        size = max(2, int(bw * sw)), max(2, int(bh * sh))
+        mask = Image.new("L", (sw, sh), 0)
+        mask.paste(light.resize(size), (int(x * sw - size[0] / 2), int(y * sh - size[1] / 2)))
+        img.paste(Image.new("RGB", (sw, sh), col), (0, 0), mask)
+    return img.resize((w, h), Image.BICUBIC)
+
+
+class Glass(Pressable):
+    """A rounded surface over the wallpaper. paint(canvas, w, h, lit) draws what stands on it."""
+
+    def __init__(self, page, x, y, w, h, paint, command=None, r=28, fill=("#ffffff", .16), title=None, on_long=None):
+        self.page, self.pal, self.title = page, page.app.pal, title
+        self.box, self.r, self.fill, self.paint = (x, y, w, h), r, fill, paint
+        self._pics = {}
+        super().__init__(page.frame, command=command, width=w, height=h, bg=page.mean, on_long=on_long)
+        self.place(x=x, y=y, width=w, height=h)
+
+    def surface(self, lit):
+        if lit not in self._pics:
+            col, part = self.fill
+            if lit and self.command:
+                col, part = self.pal["acc"], max(part, .55)
+            self._pics[lit] = self.page.surface(self.box, self.r, col, part)
+        return self._pics[lit]
+
+    def draw(self, pressed):
+        w, h = self.winfo_width(), self.winfo_height()
+        lit = self.press_t > .5
+        pic = self.surface(lit)
+        if pic:
+            self.create_image(0, 0, image=pic, anchor="nw")
+        elif self.fill[1]:
+            col = self.pal["acc"] if lit and self.command else anim.mix(self.page.mean, self.fill[0], self.fill[1])
+            round_rect(self, 0, 0, w, h, self.r, fill=col, outline="")
+        self.paint(self, w, h, lit)
+
+
+class Entry:
+    """Something on a home page: an app, or a part of Tapdeck."""
+
+    def __init__(self, app, label, icon, command, item=None):
+        self.app, self.label, self.icon, self.command, self.item = app, label, icon, command, item
+
+    @property
+    def colours(self):
+        return COLOURS.get(self.icon, ("#33363c", "#f2f0ea"))
+
+    def held(self):
+        return self.app.app_menu(self.item) if self.item else None
+
+
+class Launcher:
+    """One home page. The frame is the page; self.live are the surfaces that show something that changes."""
+    white, soft = "#ffffff", "#c9ccd2"
+
+    def __init__(self, app, kind, frame, folder=None):
+        self.app, self.kind, self.frame, self.folder = app, kind, frame, folder
+        self.live, self.keep, self._seen = [], {}, None
+        self.wall, self.mean = None, WALLS[kind][0]
+        self.size = None
+        self.bg = tk.Canvas(frame, highlightthickness=0, bd=0, bg=self.mean)
+        self.bg.place(x=0, y=0, relwidth=1, relheight=1)
+        self.bg.bind("<ButtonRelease-1>", self._beside)
+        frame.bind("<Configure>", self._fit, add="+")
+        w, h = app.stage.winfo_width(), app.stage.winfo_height()
+        if w > 100 and h > 100:
+            self._build(w, h)
+
+    # ------------------------------------------------------------ the ground
+    def _fit(self, e):
+        if e.widget is self.frame and e.width > 100 and e.height > 100 and (e.width, e.height) != self.size:
+            self._build(e.width, e.height)
+
+    def _build(self, w, h):
+        self.size = w, h
+        for c in self.frame.winfo_children():
+            if c is not self.bg:
+                c.destroy()
+        self.bg.delete("all")
+        self.live, self.w, self.h = [], w, h
+        app, bar = self.app, self.app.bar_h() if self.app.status_bar.winfo_ismapped() else 0
+        path = app.s["wallpaper"]
+        if Image:
+            z = scale()
+            key = (self.kind, w, h + bar, path, z)
+            if app.wall_cache.get("key") != key:
+                app.wall_cache = {"key": key, "img": paint_wall(self.kind, round(w * z), round((h + bar) * z), path)}
+            whole = app.wall_cache["img"]
+            if self.folder is not None:
+                whole = ImageEnhance.Brightness(whole).enhance(.55)
+            self.wall = whole.crop((0, round(bar * z), round(w * z), round((h + bar) * z)))
+            self.mean = "#%02x%02x%02x" % whole.resize((1, 1)).getpixel((0, 0))
+            app.bar_picture(photo(app, whole.crop((0, 0, round(w * z), round(bar * z)))) if bar else None)
+        fam = app.f_body[0]
+        self.font = lambda px, *style: (fam, -max(8, round(px)), *style)
+        self.mono = (tkfont.nametofont("TkFixedFont", app.root).actual("family"), -13)
+        self.tall = h > w
+        getattr(self, "_folder" if self.folder is not None else "_" + self.kind)()
+        if Image:                                # (last: panes that stand still are part of it)
+            self.keep["bg"] = photo(app, self.wall)
+            self.bg.tag_lower(self.bg.create_image(0, 0, image=self.keep["bg"], anchor="nw"))
+        self.tick(first=True)
+
+    def surface(self, box, r, colour, part):
+        """The wallpaper there under a layer of `colour`, with round corners. None without Pillow."""
+        if not Image:
+            return None
+        z = scale()
+        x, y, w, h = box
+        w, h = max(1, w), max(1, h)
+        size = max(1, round(w * z)), max(1, round(h * z))
+        at = round(x * z), round(y * z)
+        under = Image.new("RGB", size, self.mean)
+        under.paste(self.wall.crop((at[0], at[1], min(self.wall.width, at[0] + size[0]), min(self.wall.height, at[1] + size[1]))))
+        if part:
+            over = Image.blend(under, Image.new("RGB", size, colour), part)
+            under.paste(over, (0, 0), self.mask(size, min(r, w / 2, h / 2) * z))
+        return photo(self.app, under)
+
+    def pane(self, x, y, w, h, r, fill):
+        """A surface that stands still and carries others: it becomes part of the wallpaper."""
+        x, y, w, h = (round(v) for v in (x, y, w, h))
+        if not Image:
+            round_rect(self.bg, x, y, x + w, y + h, r, fill=anim.mix(self.mean, *fill), outline="")
+            return
+        z = scale()
+        box = round(x * z), round(y * z), round((x + w) * z), round((y + h) * z)
+        part = self.wall.crop(box)
+        over = Image.blend(part, Image.new("RGB", part.size, fill[0]), fill[1])
+        self.wall.paste(over, box[:2], self.mask(part.size, r * z))
+
+    def mask(self, size, r):
+        big = 3 if max(size) < 700 else 2
+        m = Image.new("L", (size[0] * big, size[1] * big), 0)
+        ImageDraw.Draw(m).rounded_rectangle((0, 0, size[0] * big - 1, size[1] * big - 1), r * big, fill=255)
+        return m.resize(size, Image.LANCZOS)
+
+    def _beside(self, e):
+        """A tap beside an open folder closes it."""
+        if self.folder is not None and not (Pressable.gestures and Pressable.gestures.was_drag()):
+            self.app.back()
+
+    # ------------------------------------------------------------ what stands on it
+    def entries(self, n):
+        """The favourites, then parts of Tapdeck, then the apps used last: n of them."""
+        a = self.app
+        by = {x.id: x for x in a.apps}
+        apps = lambda ids: [Entry(a, by[i].name, by[i].icon, lambda x=by[i]: a.open_app(x), by[i]) for i in ids if i in by]  # noqa: E731
+        own = [Entry(a, t, i, lambda p=p: a.go(p)) for i, t, p in (
+            ("folder", "Files", "files"), ("wifi", "Wi-Fi", "wifi"), ("bt", "Bluetooth", "bluetooth"), ("chart", "Monitor", "monitor"),
+            ("update", "Update", "update"), ("form", "Forms", "forms"))]
+        fav = apps(a.s["favourites"])
+        got = fav[:max(1, n - 3)] + own[:3] + apps([i for i in a.s["recent"] if i not in a.s["favourites"]]) + own[3:]
+        got += apps([x.id for x in a.apps if x.id not in a.s["favourites"] and x.id not in a.s["recent"]])
+        return got[:n]
+
+    def dock(self):
+        a = self.app
+        return [Entry(a, "Terminal", "term", a.open_terminal), Entry(a, "Search", "search", lambda: a.go("search")),
+                Entry(a, "All apps", "az", lambda: a.go("all")), Entry(a, "System", "sliders", lambda: a.go("system"))]
+
+    def icon(self, entry, x, y, w, size, r=None, label=True, fill=None, ink=None, grey=False, box_h=None):
+        """An icon of `size` in the middle of a cell w wide, its name below."""
+        app = self.app
+        bg, fg = entry.colours
+        bg, fg = fill or bg, ink or fg
+        text = app.f_small
+        h = box_h or size + (6 + 2 * app.root.tk.call("font", "metrics", text, "-linespace") if label else 0)
+        r = size / 2 if r is None else r
+        left = (w - size) / 2
+        keep = {}
+
+        def paint(c, cw, _h, lit):
+            key = "lit" if lit else "plain"
+            colour = app.pal["acc"] if lit else bg
+            if Image:
+                if key not in keep:
+                    keep[key] = self.badge((x + left, y, size, size), r, colour)
+                c.create_image(left, 0, image=keep[key], anchor="nw")
+            else:
+                round_rect(c, left, 0, left + size, size, r, fill=colour, outline="")
+            pic = keep.get("app")
+            if pic:
+                c.create_image(w / 2, size / 2, image=pic)
+            elif entry.item:
+                c.create_text(w / 2, size / 2, text=entry.label[:1].upper(), fill=fg, font=self.font(size * .46, "bold"))
+            else:
+                k = size * .54
+                draw_icon(c, entry.icon, (w - k) / 2, (size - k) / 2, k, app.pal["on_acc"] if lit else fg)
+            if label:
+                from .quick import two_lines_fit
+                c.create_text(w / 2, size + 5, text=two_lines_fit(c, entry.label, text, w - 4), anchor="n", justify="center",
+                              fill=self.white, font=text)
+        cell = Glass(self, round(x), round(y), round(w), round(h), paint, entry.command, fill=("#ffffff", 0), title=entry.label,
+                     on_long=entry.held if entry.item else None)
+        if entry.item:
+            def ready(pic):
+                if grey:
+                    pic = self.grey(pic)
+                keep["app"] = pic
+                cell.redraw()
+            app.icons.show(cell, entry.icon, round(size * .62), ready)
+        return cell
+
+    def grey(self, pic):
+        """The picture in shades of grey."""
+        try:
+            return photo(self.app, ImageTk.getimage(pic).convert("LA").convert("RGBA"))
+        except Exception:                        # (no Pillow, or one that cannot read it back)
+            return pic
+
+    def badge(self, box, r, colour):
+        x, y, w, h = box
+        return self.surface((round(x), round(y), w, h), r, colour, 1)
+
+    def icons(self, entries, x, y, w, cols, size, row_h, **kw):
+        cell = w / cols
+        for i, e in enumerate(entries):
+            self.icon(e, x + (i % cols) * cell, y + i // cols * row_h, cell, size, **kw)
+
+    def dock_bar(self, r_icon, size=58, fill=("#ffffff", .16), **kw):
+        """The four that are always there, at the lower edge."""
+        h = size + 24
+        y = self.h - h - 22 - self.app.edge() // 2
+        if fill:
+            self.pane(16, y, self.w - 32, h, 32, fill)
+        self.icons(self.dock(), 22, y + 12, self.w - 44, 4, size, h, r=r_icon, label=False, **kw)
+        if not self.app.nav.winfo_ismapped():
+            self.bg.create_line(self.w / 2 - 66, self.h - 10, self.w / 2 + 66, self.h - 10, fill=self.soft, width=5, capstyle="round")
+        return y
+
+    def text(self, x, y, text, px, *style, anchor="nw", fill=None, on=None, **kw):
+        return (on or self.bg).create_text(x, y, text=text, anchor=anchor, fill=fill or self.white, font=self.font(px, *style), **kw)
+
+    @staticmethod
+    def date():
+        return time.strftime("%A, ") + str(int(time.strftime("%d"))) + time.strftime(" %B")
+
+    # ------------------------------------------------------------ cards
+    def _cards(self):
+        a, m, gap = self.app, 16, 12
+        cols = 2 if self.tall else 4
+        cw = (self.w - 2 * m - (cols - 1) * gap) // cols
+        fill = (a.pal["tile"], .88)
+        docked = self.tall
+        bottom = self.dock_bar(20, fill=("#000000", .45)) - 14 if docked else self.h - 8
+        row_h = 62 + 6 + 2 * a.root.tk.call("font", "metrics", a.f_small, "-linespace") + 8
+        rows = 1
+        if self.tall:
+            rows = max(1, min(3, int((bottom - 6 - 3 * 128 - 3 * gap) // row_h)))
+        n = 3 if self.tall else 2
+        ch = max(84, min(158, (bottom - 6 - rows * row_h - n * gap) // n))
+        at = lambda c, r: (m + c * (cw + gap), 6 + r * (ch + gap))  # noqa: E731
+
+        def card(c, r, paint, cmd, title, wide=1):
+            g = Glass(self, *at(c, r), cw * wide + gap * (wide - 1), ch, paint, cmd, r=26, fill=fill, title=title)
+            self.live.append(g)
+        card(0, 0, self._p_clock, lambda: a.go("display"), "Clock")
+        card(1, 0, self._p_net, lambda: a.go("wifi"), "Wi-Fi")
+        if self.tall:
+            card(0, 1, self._p_term, a.open_terminal, "Terminal", 2)
+            card(0, 2, self._p_heat, lambda: a.go("monitor"), "Monitor")
+            card(1, 2, self._p_update, lambda: a.go("update"), "Update")
+        else:
+            card(2, 0, self._p_heat, lambda: a.go("monitor"), "Monitor")
+            card(3, 0, self._p_update, lambda: a.go("update"), "Update")
+            card(0, 1, self._p_term, a.open_terminal, "Terminal", 4)
+        y = at(0, n)[1] + 2
+        per = 4 if self.tall else 8
+        self.icons(self.entries(per * rows), m - 4, y, self.w - 2 * m + 8, per, 58, row_h, r=20)
+
+    def _p_clock(self, c, w, h, lit):
+        px = min(h * .36, w * .27)
+        self.text(16, h * .16, time.strftime("%H:%M"), px, on=c)
+        self.text(17, h * .16 + px * 1.35, time.strftime("%a, ") + str(int(time.strftime("%d"))) + time.strftime(" %b"), 15, fill=self.soft, on=c)
+        bat = self.app.status.get("battery")
+        if bat is not None:
+            self.text(17, h - 14, f"{bat} %" + (" · charging" if self.app.status.get("charging") else ""), 14, anchor="sw", fill="#5fd38a", on=c)
+
+    def _p_net(self, c, w, h, lit):
+        from .quick import clip_text
+        st, f = self.app.status, self.font(16, "bold")
+        on = bool(st.get("ssid"))
+        self.text(16, 14, clip_text(c, st.get("ssid") or "Wi-Fi", f, w - 30), 16, "bold", on=c)
+        self.text(16, 38, st.get("ip") or "not connected", 14, fill="#5fd38a" if on else self.soft, on=c)
+        k = min(48, h - 68)
+        if k > 16:
+            draw_icon(c, "wifi", 16, h - k - 12, k, self.app.pal["ink"] if on else self.soft)
+
+    def _p_heat(self, c, w, h, lit):
+        temp, past = self.app.status.get("temp"), self.app.temps
+        self.text(16, 14, "Processor", 14, fill=self.soft, on=c)
+        col = "#f0524f" if (temp or 0) >= 75 else "#f2a200" if (temp or 0) >= 62 else "#5fd38a"
+        self.text(16, 34, "–" if temp is None else f"{temp:.0f} °C", 25, "bold", fill=col, on=c)
+        top, low = 76, h - 14
+        if len(past) > 1 and low - top > 12:
+            pts = []
+            for i, v in enumerate(past):
+                pts += [16 + i * (w - 32) / (len(past) - 1), low - (low - top) * max(0, min(1, (v - 30) / 55))]
+            c.create_line(*pts, fill=col, width=2.5, smooth=True)
+
+    def _p_update(self, c, w, h, lit):
+        a, n = self.app, max(0, self.app.s["updates_available"])
+        unknown = self.app.s["updates_available"] < 0
+        job = a.update_job
+        running = job and job.state == "running"
+        self.text(16, 14, "Updates", 14, fill=self.soft, on=c)
+        self.text(16, 34, f"{int(job.progress * 100)} %" if running else str(n) if n else "?" if unknown else "None", 25, "bold", fill=a.pal["ink"] if n or running else self.white, on=c)
+        if h > 92:
+            self.text(16, h - 14, "installing" if running else "ready to install" if n else "not checked yet" if unknown else "all up to date", 14, anchor="sw", fill=self.soft, on=c)
+
+    def _p_term(self, c, w, h, lit):
+        from .quick import clip_text
+        a = self.app
+        c.create_text(16, h - 12, text="Terminal · tap to go on" if a.sessions else "Terminal", anchor="sw", fill=self.soft, font=self.font(13))
+        lines = []
+        if a.sessions:
+            s = a.sessions[min(a.term_cur, len(a.sessions) - 1)]
+            with s.lock:
+                lines = [x.rstrip() for x in s.screen.display if x.strip()]
+        step = a.root.tk.call("font", "metrics", self.mono, "-linespace") + 2
+        room = max(1, int((h - 48) // step))
+        for i, line in enumerate(lines[-room:] or ["$ tap to open a shell"]):
+            c.create_text(16, 14 + i * step, text=clip_text(c, line, self.mono, w - 32), anchor="nw", fill="#f2d36b", font=self.mono)
+
+    # ------------------------------------------------------------ thumb
+    def _thumb(self):
+        a = self.app
+        px = min(self.w * .23, self.h * .12) if self.tall else self.h * .24
+        self.big = [self.text(28, 34 if self.tall else 26, "", px, tags="time"),
+                    self.text(30, 0, "", 16, fill=self.soft)]
+        self.letters = sorted({(x.name[:1].upper() if x.name[:1].isalpha() else "#") for x in a.apps})
+        self.at = None                           # the letter under the thumb, None: the favourites
+        self.names = tk.Frame(self.frame, width=1, height=1, bg=self.mean)
+        top = 34 + px * 2.55 + 44 if self.tall else 12
+        self.area_ = (22 if self.tall else self.w * .42, top, self.w - (66 if self.tall else self.w * .42 + 44), self.h - top - (self.dock_h() if self.tall else 6))
+        self.rows = []
+        self._names()
+        self._rail()
+        if self.tall:
+            self.dock_bar(29, size=50, fill=None)
+
+    def dock_h(self):
+        return 50 + 24 + 30 + self.app.edge() // 2
+
+    def _names(self):
+        for r in self.rows:
+            r.destroy()
+        a, (x, y, w, h) = self.app, self.area_
+        step = 58 if self.tall else 52
+        n = max(2, int(h // step))
+        if self.at is None:
+            items = self.entries(min(n, 9))
+        else:
+            hit = [z for z in a.apps if (z.name[:1].upper() if z.name[:1].isalpha() else "#") == self.at]
+            items = [Entry(a, z.name, z.icon, lambda z=z: a.open_app(z), z) for z in hit[:n]]
+        self.bg.itemconfigure(self.big[0], text=self.at if self.at else time.strftime("%H\n%M" if self.tall else "%H:%M"),
+                              fill=a.pal["ink"] if self.at else self.white)
+        self.rows = [self._name(e, x, y + i * step, w, step - 6) for i, e in enumerate(items)]
+
+    def _name(self, e, x, y, w, h):
+        from .quick import clip_text
+        keep, k = {}, 40
+        f = self.font(23 if self.tall else 20)
+
+        def paint(c, cw, ch, lit):
+            if Image:
+                key = "lit" if lit else "plain"
+                if key not in keep:
+                    keep[key] = self.surface((round(x), round(y + (h - k) / 2), k, k), k / 2, self.app.pal["acc"] if lit else "#ffffff", 1 if lit else .16)
+                c.create_image(0, (ch - k) / 2, image=keep[key], anchor="nw")
+            if keep.get("app"):
+                c.create_image(k / 2, ch / 2, image=keep["app"])
+            elif e.item:
+                c.create_text(k / 2, ch / 2, text=e.label[:1].upper(), fill=self.white, font=self.font(18, "bold"))
+            else:
+                draw_icon(c, e.icon, k / 2 - 11, ch / 2 - 11, 22, self.app.pal["on_acc"] if lit else self.white)
+            c.create_text(k + 16, ch / 2, text=clip_text(c, e.label, f, cw - k - 18), anchor="w", fill=self.app.pal["ink"] if lit else self.white, font=f)
+        g = Glass(self, round(x), round(y), round(w), round(h), paint, e.command, fill=("#ffffff", 0), title=e.label, on_long=e.held if e.item else None)
+        if e.item:
+            self.app.icons.show(g, e.icon, 26, lambda pic: (keep.update(app=pic), g.redraw()))
+        return g
+
+    def _rail(self):
+        """The letters: slide the thumb along them."""
+        x, y, w, h = self.w - 44, self.area_[1] - (60 if self.tall else 6), 44, 0
+        h = self.h - y - (self.dock_h() + 4 if self.tall else 6)
+        rail = tk.Canvas(self.frame, width=w, height=h, highlightthickness=0, bd=0, bg=self.mean)
+        rail.captures_drag = rail.captures_side = True
+        rail.place(x=x, y=y, width=w, height=h)
+        self.keep["rail"] = self.surface((round(x), round(y), w, round(h)), 0, "#000000", 0)
+        step = min(26, h / max(1, len(self.letters)))
+        top = (h - step * len(self.letters)) / 2
+
+        def show():
+            rail.delete("all")
+            if self.keep["rail"]:
+                rail.create_image(0, 0, image=self.keep["rail"], anchor="nw")
+            for i, l in enumerate(self.letters):
+                on = l == self.at
+                rail.create_text(w / 2 + 4, top + (i + .5) * step, text=l, fill=self.app.pal["ink"] if on else self.white,
+                                 font=self.font(24 if on else min(15, step * .8), *(["bold"] if on else [])))
+
+        def slide(e, new=False):
+            i = max(0, min(len(self.letters) - 1, int((e.y - top) // step)))
+            l = self.letters[i] if self.letters else None
+            if new and l == self.at:
+                l = None                         # the same letter again: back to the favourites
+            if l != self.at or new:
+                self.at = l
+                if Pressable.tap_hook:
+                    Pressable.tap_hook("nav")
+                self._names()
+                show()
+        rail.bind("<ButtonPress-1>", lambda e: slide(e, True))
+        rail.bind("<B1-Motion>", slide)
+        self.show_rail = show
+        show()
+
+    # ------------------------------------------------------------ glass
+    def folders(self):
+        """(name, entries, what a tap on it does)"""
+        a = self.app
+        own = [Entry(a, t, i, lambda p=p: a.go(p)) for i, t, p in (
+            ("wifi", "Wi-Fi", "wifi"), ("bt", "Bluetooth", "bluetooth"), ("chart", "Monitor", "monitor"), ("update", "Update", "update"),
+            ("folder", "Files", "files"), ("form", "Command forms", "forms"), ("sliders", "System", "system"), ("search", "Search", "search"))]
+        out = [("Tapdeck", own)]
+        fav = [x for x in a.apps if x.id in a.s["favourites"]]
+        if fav:
+            out.append(("Favourites", [Entry(a, x.name, x.icon, lambda x=x: a.open_app(x), x) for x in fav]))
+        for c in a.cats:
+            out.append((c.label, [Entry(a, x.name, x.icon, lambda x=x: a.open_app(x), x) for x in c.apps]))
+        return out
+
+    def _glass(self):
+        a, m = self.app, 16
+        glass = ("#ffffff", .17)
+        top = 8
+        if self.tall:
+            self.live.append(Glass(self, m, top, self.w - 2 * m, 118, self._p_top, lambda: a.go("monitor"), r=30, fill=glass, title="Clock"))
+            top += 118 + 22
+        bottom = self.dock_bar(18, fill=glass) - 12 if self.tall else self.h - 4
+        cols = 3 if self.tall else 5
+        cell = (self.w - 2 * m) / cols
+        line = a.root.tk.call("font", "metrics", a.f_small, "-linespace")
+        size = min(112, cell - 14)
+        step = size + line + 18
+        fit = max(1, int((bottom - top + 8) // step))
+        if fit * step - 8 > bottom - top and fit == 1:
+            size, step = bottom - top - line - 12, bottom - top
+        all_ = self.folders()
+        room = cols * fit
+        for i, (name, items) in enumerate(all_[:room]):
+            last = i == room - 1 and len(all_) > room       # no room for all: the last one leads to the list
+            if last:
+                name, items = f"{len(all_) - room + 1} more", []
+            self._one_folder(name, items, m + i % cols * cell, top + i // cols * step, cell, size, line, last)
+
+    def _one_folder(self, name, items, x, y, cell, size, line, last):
+        from .quick import clip_text
+        a, keep = self.app, {}
+        r = size * .28
+        pad, gap = size * .1, size * .06
+        k = (size - 2 * pad - gap) / 2
+        left = (cell - size) / 2
+        first = items[:4]
+
+        def paint(c, w, h, lit):
+            key = "lit" if lit else "plain"
+            if Image:
+                if key not in keep:
+                    box = (round(x + left), round(y), round(size), round(size))
+                    keep[key] = self.surface(box, r, a.pal["acc"] if lit else "#ffffff", .5 if lit else .18)
+                c.create_image(left, 0, image=keep[key], anchor="nw")
+            else:
+                round_rect(c, left, 0, left + size, size, r, fill=anim.mix(self.mean, "#ffffff", .2), outline="")
+            for i, e in enumerate(first):
+                px, py = left + pad + i % 2 * (k + gap), pad + i // 2 * (k + gap)
+                pic = keep.get(i)
+                if pic:
+                    c.create_image(px + k / 2, py + k / 2, image=pic)
+                    continue
+                bg, fg = e.colours
+                round_rect(c, px, py, px + k, py + k, k * .3, fill=bg, outline="")
+                if e.item:
+                    c.create_text(px + k / 2, py + k / 2, text=e.label[:1].upper(), fill=fg, font=self.font(k * .5, "bold"))
+                else:
+                    draw_icon(c, e.icon, px + k * .22, py + k * .22, k * .56, fg)
+            if last:
+                draw_icon(c, "az", left + size * .25, size * .25, size * .5, self.white)
+            c.create_text(w / 2, size + 5, text=clip_text(c, name, a.f_small, w - 4), anchor="n", fill=self.white, font=a.f_small)
+        go = (lambda: a.go("all")) if last else (lambda: a.go("folder", name=name)) if len(items) > 1 or name == "Tapdeck" else items[0].command
+        g = Glass(self, round(x), round(y), round(cell), round(size + line + 8), paint, go, fill=("#ffffff", 0), title=name)
+        for i, e in enumerate(first):
+            if e.item:
+                a.icons.show(g, e.icon, round(k), lambda pic, i=i: (keep.update({i: pic}), g.redraw()))
+
+    def _p_top(self, c, w, h, lit):
+        st = self.app.status
+        self.text(20, 14, time.strftime("%H:%M"), 46, on=c)
+        self.text(22, h - 14, self.date(), 15, anchor="sw", fill=self.soft, on=c)
+        facts = [st.get("ssid") or "no Wi-Fi"] + ([f"{st['temp']:.0f} °C"] if st.get("temp") is not None else []) + (
+            [f"{st['battery']} %"] if st.get("battery") is not None else [])
+        from .quick import clip_text
+        c.create_text(w - 20, h / 2, text="\n".join(clip_text(c, x, self.font(15), w * .34) for x in facts), anchor="e", justify="right",
+                      fill=self.white, font=self.font(15))
+
+    def _folder(self):
+        """An open folder: its apps on a pane of glass, a tap beside it closes it."""
+        items = next((x for n, x in self.folders() if n == self.folder), [])
+        cols = 3 if self.tall else 5
+        w = min(self.w - 44, 620)
+        x = (self.w - w) / 2
+        size = 66 if self.tall else 56
+        row_h = size + 6 + 2 * self.app.root.tk.call("font", "metrics", self.app.f_small, "-linespace") + 14
+        rows = min(-(-len(items) // cols), max(1, int((self.h - 110) // row_h)))
+        h = rows * row_h + 34
+        y = max(58, (self.h - h) / 2)
+        self.text(self.w / 2, y - 14, self.folder, 27, anchor="s")
+        self.pane(x, y, w, h, 36, ("#ffffff", .17))
+        more = len(items) > rows * cols
+        shown = items[:rows * cols - (1 if more else 0)]
+        if more:
+            cat = next((c for c in self.app.cats if c.label == self.folder), None)
+            shown.append(Entry(self.app, f"{len(items) - len(shown)} more", "az", lambda: self.app.go("category", key=cat.key) if cat else
+                               self.app.go("favourites")))
+        self.icons(shown, x + 8, y + 22, w - 16, cols, size, row_h, r=20)
+
+    # ------------------------------------------------------------ dots
+    def _dots(self):
+        a = self.app
+        grey = "#1c1d20"
+        kw = dict(fill=grey, ink=self.white, grey=True)
+        line = 2 * a.root.tk.call("font", "metrics", a.f_small, "-linespace")
+        if self.tall:
+            r = max(6, int((self.w - 48) / (5 * 6)) - 3)
+            self.dot = (22, 26, r)
+            y = 26 + 7 * (r + 3) + 16
+            self.sub = self.text(24, y, "", 14, fill="#a6a9ae")
+            y += 38
+            k = min(158, (self.w - 60) // 2)
+            for i, (paint, cmd, title) in enumerate(((self._p_round, lambda: a.go("monitor"), "Monitor"), (self._p_wifi, lambda: a.go("wifi"), "Wi-Fi"))):
+                half = (self.w - 36) / 2
+                self.live.append(Glass(self, round(18 + i * half + (half - k) / 2), y, k, k, paint, cmd, r=k / 2 if i == 0 else 38, fill=(grey, 1), title=title))
+            y += k + 22
+            bottom = self.dock_y = self.h - 64 - 22 - 24 - a.edge() // 2
+            row_h = 64 + 6 + line + 8
+            rows = max(1, min(4, int((bottom - y) // row_h)))
+            self.icons(self.entries(4 * rows), 12, y, self.w - 24, 4, 64, row_h, **kw)
+            for i, e in enumerate(self.dock()):
+                cell = (self.w - 24) / 4
+                self.icon(e, 12 + i * cell, bottom + 6, cell, 64, label=False, fill=a.pal["acc"] if i == 0 else grey,
+                          ink=a.pal["on_acc"] if i == 0 else self.white)
+            if not a.nav.winfo_ismapped():
+                self.bg.create_line(self.w / 2 - 66, self.h - 10, self.w / 2 + 66, self.h - 10, fill="#8a8d92", width=5, capstyle="round")
+            return
+        r = 7
+        self.dot = (22, 26, r)
+        self.sub = self.text(24, 26 + 7 * (r + 3) + 14, "", 14, fill="#a6a9ae")
+        wide = 5 * 6 * (r + 3)
+        k = min(130, self.h - 26 - 7 * (r + 3) - 60)
+        y = self.h - k - 14
+        for i, (paint, cmd, title) in enumerate(((self._p_round, lambda: a.go("monitor"), "Monitor"), (self._p_wifi, lambda: a.go("wifi"), "Wi-Fi"))):
+            self.live.append(Glass(self, 22 + i * (k + 14), y, k, k, paint, cmd, r=k / 2 if i == 0 else 32, fill=(grey, 1), title=title))
+        x = 22 + max(wide, 2 * k + 14) + 6
+        row_h = 58 + 6 + line + 4
+        cols = max(2, int((self.w - x - 8) // 88))
+        rows = max(1, int((self.h - 14) // row_h))
+        self.icons(self.entries(cols * rows), x, 14, self.w - x - 8, cols, 58, row_h, **kw)
+
+    def _p_round(self, c, w, h, lit):
+        st = self.app.status
+        bat, temp = st.get("battery"), st.get("temp")
+        big, small = (f"{bat}", "battery %") if bat is not None else ("–" if temp is None else f"{temp:.0f}", "°C")
+        self.text(w / 2, h * .43, big, h * .27, "bold", anchor="center", fill=self.app.pal["ink"], on=c)
+        self.text(w / 2, h * .68, small, 14, anchor="center", fill="#a6a9ae", on=c)
+
+    def _p_wifi(self, c, w, h, lit):
+        from .quick import clip_text
+        ssid = self.app.status.get("ssid")
+        k = h * .36
+        draw_icon(c, "wifi", (w - k) / 2, h * .2, k, self.white if ssid else "#5b5e63")
+        self.text(w / 2, h * .74, clip_text(c, ssid or "not connected", self.font(14), w - 20), 14, anchor="center", on=c)
+
+    def _dot_clock(self):
+        x0, y0, r = self.dot
+        now = time.strftime("%H:%M")
+        c = self.bg
+        c.delete("dots")
+        p, x = self.app.pal, x0
+        if Image:
+            z, big = scale(), 4
+            w, h = round((len(now) * 6 - 1) * (r + 3)), 7 * (r + 3)
+            img = Image.new("RGB", (round(w * z * big / 2) * 2, round(h * z * big / 2) * 2), self.mean if not self.app.s["wallpaper"] else "#000000")
+            if self.app.s["wallpaper"]:
+                part = self.wall.crop((round(x0 * z), round(y0 * z), round((x0 + w) * z), round((y0 + h) * z)))
+                img = part.resize(img.size)
+            d, q = ImageDraw.Draw(img), z * big
+            for n, ch in enumerate(now):
+                for i in range(35):
+                    a, b = (n * 6 + i % 5) * (r + 3), i // 5 * (r + 3)
+                    on = DOTS[ch][i] == "1"
+                    d.ellipse((a * q, b * q, (a + r) * q, (b + r) * q), fill=(p["ink"] if ch == ":" else "#ffffff") if on else "#202125")
+            self.keep["dots"] = photo(self.app, img.resize((round(w * z), round(h * z)), Image.LANCZOS))
+            c.create_image(x0, y0, image=self.keep["dots"], anchor="nw", tags="dots")
+            return
+        for ch in now:
+            for i in range(35):
+                a, b = x + i % 5 * (r + 3), y0 + i // 5 * (r + 3)
+                on = DOTS[ch][i] == "1"
+                c.create_oval(a, b, a + r, b + r, fill=(p["ink"] if ch == ":" else "#ffffff") if on else "#202125", outline="", tags="dots")
+            x += 6 * (r + 3)
+
+    # ------------------------------------------------------------ what changes
+    def tick(self, first=False):
+        """Called every few seconds and at every new reading: draws only what is different."""
+        a = self.app
+        st = a.status
+        term = None
+        if self.kind == "cards" and a.sessions:
+            s = a.sessions[min(a.term_cur, len(a.sessions) - 1)]
+            with s.lock:
+                term = tuple(s.screen.display)
+        seen = (time.strftime("%H:%M %d"), st.get("ssid"), st.get("ip"), st.get("temp"), st.get("battery"), st.get("charging"),
+                a.s["updates_available"], a.update_job and a.update_job.state, term)
+        if (seen == self._seen and not first) or self.folder is not None or self.size is None:
+            return
+        clock = first or self._seen is None or seen[0] != self._seen[0]
+        self._seen = seen
+        if not first:
+            for g in self.live:
+                g.redraw()
+        if clock and self.kind == "thumb":
+            if self.at is None:
+                self.bg.itemconfigure(self.big[0], text=time.strftime("%H\n%M" if self.tall else "%H:%M"))
+            box = self.bg.bbox(self.big[0])
+            self.bg.coords(self.big[1], 30, box[3] + 4)
+        if self.kind == "thumb":
+            self.bg.itemconfigure(self.big[1], text=(self.date() if self.tall else time.strftime("%a, %d %b")) + (f" · {st['temp']:.0f} °C" if st.get("temp") is not None else ""))
+        if clock and self.kind == "dots":
+            self._dot_clock()
+        if self.kind == "dots":
+            self.bg.itemconfigure(self.sub, text="  ".join(time.strftime("%a %d %b").upper().split()) + (f"   ·   {st['temp']:.0f} °C" if st.get("temp") is not None else ""))
+
+
+class LauncherMixin:
+    """What the app needs of it."""
+    wall_cache = {}
+    bar_pic = None
+    temps = ()
+
+    def launcher(self):
+        kind = self.s["launcher"]
+        return kind if kind in WALLS else None
+
+    def page_folder(self, name):
+        self.current_page = Launcher(self, self.launcher() or "glass", self.body, folder=name)
+
+    def bar_picture(self, pic):
+        """The wallpaper goes on behind the status bar."""
+        if pic is not self.bar_pic:
+            self.bar_pic = pic
+            self._draw_status()
+
+    def bare(self, page):
+        """No bottom bar there: the home page of a launcher theme on an upright phone has a dock of its own."""
+        return page in ("home", "folder") and self.launcher() is not None and self.tall()
+
+    def show_nav(self, on):
+        if on != bool(self.nav.winfo_manager()):
+            self.nav.pack(side="bottom", fill="x", before=self.stage) if on else self.nav.pack_forget()
+            self.root.update_idletasks()
+
+    def flick(self, e):
+        """A swipe on the home page of a launcher theme: up = all apps (from the lower edge: what is running), down =
+        quick settings. Returns what to do, or None: no such page."""
+        if self.launcher() is None or not self.stack or self.stack[-1][0] != "home" or self.overlay is not None or self.cover.open() or \
+                not f"{e.widget}.".startswith(f"{self.body}.") or getattr(e.widget, "captures_drag", False):
+            return None
+        low = not self.nav.winfo_ismapped() and e.y_root - self.root.winfo_rooty() > self.root.winfo_height() - 40
+
+        def act(up):
+            self.open_windows() if up and low else self.go("all") if up else self.open_quick()
+        return act
+
+    def pick_wallpaper(self):
+        """Look & feel: the theme's own, or one of your pictures."""
+        def own():
+            self.s.set("wallpaper", "")
+            self.toast("The theme's own wallpaper")
+
+        def pick():
+            def done(path, typed=False):
+                self.go("sys_look")
+                if path and os.path.isfile(path):
+                    self.set_wallpaper(path)
+            self.go("files", path=self._pictures(), pick={"title": "Wallpaper", "want": "file", "done": done, "type": False})
+        self.sheet("Wallpaper", os.path.basename(self.s["wallpaper"]) or "the theme's own",
+                   [("Choose a picture", "primary", pick)] + ([("The theme's own", "normal", own)] if self.s["wallpaper"] else []))
+
+    def _pictures(self):
+        return next((path for label, path in self.files_backend.places() if label == "Pictures"), None)
+
+    def set_wallpaper(self, path):
+        try:
+            with Image.open(path) as img:
+                img.verify()
+        except Exception:                        # (no picture, or Pillow is missing)
+            self.toast("This is no picture that can be a wallpaper")
+            return
+        self.s.set("wallpaper", path)
+        self.toast("Wallpaper set")

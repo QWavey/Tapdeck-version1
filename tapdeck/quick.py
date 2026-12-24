@@ -106,6 +106,15 @@ def clip_text(widget, text, font, room):
     return text + "…"
 
 
+def two_lines_fit(widget, text, font, room):
+    """The text on one line, or on two when it has a space; what is still too long is shortened."""
+    if widget.tk.call("font", "measure", font, "-displayof", widget._w, text) <= room or " " not in text:
+        return clip_text(widget, text, font, room)
+    words = text.split()
+    i = min(range(1, len(words)), key=lambda n: abs(len(" ".join(words[:n])) - len(" ".join(words[n:]))))
+    return "\n".join(clip_text(widget, " ".join(part), font, room) for part in (words[:i], words[i:]))
+
+
 class QuickPanel(tk.Frame):
     """Direct child of the window; app.overlay points to it while it is open."""
 

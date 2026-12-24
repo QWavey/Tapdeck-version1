@@ -11,6 +11,8 @@ DEFAULTS = {
     "theme": "dark",          # dark | graphite | light | contrast
     "accent": "yellow",
     "text_size": "M",          # S | M | L
+    "launcher": "tiles",      # home page: tiles | cards | thumb | glass | dots (launchers.py)
+    "wallpaper": "",          # a picture behind the launcher themes; "" = the theme's own
     "columns": 3,              # home tiles per row: 2 | 3 | 4
     "fullscreen": "auto",      # auto | on | off
     "terminal": "auto",

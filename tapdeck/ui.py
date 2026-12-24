@@ -156,6 +156,8 @@ class Gestures:
         self.sheeting = False
         self.rise = None             # (is this widget in the bottom bar?, what a swipe up from there does)
         self.rising = False
+        self.flick = None            # flick(event): what a swipe up or down does there (called with "up?"), or None
+        self.flicks = None
         self.middle = lambda: True   # swipes sideways also in the middle of the page?
         self.turn = None             # turn(way, rim): a swipe sideways, way 1 = to the right; rim: it came from the edge
         self.sideways, self.rim, self.t_down = False, 0, 0
@@ -196,6 +198,7 @@ class Gestures:
         self.dragging = self.sheeting = False
         self.captured = getattr(e.widget, "captures_drag", False)
         self.rising = bool(self.rise and self.rise[0](e.widget))
+        self.flicks = self.flick(e) if self.flick else None
         self.vel = 0.0
         self.t_last = self.t_down = e.time
         self.sideways = False
@@ -221,6 +224,12 @@ class Gestures:
         if self.sideways:
             self.t_last = e.time
             return
+        if self.flicks and abs(dy_total) > RISE / 2 and abs(dy_total) > 1.5 * abs(dx):
+            self.dragging = True
+            Pressable.cancel_all()
+            if abs(dy_total) >= RISE:
+                act, self.flicks = self.flicks, None
+                self.root.after_idle(act, dy_total < 0)
         if self.rising and dy_total < -RISE / 2:
             self.dragging = True         # no tap on the button any more, also when it goes no further
             Pressable.cancel_all()

@@ -9,6 +9,7 @@ from . import anim, catalog, terminal
 from . import files as files_mod
 from .formstart import FormMixin
 from .pages_missing import MissingMixin
+from .launchers import LauncherMixin
 from .settings import ACCENTS, THEMES
 from .keynav import type_into
 from .ui import Button, Expander, Keyboard, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, \
@@ -31,7 +32,7 @@ class SysTile(Pressable):
                          fill=p["on_acc"] if dark else p["fg"])
 
 
-class MainPages(FormMixin, MissingMixin):
+class MainPages(FormMixin, MissingMixin, LauncherMixin):
     # ------------------------------------------------------------ shared pieces
     def header(self, title, sub=""):
         h = tk.Frame(self.body, bg=self.pal["bg"])
@@ -350,6 +351,10 @@ class MainPages(FormMixin, MissingMixin):
 
     # ------------------------------------------------------------ home
     def page_home(self):
+        if self.launcher():
+            from .launchers import Launcher
+            self.current_page = Launcher(self, self.launcher(), self.body)
+            return
         p = self.pal
         area = self.scroll()
         grid = area.inner
@@ -1151,6 +1156,12 @@ class MainPages(FormMixin, MissingMixin):
             self.go(page, push=False, direction=0, **kw)
             self._draw_status()
 
+    def _set_launcher(self, kind):
+        self.s.set("launcher", kind)
+        self.home()                              # (seen at once; Look & feel is one tap away)
+        self.toast({"tiles": "Tapdeck's big tiles", "cards": "Swipe up: all apps · down: quick settings", "thumb": "Slide along the letters at the edge",
+                    "glass": "Tap a folder to open it", "dots": "Swipe up: all apps · down: quick settings"}[kind])
+
     def page_sys_look(self):
         self.header("Look & feel")
         f = self.scroll().inner
@@ -1163,9 +1174,16 @@ class MainPages(FormMixin, MissingMixin):
         self._section(f, "Text size")
         Segmented(f, p, [("S", "Small"), ("M", "Medium"), ("L", "Large")], self.s["text_size"],
                   lambda v: self._set("text_size", v), font=self.f_bold).pack(fill="x")
-        self._section(f, "Home tiles per row")
-        Segmented(f, p, [(2, "2 · huge"), (3, "3 · big"), (4, "4 · more")], self.s["columns"],
-                  lambda v: self._set("columns", v), font=self.f_bold).pack(fill="x")
+        from .launchers import NAMES
+        self._section(f, "Home page")
+        Segmented(f, p, NAMES, self.s["launcher"], self._set_launcher, font=self.f_bold).pack(fill="x")
+        if self.launcher():
+            Row(f, p, "Wallpaper", "one of your pictures, or the theme's own", icon="image", font=self.f_bold, small=self.f_small,
+                command=self.pick_wallpaper, height=60, width=500).pack(fill="x", pady=(6, 0))
+        else:
+            self._section(f, "Home tiles per row")
+            Segmented(f, p, [(2, "2 · huge"), (3, "3 · big"), (4, "4 · more")], self.s["columns"],
+                      lambda v: self._set("columns", v), font=self.f_bold).pack(fill="x")
         self._section(f, "Full screen")
         Segmented(f, p, [("auto", "Auto"), ("on", "On"), ("off", "Window")], self.s["fullscreen"],
                   lambda v: (self.s.set("fullscreen", v), self.apply_on_top(), v == "off" and self.s["on_top"] and

@@ -64,6 +64,7 @@ class Tapdeck(MainPages):
         self.smooth = self.phone and not self.preview and smooth.switch_on(root)
         Pressable.gestures = Gestures(root)
         Pressable.gestures.rise = (lambda w: f"{w}.".startswith(f"{self.nav}."), self.open_windows)
+        Pressable.gestures.flick = self.flick
         Pressable.gestures.turn = self.turn_page
         Pressable.gestures.middle = lambda: self.phone or self.tall()
         root.bind("<Delete>", lambda e: switcher.on_delete(self))
@@ -654,6 +655,11 @@ class Tapdeck(MainPages):
 
     def _set_status(self, snap):
         self.status = snap
+        if snap.get("temp") is not None:
+            self.temps = (list(self.temps) + [snap["temp"]])[-40:]
+        page = getattr(self, "current_page", None)
+        if hasattr(page, "tick"):
+            page.tick()
         self._draw_status()
         self._battery_check(snap.get("battery"), snap.get("charging"))
 
@@ -681,6 +687,9 @@ class Tapdeck(MainPages):
         c.delete("all")
         w = c.winfo_width()
         p = self.pal
+        if self.bar_pic:
+            c.create_image(0, 0, image=self.bar_pic, anchor="nw")
+            p = dict(p, fg="#ffffff", mut="#d5d8dd", bar="#000000")
         y = self.bar_h() / 2
         tw = self.root.tk.call("font", "measure", self.f_bold, APP_NAME)
         corner, hole = self.safe["corner"], self.safe["hole"]
@@ -842,6 +851,9 @@ class Tapdeck(MainPages):
         self.after_slide = []           # what in_batches puts off until the page stands still
         old = self.body
         # every page lies in a frame of its own size, so that one can be cut off without the page noticing
+        self.show_nav(not self.bare(page))
+        if page not in ("home", "folder") or not self.launcher():
+            self.bar_picture(None)
         clip = tk.Frame(self.stage, bg=self.pal["bg"])
         clip.place(x=0, y=0, relwidth=1, relheight=1)
         clip.lower()                    # not over the old page while it is built (a big photo takes a moment)
