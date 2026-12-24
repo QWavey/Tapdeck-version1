@@ -150,6 +150,9 @@ class Phone(unittest.TestCase):
         cls.cfg = tempfile.TemporaryDirectory()
         cls.env = mock.patch.dict(os.environ, XDG_CONFIG_HOME=cls.cfg.name, XDG_CURRENT_DESKTOP=cls.DESKTOP)
         cls.env.start()
+        name = mock.patch("tapdeck.device.name", lambda *a: "phone")        # (not that of the computer that runs the tests)
+        name.start()
+        cls.addClassCleanup(name.stop)
         from tapdeck.app import Tapdeck
         cls.root = tk.Tk()
         cls.root.maxsize(4000, 4000)

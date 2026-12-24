@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 try:
     import tkinter as tk
-    from PIL import ImageChops, ImageGrab
+    from PIL import Image, ImageChops, ImageFilter, ImageGrab
     HAVE = os.name == "posix" and bool(os.environ.get("DISPLAY"))
     if HAVE:
         ImageGrab.grab(bbox=(0, 0, 2, 2), xdisplay=os.environ["DISPLAY"])
@@ -49,6 +49,20 @@ class PaintTests(unittest.TestCase):
         x, y = st.winfo_rootx(), st.winfo_rooty()
         return ImageGrab.grab(bbox=(x, y, x + st.winfo_width(), y + st.winfo_height()), xdisplay=os.environ["DISPLAY"]).convert("RGB")
 
+    @staticmethod
+    def differ(a, b):
+        """Where two pictures differ, or None. Thin lines do not count: Tk may set the letters of a word one pixel
+        closer when it draws only a part of it. What is left over of a page has areas."""
+        thick = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > 12 else 0).filter(ImageFilter.MinFilter(3))
+        return thick.getbbox()
+
+    def test_the_comparison_sees_what_is_left_over(self):
+        a = Image.new("RGB", (200, 100), "#17181b")
+        b = a.copy()
+        b.paste("#24262a", (40, 20, 60, 30))
+        self.assertIsNotNone(self.differ(a, b))
+        self.assertIsNone(self.differ(a, a.copy()))
+
     def same(self, page, picture):
         """Compare with the same page drawn without any animation."""
         from tapdeck import anim
@@ -60,9 +74,7 @@ class PaintTests(unittest.TestCase):
             want = self.look()
         finally:
             anim.ENABLED = True
-        box = ImageChops.difference(picture, want).getbbox()
-        if box and box[3] - box[1] <= 14 and box[2] - box[0] <= 80:
-            return      # one word of a small text: Tk may set its letters one pixel closer when it draws only a part
+        box = self.differ(picture, want)
         self.assertIsNone(box, f"{page}: something is left over at {box}")
 
     def test_nothing_is_left_over(self):
@@ -112,7 +124,7 @@ class PaintTests(unittest.TestCase):
         self.assertIsNotNone(ImageChops.difference(self.look(), before).getbbox(), "did not scroll")
         area.scroll_by(-300)
         self.pump(0.5)
-        self.assertIsNone(ImageChops.difference(self.look(), before).getbbox())
+        self.assertIsNone(self.differ(self.look(), before))
 
 
 if __name__ == "__main__":

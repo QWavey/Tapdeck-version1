@@ -569,6 +569,9 @@ class PageTests(unittest.TestCase):
     def test_progress_bar_stands_still(self):
         from tapdeck.ui import ProgressBar
         app = self.app
+        awake = mock.patch("tapdeck.ui.resting", lambda *a: False)      # (another test's window may be in front)
+        awake.start()
+        self.addCleanup(awake.stop)
         app.go("home", direction=0)
         bar = ProgressBar(app.body, app.pal)
         bar.place(x=0, y=0, width=300)

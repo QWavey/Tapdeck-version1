@@ -830,8 +830,9 @@ def _session_members(leader):
         if name.isdigit() and int(name) != leader:
             try:
                 with open(f"/proc/{name}/stat", "rb") as fh:
-                    if int(fh.read().rsplit(b")", 1)[1].split()[3]) == leader:
-                        out.append(int(name))
+                    stat = fh.read().rsplit(b")", 1)[1].split()
+                if int(stat[3]) == leader and stat[0] != b"Z":      # (Z: ended already, nobody has asked for its result)
+                    out.append(int(name))
             except (OSError, ValueError, IndexError):
                 pass                             # just ended
     return out
