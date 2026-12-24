@@ -1207,8 +1207,9 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
                           lambda v, n=name: self.s.set("hidden_tiles", [x for x in self.s["hidden_tiles"] if x != n] + ([] if v else [n])),
                           font=self.f_bold, small=self.f_small, height=54).pack(fill="x", pady=(0, 3))
         tk.Frame(f, bg=p["bg"], height=8).pack()
-        Expander(f, p, "Home screen tiles", build_tiles, font=self.f_bold, small=self.f_small,
-                 sub="show or hide each tile").pack(fill="x")
+        if not self.launcher():
+            Expander(f, p, "Home screen tiles", build_tiles, font=self.f_bold, small=self.f_small,
+                     sub="show or hide each tile").pack(fill="x")
         if not self.ptos:                                      # (there is no other one on PocketTerm OS)
             osk_row = SwitchRow(f, p, "System on-screen keyboard", "the desktop's own keyboard (Tapdeck has its own)",
                                 not self.s["osk_disabled"], lambda v: self.set_system_osk(v, switch=osk_row.switch),
