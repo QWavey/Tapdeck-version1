@@ -38,6 +38,7 @@ class Tapdeck(MainPages):
         self.phone = device.is_phone()
         self.device = "PocketTerm" if self.preview and not device.ptos() else device.name()
         self.pi = self.preview and not device.ptos() or device.is_pi()
+        self.pi5 = device.is_pi5()
         self.ptos = device.ptos()
         self.safe = device.safe_area()
         anim.ENABLED = self.s["animations"]
@@ -205,7 +206,7 @@ class Tapdeck(MainPages):
             res = startup.follow_on_top(on, owner, full)
             if getattr(self, "guard", None):
                 with self._guard_lock:
-                    startup.follow_guarded(self.guard, on, full, res[0])
+                    startup.follow_guarded(self.guard, on, full, res[0], getattr(self, "_aside", False))
             return res
 
         def done(res):
@@ -222,6 +223,18 @@ class Tapdeck(MainPages):
                 self._desktop_bars()
         self.bg(work, done)
 
+    def switch_keys(self):
+        """XFCE with "Stay on top": Alt+Tab is off only while Tapdeck itself is in front, or you could be stuck in
+        an app. Called at every change; the last one that runs sees how it is then."""
+        from . import bars
+        if self.preview or not self.s["on_top"] or not getattr(self, "guard", None) or not bars.on_xfce():
+            return
+
+        def work():
+            with self._guard_lock:
+                self.startup.follow_guarded(self.guard, self.s["on_top"], True, "", getattr(self, "_aside", False))
+        self.bg(work)
+
     def step_aside(self):
         """An app was opened: let its window be seen (Tapdeck goes below until you come back)."""
         self._left = False                          # becomes True when the app takes the keyboard
@@ -235,8 +248,7 @@ class Tapdeck(MainPages):
             except tk.TclError:
                 pass
             return
-        self._aside_until = time.monotonic() + 2.0   # ignore focus blips while the app window opens
-        self._aside = True                          # don't pull focus back while that app is in use
+        self.switch_keys()
         try:
             self.root.attributes("-topmost", False)
             self.root.lower()
@@ -261,6 +273,7 @@ class Tapdeck(MainPages):
             was, self._aside = getattr(self, "_aside", False), False     # you came back to Tapdeck
             if was:
                 self._back_again()
+                self.switch_keys()
             self.float_keys.update()
         if self.s["on_top"] and time.monotonic() > getattr(self, "_aside_until", 0):
             try:
@@ -1307,7 +1320,7 @@ class Tapdeck(MainPages):
             return
 
         def off():
-            found = which if which is not None else osk.detect()
+            found = which if which is not None else osk.found(self.s["osk_disabled"])
             if not found:
                 return False, "no system keyboard is on"
             ok, msg = osk.disable(found)
@@ -1552,6 +1565,9 @@ class Tapdeck(MainPages):
             if action is None:
                 action = {"wifi": ("Open", lambda: self.go("wifi")), "bluetooth": ("Open", lambda: self.go("bluetooth")),
                           "drive": ("Open", lambda dev=info.get("dev"): self._open_drive(dev))}.get(info["kind"])
+            fit = [] if action else hotplug.apps_for(info["kind"], self.apps)
+            if fit:
+                action = ("Open", lambda name=info["name"], fit=fit: self._open_fitting(name, fit))
         lines += [hotplug.describe(info, False) for info in removed.values()]
         # the page on screen shows that kind of device: refresh it so the new adapter/drive appears
         kinds = {i["kind"] for i in list(added.values()) + list(removed.values())}
@@ -1573,6 +1589,13 @@ class Tapdeck(MainPages):
         if kb_gone:
             action = ("Check", lambda: self.go("diag"))
         self.notify("\n".join(lines), *(action or (None, None)), seconds=12 if kb_gone else 5.5)
+
+    def _open_fitting(self, device, apps):
+        """The app for a device that was plugged in; with several you choose."""
+        if len(apps) == 1:
+            self.launch(apps[0])
+        else:
+            self.sheet(device, "These apps fit it:", [(a.name, "normal", lambda a=a: self.launch(a)) for a in apps[:8]])
 
     # ------------------------------------------------------------ hang rescue
     def _start_rescue(self):
@@ -1888,7 +1911,16 @@ class Tapdeck(MainPages):
 
         def done(res):
             self._auto_installing = False
-            if isinstance(res, str):
+            missing = getattr(res, "problems", ())
+            if isinstance(res, str) and missing:
+                self._auto_installed = tag
+
+                def finish():                    # the same install where you can see it, with your password
+                    self.go("update")
+                    self.current_page._tapdeck_install(tag)
+                self.notify(f"Tapdeck {tag} is installed, but not everything worked: {'; '.join(missing)[:130]}",
+                            "Install", finish, seconds=20)
+            elif isinstance(res, str):
                 self._auto_installed = tag
                 self.notify(f"Tapdeck {tag} is installed. Restart to use it.", "Restart",
                             lambda: self._unless_copying("Restart Tapdeck", "Restart", self._restart), seconds=20)

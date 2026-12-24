@@ -33,6 +33,11 @@ def is_pi():
     return "Raspberry" in model()
 
 
+def is_pi5():
+    """Also its keyboard version (Raspberry Pi 500) and the module of it: only these can cut their own power."""
+    return is_pi() and ("Raspberry Pi 5" in model() or "Module 5" in model())
+
+
 def has_keyboard(sysfs="/sys/class/input"):
     """A keyboard that is part of the device or plugged in. (One over Bluetooth comes and goes.)"""
     from .powerbutton import _has

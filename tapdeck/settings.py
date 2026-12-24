@@ -45,6 +45,7 @@ DEFAULTS = {
     "keep_cool": True,          # the desktop's invisible background work pauses while Tapdeck runs (cool.py)
     "power_button": "ask",      # ask | poweroff | sleep | reboot | system (= leave it to the desktop)
     "power_asked": False,       # the one-time offer to set up the power button was shown
+    "real_off_asked": False,    # Pi 5: the one-time question whether Shut down shall cut the power was shown
     "auto_update": True,
     "auto_install": False,
     "viewer_font": 14,
@@ -156,7 +157,7 @@ class Settings:
 
     # not preferences but notes about what Tapdeck changed or showed, and things you made yourself (forms,
     # saved commands): "Reset all settings" keeps them. The rotation too: the screen does not turn back now
-    KEEP = ("rotation", "osk_disabled", "osk_asked", "kiosk", "rescue_key", "seen_version", "update_seen", "last_update",
+    KEEP = ("rotation", "osk_disabled", "osk_asked", "real_off_asked", "kiosk", "rescue_key", "seen_version", "update_seen", "last_update",
             "forms", "form_last", "form_mode", "form_favs", "snippets", "github_token")
 
     def reset(self):

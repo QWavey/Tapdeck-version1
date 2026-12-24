@@ -124,6 +124,15 @@ class InstallTests(unittest.TestCase):
         for path in (self.app, self.home + "/.cache/tapdeck", self.home + "/.local/state/tapdeck", self.auto, self.home + "/.local/bin/tapdeck", self.home + "/Desktop/tapdeck.desktop"):
             self.assertFalse(os.path.exists(path), path)
 
+    def test_without_packages_it_names_the_missing_ones(self):
+        from tapdeck.selfupdate import problems
+        self.tool("dpkg-query", "exit 1")
+        self.tool("apt-get", f'touch "{self.home}/apt-ran"')
+        self.assertEqual(self.install(), 0, self.out)
+        self.assertIn("SUCCESS", self.out)
+        self.assertFalse(os.path.exists(self.home + "/apt-ran"))
+        self.assertIn("needs python3-tk, fonts-dejavu-core, python3-pyte", "\n".join(problems(self.out)))
+
     def test_uninstall_keeps_own_scripts_and_results(self):
         self.write(self.app + "/scripts/mine.sh", "echo mine")
         self.write(self.app + "/results/index.json", "[]")

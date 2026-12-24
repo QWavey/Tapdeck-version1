@@ -1185,10 +1185,10 @@ class MainPages(FormMixin, MissingMixin):
                     osk_row.switch.set(bool(found), animate=False)
             if not self.preview:
                 from . import osk
-                self.bg(osk.detect, osk_known)
+                self.bg(lambda: osk.found(self.s["osk_disabled"]), osk_known)
         if self.float_keys.available():
             SwitchRow(f, p, "Keyboard over other programs", "a small button at the right edge opens Tapdeck's keyboard there. " + (
-                          "The house on it leads back here; off: the button itself is the house" if self.ptos else
+                          "The house on it leads back here; off: the button itself is the house" if self.float_keys.house() else
                           "The house on it leads back here"),
                       self.float_keys.wanted(), lambda v: (self.s.set("float_keys", "on" if v else "off"),
                                                            self.float_keys.update()),
@@ -1310,14 +1310,16 @@ class MainPages(FormMixin, MissingMixin):
 
     _system_work = 0         # root scripts at work that may install something, but end with Tapdeck
 
-    def _root_work(self, reason, script, done, on_cancel=None):
-        """Like as_root(); while it runs, the power button and the restarts ask first."""
+    def _root_work(self, reason, script, done, on_cancel=None, tell=""):
+        """Like as_root(); while it runs, the power button and the restarts ask first. tell: said when it starts."""
         def ended(rc, out):
             self._system_work -= 1
             done(rc, out)
 
         def start():
             self._system_work += 1
+            if tell:
+                self.notify(tell, seconds=20)
             self.root_runner.run(script, on_done=ended)
         self.as_root(reason, None, None, then=start, on_cancel=on_cancel)
 
@@ -1337,7 +1339,52 @@ class MainPages(FormMixin, MissingMixin):
         if self.update_running():
             text = "An install or update is still running. Switching off now can break the system: better wait " \
                    "until it is done. " + text
-        self.confirm(title + "?", self.copy_note() + text, title, lambda: self._power(what), danger=True)
+        self.confirm(title + "?", self.copy_note() + text, title,
+                     self.shut_down if what == "poweroff" else lambda: self._power(what), danger=True)
+
+    def shut_down(self):
+        """You chose it. On a Pi 5, once: shall it cut the power from now on? It shuts down whatever the answer is,
+        and without one."""
+        def off():
+            self._power("poweroff")
+
+        def known(state):
+            if state == "set":
+                self.s.set("real_off_asked", True)
+            if state != "ask" or self.overlay is not None or self.cover.open():
+                off()
+                return
+            self.s.set("real_off_asked", True)
+            answered = []
+
+            def go(yes=False):
+                if not answered and not getattr(self, "_closing", False):
+                    answered.append(yes)
+                    self._eeprom_poweroff(then=off) if yes else off()
+            self.sheet("Really off from now on?",
+                       "After Shut down a Pi 5 still uses a little power. Tapdeck can set it to cut the power, starting with "
+                       "the next time. You then start it with the power button.\n"
+                       f"Without an answer it just shuts down in {self.REAL_OFF_SECS} seconds.",
+                       [("Yes, set it and shut down", "primary", lambda: go(True))], close_label="No, just shut down")
+            ov = self.overlay
+            ov.bind("<Destroy>", lambda e: e.widget is ov and self.call_soon(go), add="+")
+            self.root.after(self.REAL_OFF_SECS * 1000, lambda: self.overlay is ov and self.close_overlay())
+        if self.pi5 and not self.s["real_off_asked"] and not self.update_running():
+            self.bg(self._real_off_state, known)
+        else:
+            off()
+
+    REAL_OFF_SECS = 20
+
+    def _real_off_state(self):
+        """"set": it does that already | "ask": Tapdeck can set it | "no": not now (its package can't be fetched)"""
+        import re
+        import shutil
+        from .privileged import run_user
+        there = shutil.which("rpi-eeprom-config")
+        if there and re.search(r"^POWER_OFF_ON_HALT=1\s*$", run_user([there], timeout=4)[1], re.M):
+            return "set"
+        return "ask" if there or self.online() else "no"
 
     def page_sys_power(self):
         self.header("Power")
@@ -1391,16 +1438,38 @@ class MainPages(FormMixin, MissingMixin):
         Expander(f, p, "Advanced", adv, font=self.f_bold, small=self.f_small,
                  sub="power button" + (", Pi 5 power-off" if self.pi else "")).pack(fill="x")
 
-    def _eeprom_poweroff(self):
+    @staticmethod
+    def _eeprom_script():
+        from .missing import install_script
+        return ("command -v rpi-eeprom-config >/dev/null || (\n" + install_script(["rpi-eeprom"]) + "\n) || exit 1\n"
+                "t=$(mktemp); rpi-eeprom-config > \"$t\" && "
+                "sed -i '/^POWER_OFF_ON_HALT=/d;/^WAKE_ON_GPIO=/d' \"$t\" && "
+                "printf 'POWER_OFF_ON_HALT=1\\nWAKE_ON_GPIO=0\\n' >> \"$t\" && rpi-eeprom-config --apply \"$t\"")
+
+    def _eeprom_poweroff(self, then=None):
+        """then: what follows in any case, also when it could not be set or you gave no password (Shut down)."""
         if self.preview:
             self.toast("Preview: the firmware setting would be applied")
+            if then:
+                then()
             return
-        script = ("command -v rpi-eeprom-config >/dev/null || { echo 'rpi-eeprom-config is missing "
-                  "(package rpi-eeprom)'; exit 1; }; t=$(mktemp); rpi-eeprom-config > \"$t\" && "
-                  "sed -i '/^POWER_OFF_ON_HALT=/d;/^WAKE_ON_GPIO=/d' \"$t\" && "
-                  "printf 'POWER_OFF_ON_HALT=1\\nWAKE_ON_GPIO=0\\n' >> \"$t\" && rpi-eeprom-config --apply \"$t\"")
-        self.as_root("change the Pi 5 power-off setting", script,
-                     lambda rc, out: self.toast("Set. It applies after the next reboot." if rc == 0 else out.strip()[-110:]))
+
+        def done(rc, out):
+            if rc == 0:
+                self.s.set("real_off_asked", True)
+                self.toast("Set. It counts from the next start on." if then else "Set. It applies after the next reboot.")
+            else:
+                from .pages_pkgs import reason
+                self.notify("The power setting could not be changed: " + reason(out)[:140], seconds=12)
+            if then:
+                self.root.after(800 if rc == 0 else 5000, then)     # (time to read why)
+        if self.update_running():
+            self.toast("Something else is being installed. Try again when it is finished.")
+            if then:
+                then()
+            return
+        self._root_work("change the Pi 5 power-off setting", self._eeprom_script(), done, on_cancel=then,
+                        tell="The power setting is being changed" + (", then it shuts down." if then else "…"))
 
     def _set_power_button(self, what):
         before = self.s["power_button"]

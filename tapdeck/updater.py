@@ -11,6 +11,7 @@ downloads, full storage, file conflicts, a service that won't start, …) and tr
 import glob
 import os
 import re
+import shlex
 import threading
 import time
 
@@ -305,6 +306,16 @@ def follow(on_line, on_done, run_dir=RUN_DIR, stop=lambda: False):
     threading.Thread(target=work, daemon=True).start()
 
 
+def watch_command(run_dir=RUN_DIR):
+    """For a terminal tab: shows a running update live. It only reads the log, so closing the tab stops nothing."""
+    # the lines for the progress bar are left out, the others get plain words (as in pages_conn._log_line)
+    words = (r"/^(dl|pm)status:|^@@(DONE|TRY 1$|PARTIAL|UPGRADABLE)/d; s/^@@STEP [0-9]+ [0-9]+ (.*)/== \1 ==/; "
+             r"s/^@@HEAL /-- repairing: /; s/^@@TRY (.*)/-- trying again (\1 of 4)/; s/^@@WARN /-- /")
+    return (f"cd {shlex.quote(run_dir)} || exit; for i in $(seq 50); do [ -s pid ] || [ -s rc ] && break; sleep 0.3; done; "
+            "p=$(cat pid 2>/dev/null); { if [ -n \"$p\" ]; then tail -s 0.3 -n +1 -f --pid=\"$p\" update.log; "
+            f"else cat update.log; fi; }} | sed -u -E {shlex.quote(words)}; echo '-- it has ended'")
+
+
 UPGRADABLE_RE = re.compile(r"^(\S+?)/\S+\s+(\S+)\s+\S+(?:\s+\[upgradable from: ([^\]]+)\])?")
 
 
@@ -320,7 +331,7 @@ APT_PROBLEMS = [
     (("could not get lock", "unable to acquire the dpkg frontend lock", "is another process using it"), "lock",
      "Another installer is running (maybe automatic updates). Wait a few minutes, then try again."),
     (("dpkg was interrupted", "you must manually run 'sudo dpkg --configure -a'"), "repair",
-     "An earlier install was interrupted. Use Advanced → Repair interrupted installs interrupted installs, then update again."),
+     "An earlier install was interrupted. Use Advanced → Repair interrupted installs, then update again."),
     (("unmet dependencies", "held broken packages", "you might want to run 'apt --fix-broken install'"), "repair",
      "Some packages don't fit together right now. Use Advanced → Repair interrupted installs, or wait a day for the mirror to catch up."),
     (("no space left on device",), "disk",

@@ -1,5 +1,6 @@
 """Offers the programs that another program lacks (missing.py finds them): the row on an app's page, the
 banner over a terminal tab, and the page with check marks that installs them."""
+import re
 import time
 import tkinter as tk
 
@@ -109,8 +110,9 @@ def short(items):
 class Request:
     """What the page shows: packages to choose from, and what may start again afterwards."""
 
-    def __init__(self, title, items, unknown=(), restart=None, key=""):
+    def __init__(self, title, items, unknown=(), restart=None, key="", again=""):
         self.title, self.items, self.unknown, self.restart, self.key = title, items, list(unknown), restart, key
+        self.again = again or f"Start {title} again"             # what restart() does, for its button
         self.ticked = {i.package for i in items if i.level != "optional"}
         self.job = None
 
@@ -170,6 +172,34 @@ class MissingMixin:
     def missing_watch(self, title, command):
         """For a new terminal tab: reads along, or None when that is not wanted."""
         return Watcher(self, title.removeprefix("# "), command) if self.s["offer_missing"] else None
+
+    def can_look_for(self, name):
+        """Could this be a program that some package brings?"""
+        return self.s["offer_missing"] and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]{1,40}", name) is not None
+
+    def offer_programs(self, names, then, again):
+        """You want these programs and they are not here: the page that installs them, if a package has them.
+        then(): what may follow the install; again: that in words."""
+        from .missing import Want
+        here, packages = self.stack[-1] if self.stack else None, self.packages
+        self.toast("Looking for a package…")
+
+        def found(res):
+            if self.overlay is not None or self.cover.open() or (self.stack[-1] if self.stack else None) is not here:
+                return                               # you went on to something else
+            if not isinstance(res, tuple) or not res[0]:
+                self.toast(f"No package was found that has {' or '.join(names)}")
+                return
+
+            def follow():
+                if self.stack and self.stack[-1] == ("missing", {"req": req}):
+                    self.stack.pop()                 # (it is done; Back leads to where you were before)
+                then()
+            if self._toast_w.winfo_exists():
+                self._toast_w.destroy()              # (it would lie over the page's button)
+            req = Request(names[0], res[0], res[1], follow, again=again)
+            self.go("missing", req=req)
+        self.bg(lambda: packages.resolve([Want(n) for n in names]), found)
 
     def missing_restart(self, sess):
         if sess in self.sessions or getattr(sess, "restart", None):
@@ -330,7 +360,7 @@ class MissingMixin:
         tk.Label(f, text=", ".join(req.job.packages), bg=p["bg"], fg=p["mut"], font=self.f_body, anchor="w", justify="left",
                  wraplength=self.wrap(590)).pack(fill="x", pady=(4, 20))
         if req.restart:
-            Button(f, p, f"Start {req.title} again", icon="term", kind="primary", font=self.f_key, height=68, width=400,
+            Button(f, p, req.again, icon="term", kind="primary", font=self.f_key, height=68, width=400,
                    command=req.restart).pack(fill="x", pady=(0, 8))
         Button(f, p, "Back", command=self.back, font=self.f_key, height=62, width=400).pack(fill="x")
 
@@ -374,6 +404,6 @@ class MissingMixin:
         if rc:
             self.notify("Not installed: " + job.why, "Show", lambda: self.go("missing", req=req), seconds=12)
         elif req.restart:
-            self.notify(f"Installed. Start {req.title} again?", "Start", req.restart, seconds=12)
+            self.notify(f"Installed. {req.again}?", "Start", req.restart, seconds=12)
         else:
             self.notify(f"Installed: {', '.join(job.packages)}")

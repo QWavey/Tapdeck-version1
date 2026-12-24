@@ -2,6 +2,7 @@
 (no extra packages, no root). Each device appears once, as its most specific kind: a USB Wi-Fi
 stick is reported as Wi-Fi, not also as 'USB device'."""
 import os
+import re
 import threading
 
 # USB vendor:product -> name, for devices without a kernel class that says what they are
@@ -15,6 +16,21 @@ KNOWN_USB = {
 }
 SDR_NAMES = {"RTL-SDR", "HackRF One", "Airspy", "LimeSDR", "LimeSDR Mini", "ADALM-Pluto (PlutoSDR)", "bladeRF",
              "bladeRF 2.0", "SDRplay RSP1", "SDRplay RSP2"}
+
+
+# What the menu entry of an app says (name, description, categories, keywords) when it is made for such a device;
+# the best fit first. A Flipper also talks to any serial terminal.
+APPS_FOR = {"sdr": (r"sdr|ham ?radio|software[ -]defined[ -]radio",),
+            "flipper": (r"flipper", r"\bserial[ ;-]?(?:port|terminal|console|communication|monitor)")}
+
+
+def apps_for(kind, apps):
+    """The installed apps that fit a device of this kind, [] when there is none."""
+    for words in APPS_FOR.get(kind, ()):
+        found = [a for a in apps if re.search(words, ";".join([a.name, a.comment, a.keywords, *a.categories]), re.I)]
+        if found:
+            return found
+    return []
 
 
 def _read(path):

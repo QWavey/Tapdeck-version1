@@ -59,6 +59,9 @@ class RunPage(TerminalPage):
             w.pack(fill="x") if self.kb_on else w.pack_forget()
         self._grab_keys()
 
+    def _roots(self):
+        return self._as_root                     # (no tabs here)
+
     def _tabs(self):
         """The state bar. Built once for each state; every second only its text changes."""
         if not self.top.winfo_exists():

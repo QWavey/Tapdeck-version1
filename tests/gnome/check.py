@@ -283,6 +283,15 @@ def main():
     time.sleep(0.5)
     check("a swipe from the bottom opens nothing", not js("Main.overview.visible"))
     check("no pill in front of Tapdeck itself", not status()["pill"])
+    # GNOME's own keyboard after a touch (the finger was the device used last)
+    keyboard = "[Main.keyboard._lastDeviceIsTouchscreen(), !!Main.keyboard._keyboard]"
+    print("   touch mode:", js("global.stage.context.get_backend().get_default_seat().get_touch_mode()"), js(keyboard))
+    check("the keyboard's switch is GNOME's own as long as nobody switched it off",
+          not js("Object.hasOwn(Main.keyboard, '_lastDeviceIsTouchscreen')") and js(keyboard)[0])
+    s = Settings()
+    s.set("osk_disabled", ["gnome-touch"])
+    check("switched off: no keyboard after a touch", wait("off", lambda: status()["no_keyboard"] and
+          js(keyboard) == [False, False], 5), str(js(keyboard)))
     picture("2-tapdeck")
 
     print("== an app in front of Tapdeck")
@@ -301,6 +310,7 @@ def main():
     check("the app is in front", wait("app", lambda: status()["mode"] == "app", 5), str(status()))
     check("still no bar", not bar())
     check("the pill is there", status()["pill"])
+    check("in an app the keyboard is GNOME's again", js(keyboard)[0])
     picture("3-app")
     touch(320, 474)
     check("a tap on the pill leads back", wait("front", lambda: status()["mode"] == "front", 5), str(status()))

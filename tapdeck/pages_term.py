@@ -8,6 +8,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 
 from . import term
+from .settings import brightness, contrast, shade, text_on
 from .ui import Button, Keyboard
 
 # Concept #1 "Graphite Gold" (picked from concepts/terminal-palettes.html): mid-grey background,
@@ -23,6 +24,7 @@ PALETTE = {
 }
 KEYROW = [("Esc", "Escape"), ("Tab", "Tab"), ("Ctrl", "ctrl"), ("Alt", "alt"), ("↑", "Up"), ("↓", "Down"),
           ("←", "Left"), ("→", "Right"), ("|", "|"), ("-", "-"), ("/", "/"), ("~", "~")]
+ROOT = PALETTE["brightgreen"]                    # the word "root" in a prompt, and the tab it belongs to
 # "cd /folder && " in front of a command
 CD = re.compile(r"""(?:cd (?:'[^']*'|"[^"]*"|\\.|[^\s'"\\;&|])+ *(?:&&|;) *)*""")
 
@@ -101,16 +103,20 @@ class TerminalPage:
         a, p = self.app, self.app.pal
         for w in self.top.winfo_children():
             w.destroy()
-        self._alive = [s.alive for s in a.sessions]
+        self._alive, self._as_root = [s.alive for s in a.sessions], self._roots()
+        green = dict(p, fg=ROOT, acc=ROOT, acc_dn=shade(ROOT, 0.8), on_acc=text_on(ROOT))
+        while contrast(green["fg"], p["tile2"]) < 3.1 and brightness(p["tile2"]) > 0.5:       # (a light theme)
+            green["fg"] = shade(green["fg"], 0.94)
         # up to 4 tabs fit: the current one with a neighbour on each side, so every tab can be reached
         first = max(0, min(a.term_cur - 1, len(a.sessions) - 4))
         for i, s in list(enumerate(a.sessions))[first:first + 4]:
             title = (s.title[:12] + "…") if len(s.title) > 13 else s.title
+            root = self._as_root[i]
             if not s.alive:
                 title += " ✓" if s.exit_code == 0 else " ✗"
-            elif getattr(s, "is_root", False) and not title.startswith("# "):
-                title = "# " + title            # running as root
-            Button(self.top, p, title, kind="primary" if i == a.term_cur else "normal", font=a.f_small,
+            elif root and not title.startswith("# "):
+                title = "# " + title
+            Button(self.top, green if root else p, title, kind="primary" if i == a.term_cur else "normal", font=a.f_small,
                    height=40, width=92, bg=CHROME, command=lambda i=i: self._switch(i),
                    on_long=lambda s=s: self._tab_menu(s)).pack(side="left", padx=(4, 0), pady=1)
         Button(self.top, p, "+", font=a.f_bold, height=40, width=40, bg=CHROME,
@@ -124,6 +130,13 @@ class TerminalPage:
                width=50, bg=CHROME, command=self._toggle_kb).pack(side="right", padx=(4, 0))
         for w in self.top.winfo_children():
             w.armed_at = self._armed             # (the row moves on a tap: the second one of a double tap is not meant)
+
+    _look_again, _as_root = 0.0, []
+
+    def _roots(self):
+        """For each tab: does something run as root there? (Then it is green.)"""
+        self._look_again = time.monotonic() + 0.7
+        return [s.alive and (getattr(s, "is_root", False) or s.root_in_front()) for s in self.app.sessions]
 
     def _new_tab(self):
         a = self.app
@@ -682,8 +695,9 @@ class TerminalPage:
         try:
             if self._idle == 0 and not getattr(self.app, "_saver_on", False):      # (dark: drawn after waking)
                 self._draw(s)
-            if self._alive != [x.alive for x in self.app.sessions]:
-                self._tabs()                     # one ended, maybe in another tab: ✓ or ✗
+            if self._alive != [x.alive for x in self.app.sessions] or \
+                    time.monotonic() > self._look_again and self._as_root != self._roots():
+                self._tabs()                     # one ended, maybe in another tab: ✓ or ✗; or sudo began or ended
         finally:
             # (also after an error in there, or the terminal would stand still from then on)
             # 25 looks per second while something happens; after 2 quiet seconds 8 (a key press wakes it at

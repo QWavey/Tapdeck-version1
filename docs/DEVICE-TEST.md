@@ -61,7 +61,7 @@ tapdeck --windowed
 ## 7. New in 1.6 / 1.7
 - [ ] Update → **Check for new Tapdeck updates** → Install: the update runs in the Tapdeck terminal with green `[ OK ]` / red `[FAIL]` lines and asks to restart at the end.
 - [ ] Nav bar **Terminal**: grey/yellow terminal opens. `ls` turns blue while typing, a typo turns red. `htop` fills the screen and reacts to the arrow keys. `exit` closes the tab.
-- [ ] `sudo -i` in the terminal: `root` turns green and the tab shows `#`.
+- [ ] `sudo -i` in the terminal: `root` and the tab turn green and the tab shows `#`; after `exit` it is as before. The same for an app started with **Root**.
 - [ ] An app from the menu (e.g. nmap) opens in a new terminal tab; Wireshark opens directly as a window.
 - [ ] Tap sounds: soft clicks; Look & feel → Tap sound changes the level or turns them off.
 - [ ] Quick settings: Power saver / Balanced / Performance switch without errors (`powerprofilesctl get` shows the mode).
@@ -130,7 +130,15 @@ tapdeck --windowed
 - [ ] Monitor mode with Wi-Fi switched off: a clear message, and the adapter works normally afterwards.
 - [ ] Terminal ⋯ → Saved commands: save one, tap it: it's typed, not run.
 
-## 15. Each desktop
+## 15. The way back, power, missing programs
+- [ ] Pi 5, the first Shut down: "Really off from now on?". Yes: start it, shut it down again: it stays off until the power button. It never asks again.
+- [ ] KDE and XFCE, Stay on top: open an app. A small house at the right edge leads back; on XFCE Alt+Tab does, too, and does nothing in front of Tapdeck.
+- [ ] GNOME, Look & feel → System on-screen keyboard off, log out and in: tap a text field in Tapdeck: only Tapdeck's keyboard. In another app GNOME's still comes.
+- [ ] While a system update runs: Update → Watch in terminal shows it live; closing the tab stops nothing.
+- [ ] Plug in an SDR or a Flipper: **Open** starts a fitting app if one is installed.
+- [ ] Command forms: type a program that is not installed: **Install …** finds its package.
+
+## 16. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal settings.
 
 | Desktop | Terminal it should pick | Rotation | Screen-off timer (with the screen saver on Never) |

@@ -270,13 +270,13 @@ def show_docks(guard):
     guard.give_back(kind=GnomeExtension.KIND)
 
 
-def follow_guarded(guard, on_top, full, owner):
+def follow_guarded(guard, on_top, full, owner, aside=False):
     """What has to go away only while Tapdeck runs: GNOME's dock (until our extension takes over), and
-    XFCE's Alt+Tab in on-top mode."""
+    XFCE's Alt+Tab in on-top mode. aside: an app is in front. There Alt+Tab works, it leads back to Tapdeck."""
     from . import bars
     if on_gnome():
         hide_docks(guard, on_top) if (on_top or full) and owner != "off" else show_docks(guard)
-    elif on_top:
+    elif on_top and not aside:
         guard.take(bars.window_keys())
     else:
         guard.give_back(kind=bars.WINDOW_KEYS)

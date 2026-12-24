@@ -29,7 +29,7 @@ Every page shows the one or two things you usually want, as big buttons and swit
 **Swipe up from the bottom bar** or press **Shift+Enter**: every open window and every running terminal tab as a big card. Tap one to go there, **X** closes it (apps ask about unsaved work themselves, a terminal tab asks first), **Close all** asks once. With the keyboard: arrows, Enter, Delete closes, Esc.
 - **GNOME**: works from inside other apps too, with Shift+Enter or a swipe up on the gold pill (through the *Tapdeck kiosk* extension, so after the next login). Some apps use Shift+Enter for a new line: **Startup → Advanced → Shift+Enter shows open windows** switches it off.
 - **XFCE and other X11 desktops**: needs `wmctrl` (the installer adds it). **KDE on Wayland**: when KWin doesn't tell, the list shows only terminal tabs and says so.
-- **Alt+Tab** does nothing while Tapdeck fills the screen (GNOME; XFCE in on-top mode). It is back when Tapdeck is closed.
+- **Alt+Tab** does nothing while Tapdeck fills the screen (GNOME; XFCE in on-top mode). It is back when Tapdeck is closed, on XFCE also while an app is in front. On KDE and XFCE in on-top mode a small house at the right edge of an app leads back to Tapdeck (push it up or down when it covers something).
 
 ### On a phone
 Tapdeck also runs on phones and other upright screens (made for *PocketTerm OS*: X11 with Openbox, `XDG_CURRENT_DESKTOP=PTOS`).
@@ -43,15 +43,15 @@ Tapdeck also runs on phones and other upright screens (made for *PocketTerm OS*:
 - **Sounds**: a soft click on every tap and on Enter, a lighter tick for the arrow keys, and a short chime while you move the volume slider so you hear the new level (Look & feel → Tap sound: off / soft / medium / loud). **Typing sounds** for the real and the on-screen keyboard, different for letters, space, backspace, Enter and Caps Lock, have their own switch (they are as loud as the tap sound, so silent when that is off).
 - **Power button**: press it and Tapdeck asks **Shut down / Sleep / Reboot**, with **Remember my decision** (System → Power changes it later). While the screen is off it only wakes it. The installer adds a small udev rule so the person at the screen may read that button; the desktop's own "powers off in 60 seconds" window comes back when Tapdeck is closed.
 - **Screen saver and lock screen**: a big clock that moves every minute, then the screen turns off (System → Display: after 2–30 minutes or never, with or without password). **Power → Lock screen** always asks for your login password. It keeps other people off the device in daily life; it is no protection against someone who can restart it.
-- The desktop's own **on-screen keyboard** can be turned off (wizard, or Look & feel) and back on.
-- **Power → Advanced → Really power off (Pi 5)**: if Shut down only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown.
+- The desktop's own **on-screen keyboard** can be turned off (wizard, or Look & feel) and back on. On GNOME it then doesn't open by itself after a touch either, as long as Tapdeck is in front.
+- **Power → Advanced → Really power off (Pi 5)**: if Shut down only sleeps and wakes up again, this sets the Pi 5 firmware to cut power on shutdown. The first **Shut down** on a Pi 5 asks once whether to do that; it shuts down whatever you answer.
 - **Low battery**: a notice at 15 %, and at 5 % one with a Shut down button (again after charging).
 - **Missed a notice?** System → **Notices** lists the last ones with their times.
 - **Stuck?** Quick settings → **Reload** (restarts Tapdeck), or Ctrl+Alt+R. Only one Tapdeck runs at a time. **System → Check keys & sound** shows whether key presses arrive, which keyboards the system sees, and tests the sound players.
 - The mouse pointer is hidden in full screen (Look & feel has a switch for it), and full screen comes back by itself if a swipe drops it.
 
 ### Plug-in notices
-If the **keyboard** disconnects, a notice says so right away and points to the reset button on its back. Plug in a USB drive, a Wi-Fi or Bluetooth adapter, an SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), a Flipper Zero or a serial/GPS adapter and a banner says what it is (Wi-Fi adapters: monitor mode yes/no); for Wi-Fi, Bluetooth and drives with a button to the matching page. Removing it shows a short notice too.
+If the **keyboard** disconnects, a notice says so right away and points to the reset button on its back. Plug in a USB drive, a Wi-Fi or Bluetooth adapter, an SDR (RTL-SDR, HackRF, Airspy, LimeSDR, PlutoSDR, bladeRF, SDRplay), a Flipper Zero or a serial/GPS adapter and a banner says what it is (Wi-Fi adapters: monitor mode yes/no); for Wi-Fi, Bluetooth and drives with a button to the matching page, for an SDR or a Flipper with one that opens a fitting app, if one is installed (found by what the apps' menu entries say). Removing it shows a short notice too.
 
 ### Desktop edge swipes
 System → Startup → Advanced → **Block the desktop's edge swipes**: pulling down from the top then opens Tapdeck's panel instead of the desktop's bar. GNOME: installs a small bundled extension (*Tapdeck kiosk*, active after you log out and in); KDE: clears the top screen-edge action. Off again with the same switch.
@@ -86,11 +86,11 @@ Power **on/off** switch (unblocks rfkill if needed), the connected device, paire
 **Advanced**: **visible to others** (discoverable), **accept pairing requests**, and rename the adapter.
 
 ### Update tile
-One button, **no terminal**: runs `apt update && apt full-upgrade -y && apt autoremove -y && apt clean` in the background with a progress bar (step 1–4 and percent from apt itself), the current package, a **Show details** log, and a summary at the end ("12 packages upgraded, 2 removed"). You can leave the page; the status bar shows "updating 45%". Configuration-file questions keep your current file, so nothing can hang waiting for input.
+One button runs `apt update && apt full-upgrade -y && apt autoremove -y && apt clean` in the background with a progress bar (step 1–4 and percent from apt itself), the current package, a **Show details** log, **Watch in terminal** (a Tapdeck terminal tab that shows it live; closing the tab stops nothing), and a summary at the end ("12 packages upgraded, 2 removed"). You can leave the page; the status bar shows "updating 45%". Configuration-file questions keep your current file, so nothing can hang waiting for input.
 - **Packages**: every package with a newer version, installed → new, with its own **Install** button; search in it, tap one for its description and size.
 - The page lists the commands behind **Update now** in order: `sudo apt update`, `sudo apt full-upgrade -y`, `sudo apt autoremove -y`, `sudo apt clean`, and a reboot only when the update needs one (it asks; **Advanced → Reboot by itself when needed** does it after 30 seconds). `dist-upgrade` is the same as `full-upgrade`, so it runs once.
 - Offline? The page says **No internet connection** and offers Open Wi-Fi.
-- **Check automatically** (Advanced, on by default): every 3 hours a notice when a new Tapdeck version or system updates are available. **Install Tapdeck updates automatically** (Advanced, off by default) installs new versions in the background and offers Restart.
+- **Check automatically** (Advanced, on by default): every 3 hours a notice when a new Tapdeck version or system updates are available. **Install Tapdeck updates automatically** (Advanced, off by default) installs new versions in the background and offers Restart. If the installer reported a problem or new packages are needed, the notice says so and offers the visible install.
 - **Only check** only refreshes the package lists and shows what would be upgraded (old → new version).
 - When an update needs a reboot, a banner with **Reboot** appears.
 - **Advanced**: full upgrade or safe upgrade (never removes packages), autoremove on/off, cache cleaning on/off, and **Repair interrupted installs** (`dpkg --configure -a`, then `apt -f install`).
@@ -137,7 +137,7 @@ tapdeck-ui alert "Finished"
 ### App page
 **Open** runs the menu entry in Tapdeck's terminal (apps with a window of their own start directly). **Advanced** on the app page: **Open with arguments…** (runs the tool's own program with what you type and remembers it, e.g. a menu entry `sh -c "nmap;$SHELL"` becomes `nmap <your arguments>`), **Run as root (sudo)**, and **Keep terminal open** for that app.
 
-**Missing programs**: when an app prints that it needs something that is not installed ("Recommended app x was not found", "command not found", "No module named …"), a banner offers to **Install** it. The app page also shows a button when the app's package recommends or suggests extras you don't have. You tick what you want; the names come from the package lists of your system, never from a list in Tapdeck. Off: **System → Terminal settings → Offer missing programs**, or per app on that page.
+**Missing programs**: when an app prints that it needs something that is not installed ("Recommended app x was not found", "command not found", "No module named …"), a banner offers to **Install** it. The app page also shows a button when the app's package recommends or suggests extras you don't have. The same page opens when your own script names a program under `# Needs:` that is not here, and when you type a program in Command forms that is not installed. You tick what you want; the names come from the package lists of your system, never from a list in Tapdeck. Off: **System → Terminal settings → Offer missing programs**, or per app on that page.
 
 ### Favourites
 **Hold** any app in a list or in search: Open, **Add to favourites**, Details. The app page has a ☆ button too. The **Favourites** tile shows your starred apps and the last 8 you opened. Look & feel → **Home screen tiles** hides tiles you don't use. **Hold a home tile** to move it (to the front, left, right) or hide it.

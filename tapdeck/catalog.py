@@ -48,10 +48,11 @@ FIELD_CODES = re.compile(r"%(?:(%)|[fFuUdDnNickvm])")      # "%%" is a plain %
 class App:                       # (no dataclass: importing that costs the start more than reading the menu)
     as_root = False              # its own Exec line uses sudo or pkexec (known after start())
 
-    def __init__(self, id, name, comment, exec_line, terminal, categories=(), path="", icon=""):
+    def __init__(self, id, name, comment, exec_line, terminal, categories=(), path="", icon="", keywords=""):
         self.id, self.name, self.comment, self.exec_line, self.terminal = id, name, comment, exec_line, terminal
         self.categories, self.path = list(categories), path
         self.icon = icon         # name in the icon theme, or a file (appicons.py finds and loads it)
+        self.keywords = keywords        # as they stand in the menu entry: "SDR;Radio;"
 
     @property
     def letter(self):
@@ -169,6 +170,7 @@ def load_apps(dirs=None):
                 categories=[c for c in e.get("Categories", "").split(";") if c],
                 path=os.path.join(d, fn),
                 icon=e.get("Icon", ""),
+                keywords=e.get("Keywords", ""),
             ))
     apps.sort(key=lambda a: a.name.lower())
     return apps

@@ -138,9 +138,9 @@ else
 fi
 
 # ---------------------------------------------------------------- system packages (only missing ones)
-if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
+if command -v apt-get >/dev/null; then
   WANT=""
-  LOG="$(mktemp "${TMPDIR:-/tmp}/tapdeck-apt.XXXXXX" 2>/dev/null || echo /dev/null)"
+  [ "$DEPS" = 0 ] || LOG="$(mktemp "${TMPDIR:-/tmp}/tapdeck-apt.XXXXXX" 2>/dev/null || echo /dev/null)"
   # Shows what apt does, and never waits for an answer nobody sees: questions like "keep the old settings
   # file?" (also from an install that was interrupted before) used to be hidden. Now: keep it.
   apt_get() {
@@ -182,7 +182,10 @@ if [ "$DEPS" = 1 ] && command -v apt-get >/dev/null; then
     command -v wmctrl >/dev/null || WANT="$WANT wmctrl"
     need_pkg libxtst6
   fi
-  if [ -n "$WANT" ]; then
+  if [ -n "$WANT" ] && [ "$DEPS" = 0 ]; then
+    # (an automatic update reads this line: selfupdate.problems)
+    info "missing, not installed because of --no-deps:$WANT"
+  elif [ -n "$WANT" ]; then
     echo
     info "Tapdeck itself is installed. It also uses these programs:$WANT"
     if get_root; then

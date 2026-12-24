@@ -36,6 +36,22 @@ def detect():
     return on
 
 
+# GNOME's keyboard also opens by itself after a touch, even when it is off in its settings. Tapdeck's shell
+# extension stops that over Tapdeck, as long as this (or "gnome") is on the list of what was switched off.
+TOUCH = "gnome-touch"
+
+
+def found(off=()):
+    """detect(), and GNOME's keyboard that comes after a touch, unless it is in `off` (what Tapdeck switched off)."""
+    on = detect()
+    if not on and not any(x.startswith("gnome") for x in off):
+        from .startup import edge_block_status
+        st = edge_block_status()
+        if st["desktop"] == "gnome" and st["on"]:        # (without the extension Tapdeck can't change it)
+            on.append(TOUCH)
+    return on
+
+
 def _autostart(name):
     """(file, text) of the entry that keeps this keyboard from starting at login."""
     return (os.path.expanduser(f"~/.config/autostart/{name}-autostart.desktop"),
@@ -93,7 +109,7 @@ KDE_IM_FILES = ["/usr/share/applications/org.kde.plasma.keyboard.desktop",
 def enable(which=None):
     """Turn the system keyboard back on. `which` = what Tapdeck turned off earlier (or None: best effort)."""
     which = which or []
-    errors, done = [], []
+    errors, done = [], [TOUCH] if TOUCH in which else []
     if ("gnome" in which or not which) and shutil.which("gsettings"):
         rc, out = run_user(["gsettings", "set", "org.gnome.desktop.a11y.applications", "screen-keyboard-enabled", "true"])
         (done if rc == 0 else errors).append("gnome" if rc == 0 else out)
