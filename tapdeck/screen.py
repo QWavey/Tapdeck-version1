@@ -203,6 +203,26 @@ def _waits_for_login():
     return rc == 0 and "tapdeck-kiosk@tapdeck" in out
 
 
+def ways():
+    """Every way to dim this screen and what it says about itself, for tapdeck --doctor"""
+    out = [f"{name:<10} {round(st['value'] * 100)} %, {st['detail']}" if st else f"{name:<10} -" for name, st in ((n, det()) for n, det in METHODS)]
+    for d in sorted(glob.glob("/sys/class/backlight/*")):
+        out.append(f"{os.path.basename(d)}: highest step {_line(os.path.join(d, 'max_brightness'))}, now {_line(os.path.join(d, 'brightness'))}")
+    if "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper() and shutil.which("gnome-extensions"):
+        for uuid in re.findall(r"'((?:soft-brightness-plus|tapdeck-kiosk)[^']*)'", run_user(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], timeout=5)[1]):
+            info = run_user(["gnome-extensions", "info", uuid], timeout=8)[1]
+            out.append(f"{uuid}: " + ", ".join(m.strip() for m in re.findall(r"^\s*((?:Version|State):.*)$", info, re.M)))
+    return out
+
+
+def _line(path):
+    try:
+        with open(path) as fh:
+            return fh.read().strip()
+    except OSError:
+        return "?"
+
+
 MIN_LEVEL = 0.08  # never go fully black from a slider
 
 

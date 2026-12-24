@@ -120,6 +120,17 @@ class SoftBrightnessTests(unittest.TestCase):
             with mock.patch.object(screen.glob, "glob", lambda p: found[:1]):
                 self.assertIsNone(screen._backlight())
 
+    def test_doctor_names_every_way(self):
+        def fake(cmd, timeout=None):
+            if cmd[0] == "gnome-extensions":
+                return 0, f"{cmd[-1]}\n  Name: x\n  Version: 34\n  State: OUT OF DATE\n"
+            return (0, "['soft-brightness-plus@joelkitching.com', 'tapdeck-kiosk@tapdeck']") if "enabled-extensions" in cmd else (1, "")
+        with mock.patch.object(screen, "run_user", fake), mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n), \
+                mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "GNOME", "XDG_SESSION_TYPE": "wayland"}):
+            out = "\n".join(screen.ways())
+        self.assertIn("soft-brightness-plus@joelkitching.com: Version: 34, State: OUT OF DATE", out)
+        self.assertTrue(all(name in out for name, _ in screen.METHODS), out)
+
     def test_says_that_a_login_is_needed(self):
         def fake(on):
             return lambda cmd, timeout=None: (0, "['tapdeck-kiosk@tapdeck']" if on else "[]") if cmd[0] == "gsettings" else (1, "")

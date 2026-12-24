@@ -113,6 +113,8 @@ def report():
     bl = _safe(screen.blanking, {})
     add(f"  screen      brightness via {s.get('mode') if isinstance(s, dict) else s}, rotation via "
         f"{r.get('how') if isinstance(r, dict) else r}, screen-off timer {bl.get('supported') if isinstance(bl, dict) else bl}")
+    for line in _safe(screen.ways, []) or []:
+        add(f"    {line}")
     a = _safe(audio.status, {})
     add(f"  audio       {a.get('tool') if isinstance(a, dict) else a}")
     add(f"  status bar  {_safe(sysinfo.snapshot)}")

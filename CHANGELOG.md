@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.22.2
+- Fixed: the corners of the groups in "All apps" of the home page "Cards".
+- Improved: `tapdeck --doctor` names every way to dim the screen and what it says.
+
 ## 1.22.1
 - Improved: a brightness slider that can't work yet says why: after an update GNOME needs you to log out and in once.
 
