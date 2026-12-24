@@ -2134,7 +2134,7 @@ class Tapdeck(MainPages):
             return
         f = tkfont.Font(root=self.root, font=self.f_body)
         for n in range(10, 2, -1):               # as many as fit: the sheet does not scroll
-            items = whatsnew.notes_since(since, __version__, limit=n)
+            items = whatsnew.notes_since(since, __version__, limit=n, phone=self.phone)
             lines = sum(-(-f.measure("• " + i) // 560) for i in items)
             if lines * f.metrics("linespace") <= self.root.winfo_height() - 160:
                 break

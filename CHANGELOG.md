@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.22.3
+- Improved: this window names what changed, the important things first, and leaves out what is only for other devices.
+
 ## 1.22.2
 - Fixed: terminal: lines with tabs keep their end when the text gets bigger, and the prompt stays on a line of its own.
 - Fixed: terminal: Find marks the right line while a program prints, and one endless line no longer holds everything up.
@@ -7,7 +10,7 @@
 - Improved: `tapdeck --doctor` names every way to dim the screen and what it says.
 
 ## 1.22.1
-- Improved: a brightness slider that can't work yet says why: after an update GNOME needs you to log out and in once.
+- Improved: the brightness slider says so when you have to log out and in once before it works.
 
 ## 1.22.0
 - Improved: phones: pages, windows, notices and the lock page are finished before they move.
@@ -41,7 +44,7 @@
 - Fixed: phones: Tapdeck could crash when two pages followed each other quickly.
 
 ## 1.21.0
-- Fixed: the brightness slider on GNOME moved, but the screen stayed as it was, when the extension Soft Brightness Plus was too old for the new GNOME. Tapdeck now dims the screen itself: log out and in once after this update.
+- Fixed: the brightness slider works on GNOME again: log out and in once after this update. (The extension Soft Brightness Plus can be too old for a new GNOME: the slider moved, and the screen stayed as it was. Tapdeck dims it itself now.)
 - Added: arrow keys on the home page "List": Down goes on with the next letter after the last name, ← and → go from letter to letter.
 - Improved: phones: pages, panels and dialogs move at once with your finger, icons make room while you drag one, and an app's icon rises when you open it.
 - Changed: each home page has its own colour, until you pick one.
