@@ -872,6 +872,7 @@ class BacklightTests(unittest.TestCase):
     """Without the right to write to the light itself: the login service first, a password last."""
 
     def test_order(self):
+        from tapdeck import screen
         calls = []
 
         def run(cmd, timeout=0):
