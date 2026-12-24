@@ -153,3 +153,9 @@ Repeat section 1 and the quick panel once on each desktop you use. The terminal 
 | KDE Plasma (Wayland) | konsole | kscreen-doctor | not available |
 | GNOME (Wayland) | ptyxis, kgx or gnome-terminal | not available | not available |
 | XFCE | xfce4-terminal | xrandr | yes |
+
+## New in 1.17 and 1.18
+- [ ] Lock screen, with the keyboard: Alt+F2, Alt+Tab, the Super key and Ctrl+Alt+R do nothing; the password field keeps the keyboard. After unlocking, Alt+F2 works again.
+- [ ] Close the lid or suspend from the desktop's menu: the password question comes after waking (with "Ask for the password afterwards" on).
+- [ ] Keyboard only: Shift+Esc leaves the terminal, Ctrl+Enter opens an icon's menu, ← and → move the brightness slider.
+- [ ] Look & feel → Home page: the five pictures; a photo from Files as wallpaper.
