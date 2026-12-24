@@ -839,17 +839,17 @@ class LauncherMixin:
             self.root.update_idletasks()
 
     def flick(self, e):
-        """A swipe on the home page of a launcher theme: up = all apps (from the lower edge: what is running), down =
-        quick settings. Returns what to do, or None: no such page."""
+        """A swipe up on the home page of a launcher theme: all apps (from the lower edge: what is running). Returns what
+        to do, or None: no such page. (There a finger that moves down pulls the quick settings.)"""
         if self.launcher() is None or not self.stack or self.stack[-1][0] != "home" or self.overlay is not None or self.cover.open() or \
                 not f"{e.widget}.".startswith(f"{self.body}.") or getattr(e.widget, "captures_drag", False):
             return None
         low = not self.nav.winfo_ismapped() and e.y_root - self.root.winfo_rooty() > self.root.winfo_height() - 40
 
-        def act(up):
+        def act():
             if self.overlay is not None or self.cover.open() or not self.stack or self.stack[-1][0] != "home":
                 return                           # (a menu opened under the resting finger)
-            self.open_windows() if up and low else self.go("all") if up else self.open_quick()
+            self.open_windows() if low else self.go("all")
         return act
 
     def pick_wallpaper(self):

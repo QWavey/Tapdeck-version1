@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.16.1
+- Improved: on the new home pages the quick settings follow your finger wherever you pull down. On phones all apps rise from below and go down there again.
+
 ## 1.16.0
 - Added: four new home pages to choose from in Look & feel: Cards shows clock, Wi-Fi, terminal and heat at a glance, List has large names and letters for the thumb, Folders lies on milky glass, Dots is black with a clock of dots. Tiles stays as it is.
 - Added: a wallpaper for them, their own or one of your pictures (Look & feel).

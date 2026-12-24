@@ -124,6 +124,50 @@ class LauncherTests(unittest.TestCase):
         self.wait(lambda: getattr(self.app.overlay, "state", None) in ("open", "moving"))
         self.app.close_overlay(animate=False)
 
+    def test_the_panel_follows_the_finger(self):
+        page = self.home("cards")
+        c, a = page.bg, self.app
+        a.close_overlay(animate=False)
+        ox, oy, t = c.winfo_rootx(), c.winfo_rooty(), 5000
+
+        def move(kind, y, t):
+            c.event_generate(kind, x=300, y=y, rootx=ox + 300, rooty=oy + y, time=t)
+        move("<ButtonPress-1>", 40, t)
+        seen = []
+        for i, y in enumerate((60, 100, 160, 220, 180)):
+            move("<B1-Motion>", y, t + 60 * i)
+            self.pump(0.02)
+            seen.append(a.overlay.y)
+        self.assertTrue(seen[0] < seen[1] < seen[2] < seen[3] > seen[4], seen)
+        self.assertEqual(seen[3] - seen[2], 60, "as far as the finger")
+        move("<B1-Motion>", 60, t + 700)
+        move("<ButtonRelease-1>", 50, t + 1000)
+        self.wait(lambda: a.overlay is None)
+        self.assertEqual(a.stack[-1][0], "home", "and up again, nothing was tapped")
+
+    def test_all_apps_rise_where_pages_move_in_one_piece(self):
+        a = self.app
+        self.home("dots")
+        with mock.patch.object(a, "smooth", True), mock.patch("tapdeck.smooth.part"):
+            a.go("all")
+            new = a.body
+            ys = []
+            while a._slide:
+                ys.append(new.master.winfo_y())
+                self.pump(0.02)
+            self.assertGreater(ys[0], 100)
+            self.assertEqual(ys, sorted(ys, reverse=True))
+            self.assertEqual((new.master.winfo_x(), new.master.winfo_y()), (0, 0))
+            self.pump(0.2)
+            old, ys = a.body, []
+            a.back()
+            while a._slide:
+                ys.append(old.master.winfo_y())
+                self.pump(0.02)
+            self.assertGreater(ys[-1], 100, "and go down there again")
+            self.assertEqual(ys, sorted(ys))
+            self.assertEqual((a.stack[-1][0], a.body.master.winfo_y()), ("home", 0))
+
     def test_folder_opens_and_a_tap_beside_closes_it(self):
         page = self.home("glass")
         self.cells(page)["Tapdeck"].command()
@@ -228,7 +272,7 @@ class LauncherTests(unittest.TestCase):
         a.close_overlay(animate=False)
         act = a.flick(type("E", (), {"widget": page.bg, "y_root": self.root.winfo_rooty() + 100})())
         a.app_menu(a.apps[0])
-        act(True)
+        act()
         self.assertEqual(a.stack[-1][0], "home")
         self.assertIsNotNone(a.overlay)
 

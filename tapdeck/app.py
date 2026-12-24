@@ -65,6 +65,7 @@ class Tapdeck(MainPages):
         Pressable.gestures = Gestures(root)
         Pressable.gestures.rise = (lambda w: f"{w}.".startswith(f"{self.nav}."), self.open_windows)
         Pressable.gestures.flick = self.flick
+        Pressable.gestures.pull = self._pull_down, self._sb_release
         Pressable.gestures.turn = self.turn_page
         Pressable.gestures.middle = lambda: self.phone or self.tall()
         root.bind("<Delete>", lambda e: switcher.on_delete(self))
@@ -881,6 +882,7 @@ class Tapdeck(MainPages):
                 if before and before[-1][0] != page:
                     self.root.after_idle(self.refresh)       # (drawn anew: its clocks and lists run again)
             raise                        # (into the log)
+        was, self._shown = getattr(self, "_shown", None), page
         nav_active = {"home": "home", "search": "search", "system": "sys", "terminal": "term"}.get(
             page, "sys" if page.startswith("sys_") or page in ("setup", "diag", "display") else None)
         self._build_nav(nav_active)
@@ -893,7 +895,7 @@ class Tapdeck(MainPages):
         # buttons were what you saw.
         w, h = self.stage.winfo_width(), self.stage.winfo_height()
         if self.smooth:
-            return self._slide_whole(old, new, direction, w)
+            return self._slide_whole(old, new, direction, w, h if self.launcher() and {page, was} == {"home", "all"} else 0)
         part, whole = (old, new) if direction > 0 else (new, old)       # the one whose right side is cut off
         part.place_configure(relwidth=0, relheight=0, width=w, height=h)
         tk.Misc.tkraise(part.master)
@@ -927,24 +929,33 @@ class Tapdeck(MainPages):
         self._slide = (anim.Animation(new, SLIDE_MS, step, done=lambda: (done(), self.repaint()),
                                       ease=anim.ease_out), end)
 
-    def _slide_whole(self, old, new, direction, w):
-        """As on a phone: the new page comes in from the side of its button, over the old one, which gives way a little"""
+    def _slide_whole(self, old, new, direction, w, rise=0):
+        """As on a phone: the new page comes in from the side of its button, over the old one, which gives way a little.
+        rise: the height, for all apps on a launcher theme: they come up from below, and go down there again"""
         if not getattr(self.stage, "_kept", False):
             smooth.part(self.stage)
             self.stage._kept = True
-        new.master.place_configure(x=direction * w)
-        tk.Misc.tkraise(new.master)
+        down = rise and direction < 0             # the old page goes down, the home page lies there already
+        if not down:
+            new.master.place_configure(**({"y": rise} if rise else {"x": direction * w}))
+            tk.Misc.tkraise(new.master)
+        else:
+            tk.Misc.tkraise(old.master)
         self.stage.update()                   # drawn once, still beside the screen
 
         def step(t):
-            if new.winfo_exists() and old.winfo_exists():
+            if not (new.winfo_exists() and old.winfo_exists()):
+                return
+            if rise:
+                (old if down else new).master.place_configure(y=round(rise * (t if down else 1 - t)))
+            else:
                 new.master.place_configure(x=round(direction * w * (1 - t)))
                 old.master.place_configure(x=round(-direction * w * 0.25 * t))
 
         def end():
             Pressable.leaving = None
             if new.winfo_exists():
-                new.master.place_configure(x=0)
+                new.master.place_configure(x=0, y=0)
             if old.winfo_exists():
                 old.master.destroy()
 
@@ -2122,6 +2133,12 @@ class Tapdeck(MainPages):
             sb["ctl"] = open_quick(self, drag=True)
         if sb["ctl"]:
             sb["ctl"]["follow"](sb["dy"])
+
+    def _pull_down(self, e, y0=None, t0=0):
+        """The quick settings under a finger that moves down on a home page, as from the status bar."""
+        if y0 is not None:
+            self._sb = {"y0": y0, "t0": t0, "ctl": None, "dy": 0}
+        self._sb_drag(e)
 
     def _sb_release(self, e):
         sb, self._sb = getattr(self, "_sb", None), None
