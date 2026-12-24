@@ -24,7 +24,7 @@ KEYS = ["Up", "Down", "Left", "Right", "Return", "Escape", "BackSpace", "Tab", "
 
 
 again = os.execv
-os.execv = lambda path, args: print("(it wanted to start again: " + " ".join(args[1:4]) + ")", flush=True)      # "Restart Tapdeck"
+os.execv = lambda path, args: (print("(it wanted to start again)", flush=True), os._exit(0))      # "Restart Tapdeck": this process would be gone
 
 
 faulthandler.enable()
