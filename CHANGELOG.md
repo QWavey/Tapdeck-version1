@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.18.1
+- Added: hold a picture in Files and tap "Use as wallpaper" (with Cards, List, Folders or Dots).
+
 ## 1.18.0
 - Added: Look & feel → Home page shows the five home pages in pictures: tap the one you like.
 - Fixed: the arrow keys reach every row of a page, also from the left side. Ctrl+Enter, PgUp and PgDn work in Search and Command forms, too.

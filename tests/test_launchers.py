@@ -422,6 +422,19 @@ class LauncherTests(unittest.TestCase):
             self.pump(0.2)
         self.assertEqual(launched, ["menu"])
 
+    def test_wallpaper_from_files(self):
+        a, said = self.app, []
+        a.s.set("launcher", "glass")
+        a.go("files", reset=True, direction=0)
+        self.pump(0.3)
+        entry = {"name": "Photo.JPG", "path": "/x/Photo.JPG", "dir": False, "size": 5, "mtime": 0}
+        with mock.patch.object(a, "sheet", lambda title, sub, acts, **k: said.append([x[0] for x in acts])):
+            a.current_page.menu(entry)
+            a.current_page.menu(dict(entry, name="notes.txt"))
+            a.s.set("launcher", "tiles")
+            a.current_page.menu(entry)
+        self.assertEqual(["Use as wallpaper" in x for x in said], [True, False, False])
+
     def test_first_and_away(self):
         a = self.app
         self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))

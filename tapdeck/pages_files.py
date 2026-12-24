@@ -300,6 +300,8 @@ class FilesPage:
             acts.append(("Open with app", "normal" if viewable(e) else "primary", lambda: self._open(e)))
             if k == "text":
                 acts.append(("Edit in terminal (nano)", "normal", lambda: self._edit(e)))
+            if k == "image" and app.launcher() and not e["name"].lower().endswith(".svg"):
+                acts.append(("Use as wallpaper", "normal", lambda: app.set_wallpaper(e["path"])))
         acts.append(("Copy", "normal", lambda: self._clip("copy", e)))
         acts.append(("Move", "normal", lambda: self._clip("move", e)))
         acts.append(("Rename…", "normal", lambda: self._rename(e)))
