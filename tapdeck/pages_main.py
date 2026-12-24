@@ -95,10 +95,19 @@ class MainPages(FormMixin, MissingMixin):
         fav = app.id in self.s["favourites"]
         row = Row(parent, self.pal, app.name, sub if sub is not None else app.comment, icon="term",
                   right_text="★" if fav else "", font=self.f_bold, small=self.f_small,
-                  command=lambda a=app: self.go("app", app_id=a.id),
+                  command=lambda a=app: self.open_app(a),
                   on_long=lambda a=app: self.app_menu(a), height=64, width=500)
         row.pack(fill="x")
         self.icons.show(row, app.icon, Row.PICTURE, row.set_picture)
+
+    def open_app(self, app):
+        """A tap on an app. On a phone it starts, as everywhere on phones (hold it for the menu with its page). What runs in a terminal
+        mostly wants to be asked something first: always its page."""
+        o = self.app_opts(app)
+        if self.phone and not app.terminal and not o["root"] and not o["hold"]:
+            self.launch(app)
+        else:
+            self.go("app", app_id=app.id)
 
     def app_menu(self, app):
         fav = app.id in self.s["favourites"]
@@ -368,7 +377,7 @@ class MainPages(FormMixin, MissingMixin):
                   lambda: self.go("forms"))]
         for c in self.cats:
             tiles.append((c.icon, c.label, self._n(len(c.apps)), lambda c=c: self.go("category", key=c.key) if len(c.apps) > 1 else
-                          self.go("app", app_id=c.apps[0].id)))              # (a list of one app: straight to it)
+                          self.open_app(c.apps[0])))                         # (a list of one app: straight to it)
         tiles.append(("sliders", "System", "look, setup, power", lambda: self.go("system")))
         hidden = set(self.s["hidden_tiles"])
         tiles = [t for t in tiles if t[1] not in hidden or t[1] in ("All A–Z", "System")]
@@ -468,7 +477,8 @@ class MainPages(FormMixin, MissingMixin):
         fav = app.id in self.s["favourites"]
         Button(row, p, "★" if fav else "☆", command=lambda: self.toggle_fav(app), kind="primary" if fav else "normal",
                font=self.f_key, height=68, width=90).pack(side="left", padx=(0, 8))
-        Button(row, p, "Back", command=self.back, font=self.f_key, height=68, width=160).pack(side="left", expand=True, fill="x")
+        if not self.phone:                   # (no room, and Back is right below)
+            Button(row, p, "Back", command=self.back, font=self.f_key, height=68, width=160).pack(side="left", expand=True, fill="x")
         area = ScrollArea(self.body, bg=p["bg"])
         area.pack(fill="both", expand=True, padx=16, pady=(10, 0))
         box = area.inner
@@ -1320,8 +1330,8 @@ class MainPages(FormMixin, MissingMixin):
         p = self.pal
         f = self.scroll().inner
         rows = [
-            ("refresh", "Reboot", f"restart the {self.device}", lambda: self._confirm_power("Reboot", "reboot")),
-            ("power", "Shut down", f"turn the {self.device} off", lambda: self._confirm_power("Shut down", "poweroff")),
+            ("refresh", "Reboot", f"restart the {self.device}. Hold: by force, at once", lambda: self._confirm_power("Reboot", "reboot")),
+            ("power", "Shut down", f"turn the {self.device} off. Hold: by force, at once", lambda: self._confirm_power("Shut down", "poweroff")),
             ("moon", "Sleep", "screen off until you touch it or press the power button", self.sleep_now),
             ("lock", "Lock screen", "asks for your login password", self._lock),
             ("door", "Log out", "end this desktop session", lambda: self.confirm(
@@ -1335,8 +1345,9 @@ class MainPages(FormMixin, MissingMixin):
         ] + ([] if self.ptos else [              # (there Tapdeck is the desktop: nothing would be left)
             ("x", "Quit Tapdeck", "close the launcher", lambda: self._unless_copying("Quit Tapdeck", "Quit", self.shutdown))])
         for icon, title, sub, cmd in rows:
-            Row(f, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd,
-                height=66, width=500, chevron=False).pack(fill="x")
+            hard = {"Reboot": "reboot", "Shut down": "poweroff"}.get(title)
+            Row(f, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd, height=66, width=500, chevron=False,
+                on_long=(lambda w=hard: self._power(w, force=True)) if hard else None).pack(fill="x")
 
         from .powerbutton import CHOICES
         if self.phone:
@@ -1420,7 +1431,8 @@ class MainPages(FormMixin, MissingMixin):
         self.root_runner.forget()
         self.toast("Password forgotten")
 
-    def _power(self, what):
+    def _power(self, what, force=False):
+        """force: right now. systemd ends everything hard and only saves the disks (sync, unmount)"""
         if self.preview:
             self.toast(f"Preview: the {self.device} would {what} now")
             return
@@ -1430,10 +1442,14 @@ class MainPages(FormMixin, MissingMixin):
 
         def done(res):
             rc, out = res
-            if rc != 0:
+            if rc != 0 and force:
+                self.as_root(what, f"sync; systemctl {what} --force", lambda rc2, o: rc2 == 0 or self.toast(o.strip()[:100]))
+            elif rc != 0:
                 # -i: also when a running update asked to wait (Tapdeck warned about it before)
                 self.as_root(what, f"systemctl {what} -i", lambda rc2, o: rc2 == 0 or self.toast(o.strip()[:100]))
-        self.bg(lambda: run_user(["systemctl", what], timeout=15), done)
+        # (PocketTerm OS has a unit for the hard way, which the user in front of the phone may start)
+        cmd = ["systemctl", "--no-ask-password", "start", f"ptos-force@{what}.service"] if force else ["systemctl", what]
+        self.bg(lambda: run_user(cmd, timeout=15), done)
 
     def _restart(self):
         self.shutdown()

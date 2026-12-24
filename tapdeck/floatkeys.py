@@ -9,6 +9,7 @@ import ctypes
 import os
 import tkinter as tk
 
+from . import device
 from .ui import DRAG_SLOP, Key, Keyboard, Pressable, draw_icon, round_rect
 
 SYMS = {"\b": 0xff08, "\t": 0xff09, "\n": 0xff0d, "Escape": 0xff1b, "Left": 0xff51, "Up": 0xff52, "Right": 0xff53,
@@ -180,10 +181,22 @@ class FloatKeys:
         kind = None
         if away and not app.cover.open() and not getattr(app, "_closing", False):
             kind = "button" if self.wanted() and self.available() else "home" if app.ptos else None
+            if app.ptos:
+                self._again()                              # (the window in front changes without a word to us)
+                if device.in_front().startswith("ptos"):
+                    kind = None                            # the system's own pages: they have keys and a way back themselves
         if kind is None:
             self._drop()
         elif self.win is None or not self.win.winfo_exists():
             self._button(kind)
+
+    _look = None
+
+    def _again(self):
+        """Only one of these waits at a time."""
+        if self._look:
+            self.app.root.after_cancel(self._look)
+        self._look = self.app.root.after(700, lambda: (setattr(self, "_look", None), self.update()))
 
     def owns(self, widget):
         return self.win is not None and (str(widget) + ".").startswith(str(self.win) + ".")
@@ -243,10 +256,11 @@ class FloatKeys:
         tk.Frame(win, bg=p["acc"], height=2).pack(fill="x")
         row = tk.Frame(win, bg=p["bar"])
         row.pack(fill="x", padx=3, pady=(3, 0))
+        n = Keyboard.share(win)
 
         def key(text, fn, now=True, repeat=False, icon=None):
             k = Key(row, p, text, fn, sound="mod" if not now else "key", now=now, repeat=repeat, font=app.f_small, icon=icon,
-                    height=app.key_h(38), width=40)
+                    height=app.key_h(38), width=int(40 * n))
             k.pack(side="left", expand=True, fill="x", padx=2)
             return k
         key("Hide", self.hide, now=False)

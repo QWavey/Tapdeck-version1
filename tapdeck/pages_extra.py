@@ -1,5 +1,6 @@
 """Monitor page: four live cards (CPU, temperature, memory, disk) with sparklines,
 and an Advanced drawer with per-core load, clock, network rate and top processes."""
+import shutil
 import tkinter as tk
 
 from .monitor import human_bytes, human_duration
@@ -313,15 +314,16 @@ class DisplayPage:
         from .pages_conn import _loading
         _loading(app, self.area.inner, "Reading display settings…")
         scr = app.screen
-        app.bg(lambda: (scr.status(app.s["bright_method"]), scr.rotation(), scr.blanking()), self._loaded)
+        from . import hz
+        app.bg(lambda: (scr.status(app.s["bright_method"]), scr.rotation(), scr.blanking(), None if app.preview else hz.status()), self._loaded)
 
     def alive(self):
         return self.app._page_token is self.token and self.area.winfo_exists()
 
     def _loaded(self, res):
-        if not self.alive() or not isinstance(res, tuple) or len(res) != 3:
+        if not self.alive() or not isinstance(res, tuple) or len(res) != 4:
             return
-        self.bri, self.rot, self.blank = res
+        self.bri, self.rot, self.blank, self.hz = res
         self.render()
 
     def render(self):
@@ -344,6 +346,13 @@ class DisplayPage:
             tk.Label(f, text="Not adjustable: " + self.bri["detail"] + ". On GNOME, the extension Soft Brightness "
                              "Plus adds dimming that Tapdeck can control.", bg=p["bg"], fg=p["mut"], font=app.f_small,
                      anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4)
+        if self.hz:
+            app._section(f, "Pictures per second")
+            self.hz_seg = Segmented(f, p, [(r, f"{float(r):.0f} Hz") for r in self.hz["rates"]], self.hz["now"], self._hz, font=app.f_small, height=48)
+            self.hz_seg.pack(fill="x")
+            tk.Label(f, text="More looks smoother, fewer save battery. The power modes decide themselves: power saver takes the fewest, performance the most."
+                     if shutil.which("ptos-hz") else "More looks smoother, fewer save battery.", bg=p["bg"], fg=p["mut"], font=app.f_small,
+                     anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4, pady=(4, 0))
         from .cover import SAVER_OPTS
         app._section(f, "Screen saver (clock, then screen off)")
 
@@ -399,6 +408,20 @@ class DisplayPage:
         Expander(f, p, "Advanced", adv, font=app.f_bold, small=app.f_small,
                  sub="brightness control, rotation, screen-off timer",
                  open_=getattr(self, "_adv_open", False)).pack(fill="x")
+
+    def _hz(self, rate):
+        from . import hz
+        app = self.app
+
+        def done(res):
+            if not self.alive() or not self.hz_seg.winfo_exists():
+                return
+            now = res[1] if isinstance(res, tuple) else None
+            if now:
+                self.hz = now
+                self.hz_seg.set_value(now["now"])        # what it really is: a power mode may have the last word
+            app.toast("Screen: " + f"{float(self.hz['now']):.0f} Hz" if res[0][0] else (res[0][1] or "This did not work")[:100])
+        app.bg(lambda: (hz.choose(self.hz, rate), hz.status()), done)
 
     def _method(self, m):
         app = self.app

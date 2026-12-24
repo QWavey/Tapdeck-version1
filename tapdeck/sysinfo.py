@@ -136,9 +136,18 @@ def battery_details(base="/sys/class/power_supply"):
 
 
 def charging(base="/sys/class/power_supply"):
+    """Is it plugged in? A phone at a computer's weak port may use more than it gets, the battery says "Discharging" then."""
     for node in _batteries(base):
-        return _read(os.path.join(node, "status")) in ("Charging", "Full")
+        return _read(os.path.join(node, "status")) in ("Charging", "Full") or plugged(base)
     return False
+
+
+def plugged(base="/sys/class/power_supply"):
+    try:
+        nodes = os.listdir(base)
+    except OSError:
+        return False
+    return any(_read(os.path.join(base, n, "type")) in ("USB", "Mains") and _read(os.path.join(base, n, "online")) == "1" for n in nodes)
 
 
 def snapshot():

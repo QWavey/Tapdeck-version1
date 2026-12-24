@@ -17,6 +17,11 @@ from .terminal import home_folder
 
 try:
     import pyte
+    if not hasattr(pyte.Stream, "_send_to_parser"):      # Kali's and Debian's 0.8.0: Stream.feed needs it. Without it, window titles are printed as text
+        import sys
+        for _name in [n for n in sys.modules if n == "pyte" or n.startswith("pyte.")]:
+            del sys.modules[_name]
+        raise ImportError("this pyte is too old")
 except ImportError:
     # Not installed system-wide: use the copy Tapdeck ships (tapdeck/_vendor), so the terminal works
     # right after an update without apt. wcwidth gets a small stand-in when it is missing too.
@@ -26,11 +31,12 @@ except ImportError:
         import wcwidth  # noqa: F401
     except ImportError:
         _sys.path.append(os.path.join(_vendor, "wcwidth_shim"))
-    _sys.path.append(_vendor)                    # appended: a system copy always wins
+    _sys.path.insert(0, _vendor)
     try:
         import pyte
     except ImportError:
         pyte = None
+    _sys.path.remove(_vendor)
 mo = pyte.modes if pyte else None
 
 HISTORY = 2000
@@ -347,7 +353,7 @@ def _wide(data):
 
 
 # one whole control sequence (private mark, numbers, intermediate, command), or a device string to skip
-_SEQ = re.compile(r"\x1b(?:\[([<=>?]?)([0-9;:]*)([ -/]*)([@-~])|[PX^_][^\x00-\x1f]*(?:\x1b\\|\x07))")
+_SEQ = re.compile(r"\x1b(?:\[([<=>?]?)([0-9;:]*)([ -/]*)([@-~])|[PX^_][^\x00-\x1f]*(?:\x1b\\|\x07)|[=>])")       # ESC= and ESC>: the number keys. Some pyte draws the "="
 # the beginning of one, cut off at the end of a chunk
 _CUT = re.compile(r"\x1b(?:\[[<=>?]?[0-9;:]*[ -/]*|[PX^_][^\x00-\x1f]{0,4096}\x1b?)?\Z")
 

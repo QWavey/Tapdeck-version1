@@ -4,6 +4,7 @@ import functools
 import glob
 import json
 import os
+import socket
 
 SCREEN_FILE = "/etc/ptos/screen.json"
 KEYS = (16, 30, 44, 28, 57)          # Q, A, Z, Enter, Space: only a real keyboard has all of them
@@ -22,6 +23,24 @@ def _read(path, most=4096):
 def ptos():
     """PocketTerm OS: Openbox without bars, and nothing else that belongs to a desktop."""
     return "PTOS" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper().split(":")
+
+
+def in_front():
+    """The class of the window that has the keyboard, small letters. PocketTerm OS writes it down at every change; "" anywhere else."""
+    return _read(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "ptos-front")).lower()
+
+
+def buzz(ms=None):
+    """A short vibration, when the system has a helper for it (PocketTerm OS: a socket that takes the length in milliseconds, or a space for
+    the length the user chose). Never waits, never fails."""
+    if not ptos():
+        return
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.setblocking(False)
+            s.sendto(str(ms or " ").encode(), os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "ptos-buzz"))
+    except (OSError, AttributeError):
+        pass
 
 
 @functools.lru_cache(maxsize=None)

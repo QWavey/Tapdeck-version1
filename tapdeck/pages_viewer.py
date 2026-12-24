@@ -305,6 +305,7 @@ class ViewerPage:
         cv = tk.Canvas(self.box, bg=p["bg"], highlightthickness=0)
         cv.pack(fill="both", expand=True)
         self.img_cv, self.zoomed = cv, False
+        cv.captures_side = True
         cv.bind("<Configure>", lambda e: self._place_image())
         # tap: full size / fit; drag (when full size): move the picture around
         drag = {"x": 0, "y": 0, "moved": False}

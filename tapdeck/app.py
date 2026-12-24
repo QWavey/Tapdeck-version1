@@ -11,7 +11,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
-from . import anim, appicons, bt, catalog, device, monitor, net, privileged, screen, session, switcher, sysinfo, windows
+from . import anim, appicons, bt, catalog, device, monitor, net, privileged, screen, session, smooth, switcher, sysinfo, windows
 from .pages_main import MainPages
 from .keynav import type_into
 from .settings import TEXT_SCALE, Settings
@@ -57,10 +57,13 @@ class Tapdeck(MainPages):
         self.runs = []           # what was started from forms, newest last (pages_run.py)
         self._setup_backends()
         root.title(APP_NAME + (" (preview)" if self.preview else ""))
-        root.minsize(480, 360)
+        root.minsize(320, 320)
         self._geometry()
+        # on a phone every part keeps its picture, so that panels and pages move in one piece (smooth.py). A Raspberry Pi has no memory to spare for that
+        self.smooth = self.phone and not self.preview and smooth.switch_on(root)
         Pressable.gestures = Gestures(root)
         Pressable.gestures.rise = (lambda w: f"{w}.".startswith(f"{self.nav}."), self.open_windows)
+        Pressable.gestures.turn = self.turn_page
         root.bind("<Delete>", lambda e: switcher.on_delete(self))
         root.bind("<FocusIn>", self._windows_asked, add="+")
         # Esc: a page may use it first (clear the Files filter / viewer search), otherwise Back
@@ -94,7 +97,7 @@ class Tapdeck(MainPages):
         from .keynav import KeyNav
         self.keynav = KeyNav(self)
         from . import sound
-        Pressable.tap_hook = self.click_sound
+        Pressable.tap_hook = lambda kind: (device.buzz(), self.click_sound(kind))
         from . import terminal as _term
         _term.LAUNCH_HOOKS.append(lambda: self.call_soon(self.step_aside))
         root.bind("<FocusIn>", self._regain_top, add="+")
@@ -554,6 +557,28 @@ class Tapdeck(MainPages):
         finally:
             self._pending_dir = None          # e.g. the terminal opened outside Tapdeck: no page change
 
+    def turn_page(self, way, rim):
+        """A swipe sideways. From the edge: Back, as on other phones. In the middle: the page beside this one in the bottom bar
+        (on a page further down, to the right is Back)."""
+        if self.cover.open() or not self.stack:
+            return
+        here = {"home": "home", "search": "search", "terminal": "term", "system": "sys"}.get(self.stack[-1][0])
+        if rim:
+            if self.overlay is not None or here != "home":           # (the vibration comes from the system there, with its arrow)
+                self.back()
+            return
+        if self.overlay is not None:
+            return
+        if here is None:
+            if way > 0:
+                device.buzz()
+                self.back()
+            return
+        i = self.NAV_ORDER.index(here) - way
+        if 1 <= i < len(self.NAV_ORDER):
+            device.buzz()
+            self._nav_btns[self.NAV_ORDER[i]].command()
+
     def _build_nav(self, active):
         """Built once; later calls only move the highlight (rebuilding it flickered on every tap)."""
         self._nav_active = active
@@ -675,15 +700,18 @@ class Tapdeck(MainPages):
         right = w - 30
         bat = st.get("battery")
         if bat is not None:                     # battery in the right corner: icon + percent
-            col = "#f0524f" if bat <= 15 else (p["acc"] if st.get("charging") else p["fg"])
+            col = "#f0524f" if bat <= 15 else "#f2a200" if bat <= 35 else "#e8d44d" if bat <= 60 else "#4fd08a"
+            on = st.get("charging")
             tw = self.root.tk.call("font", "measure", self.f_status, f"{bat}%")
             c.create_text(right, y, text=f"{bat}%", anchor="e", fill=col, font=self.f_status)
             bx = right - tw - 30
-            c.create_rectangle(bx, y - 7, bx + 22, y + 7, outline=col, width=2)
-            c.create_rectangle(bx + 22, y - 3, bx + 25, y + 3, fill=col, outline="")
-            c.create_rectangle(bx + 3, y - 4, bx + 3 + max(1, round(16 * bat / 100)), y + 4, fill=col, outline="")
-            if st.get("charging"):
-                c.create_line(bx + 13, y - 6, bx + 9, y, bx + 14, y, bx + 10, y + 6, fill=p["bar"], width=2)
+            c.create_rectangle(bx, y - 7, bx + 22, y + 7, outline=p["fg"], width=2)
+            c.create_rectangle(bx + 22, y - 3, bx + 25, y + 3, fill=p["fg"], outline="")
+            # charging: green, with a lighter green bolt that stands out from it
+            c.create_rectangle(bx + 3, y - 4, bx + 3 + (16 if on else max(1, round(16 * bat / 100))), y + 4, fill="#1f8f49" if on else col, outline="")
+            if on:
+                bolt = (bx + 13, y - 9, bx + 6.5, y + 1.5, bx + 10.5, y + 1.5, bx + 9, y + 9, bx + 15.5, y - 1.5, bx + 11.5, y - 1.5)
+                c.create_polygon(*bolt, fill="#63f59a", outline=p["bar"], width=1)
             right = bx - 12
         def wide():
             return self.root.tk.call("font", "measure", self.f_status, "   ".join(parts)) > right - left
@@ -829,6 +857,8 @@ class Tapdeck(MainPages):
         # between them moves: moving pages have to paint every button anew in every step, and half painted
         # buttons were what you saw.
         w, h = self.stage.winfo_width(), self.stage.winfo_height()
+        if self.smooth:
+            return self._slide_whole(old, new, direction, w)
         part, whole = (old, new) if direction > 0 else (new, old)       # the one whose right side is cut off
         part.place_configure(relwidth=0, relheight=0, width=w, height=h)
         tk.Misc.tkraise(part.master)
@@ -861,6 +891,35 @@ class Tapdeck(MainPages):
         Pressable.leaving = str(old)          # its buttons don't act any more (a double tap)
         self._slide = (anim.Animation(new, SLIDE_MS, step, done=lambda: (done(), self.repaint()),
                                       ease=anim.ease_out), end)
+
+    def _slide_whole(self, old, new, direction, w):
+        """As on a phone: the new page comes in from the side of its button, over the old one, which gives way a little"""
+        if not getattr(self.stage, "_kept", False):
+            smooth.part(self.stage)
+            self.stage._kept = True
+        new.master.place_configure(x=direction * w)
+        tk.Misc.tkraise(new.master)
+        self.stage.update()                   # drawn once, still beside the screen
+
+        def step(t):
+            if new.winfo_exists() and old.winfo_exists():
+                new.master.place_configure(x=round(direction * w * (1 - t)))
+                old.master.place_configure(x=round(-direction * w * 0.25 * t))
+
+        def end():
+            Pressable.leaving = None
+            if new.winfo_exists():
+                new.master.place_configure(x=0)
+            if old.winfo_exists():
+                old.master.destroy()
+
+        def done():
+            self._slide, self.sliding_in = None, False
+            end()
+            for fn in self.after_slide:
+                fn()
+        Pressable.leaving = str(old)
+        self._slide = (anim.Animation(new, 230, step, done=done, ease=anim.ease_out), end)
 
     def home(self):
         self.go("home", reset=True, direction=-1 if len(self.stack) > 1 else 0)
