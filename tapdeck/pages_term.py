@@ -190,6 +190,7 @@ class TerminalPage:
 
     def _switch(self, i):
         self._sel = None                         # a marking belongs to the tab it was made in
+        self._find_end()
         self._paste_btn_hide()
         self._show_mark()
         self.app.term_cur = i
@@ -209,7 +210,7 @@ class TerminalPage:
             acts.append(("Open this in the desktop's terminal", "normal", lambda: a.open_external(s.title, s.command)))
         acts += [("Paste", "normal", self._paste), ("Copy visible text", "normal", self._copy),
                  ("Save output to a file", "normal", self._save),
-                 ("Saved commands", "normal", self._snippets),
+                 ("Find in the output", "normal", self._find), ("Saved commands", "normal", self._snippets),
                  ("Bigger text", "normal", lambda: self._font(+2)), ("Smaller text", "normal", lambda: self._font(-2))]
         req = getattr(s, "missing", None)        # the offer whose banner is gone
         if req and req.items:                    # (what is installed is taken out of them)
@@ -437,7 +438,7 @@ class TerminalPage:
         return "break"
 
     def _shortcut(self, key, ctrl, s):
-        """What terminals keep for themselves: Ctrl+Shift+C / V, Shift+Insert, Shift+PgUp / PgDn. And ours: Shift+Esc = back,
+        """What terminals keep for themselves: Ctrl+Shift+C / V, Shift+Insert, Shift+PgUp / PgDn, Ctrl+Shift+F = find (G: the next one). And ours: Shift+Esc = back,
         Ctrl+Shift+M = the menu."""
         if ctrl and key in ("V", "v") or not ctrl and key in ("Insert", "KP_Insert"):
             self._paste()
@@ -448,6 +449,10 @@ class TerminalPage:
             self._idle = 0
         elif not ctrl and key == "Escape":       # the only key that leads out of here: all others are for the program
             self.app.root.after_idle(self.app.back)
+        elif ctrl and key in ("F", "f"):
+            self._find()
+        elif ctrl and key in ("G", "g") and self._found:
+            self._find_next(-1)
         elif ctrl and key in ("M", "m") and hasattr(self, "_more"):
             self._more()
         else:
@@ -510,6 +515,7 @@ class TerminalPage:
 
     def _press(self, e):
         self._y0, self._ystart, self._moved, self._acc = e.y, e.y, False, 0
+        self._rolling, self._way = None, []      # (a finger on it stops it)
         self._xstart = e.x
         self._early = time.monotonic() < self._armed
         # force: also takes the keyboard back from the desktop if it moved there (a tap on the
@@ -531,8 +537,10 @@ class TerminalPage:
         rows = getattr(self, "_rows", None) or []
         return [cell[0] for cell in rows[r]] if r < len(rows) and rows[r] else []
 
+    _sel_found = False                           # the marking is what "Find" shows
+
     def _start_mark(self, cell):
-        self._hold_job = None
+        self._hold_job, self._sel_found = None, False
         if not self.canvas.winfo_exists():
             return                               # the page was left meanwhile
         # mark the whole word under the finger at once, so you see the hold worked; on empty space: Paste
@@ -583,7 +591,7 @@ class TerminalPage:
             b = c2 if r == r2 else cols - 1
             c.create_rectangle(4 + a * self.cw, 3 + r * self.ch, 4 + (b + 1) * self.cw, 3 + (r + 1) * self.ch,
                                fill=self.app.pal["acc"], outline="", stipple="gray50", tags="selbox")
-        self._copy_mark_btn(True)
+        self._copy_mark_btn(not self._sel_found)
 
     def _copy_mark_btn(self, show):
         """Copy and Replace, in the corner away from the marking."""
@@ -685,15 +693,53 @@ class TerminalPage:
             self._hold_job = None
         if self._y0 is None:
             return
-        dy = e.y - self._y0
+        self._acc += e.y - self._y0
         self._y0 = e.y
-        self._acc += dy
-        if abs(self._acc) > self.ch * 3:
-            s = self.session()
-            if s:
-                s.scroll(-1 if self._acc > 0 else 1)
-            self._acc = 0
-            self._moved = True
+        self._way = [*self._way[-5:], (time.monotonic(), e.y)]
+        if not self._moved and abs(self._acc) < 12:
+            return                               # (a finger is never perfectly still)
+        self._moved = True
+        self._roll()
+
+    def _roll(self):
+        """The lines go with the finger. In a full-screen program (less, man, nano) it is the arrow keys, as with a mouse wheel in other
+        terminals. False: there is nothing more in that direction"""
+        n, s = int(self._acc / self.ch), self.session()
+        if not n or s is None:
+            return True
+        self._acc -= n * self.ch
+        if s.screen.main is not None:
+            if s.alive:
+                s.write(term.key_bytes("Up" if n > 0 else "Down", "", app_cursor=s.app_cursor()) * min(abs(n), 20))
+                self._wake()
+            return False
+        moved = s.scroll_lines(n)
+        if moved:
+            self._idle = 0
+            self.look_now()
+        return moved == n
+
+    def _fling(self):
+        """Let go while moving: it rolls on and slows down."""
+        way = [p for p in self._way if time.monotonic() - p[0] < 0.12]
+        s = self.session()
+        if len(way) < 2 or way[-1][0] <= way[0][0] or s is None or s.screen.main is not None:
+            return
+        v = (way[-1][1] - way[0][1]) / (way[-1][0] - way[0][0])                    # px in a second
+        if abs(v) < 250:
+            return
+        me = self._rolling = object()
+        v, last = max(-6000, min(6000, v)), time.monotonic()
+
+        def step(v, last):
+            if self._rolling is not me or not self.canvas.winfo_exists() or self.app._page_token is not self.token or self.session() is not s:
+                return
+            now = time.monotonic()
+            self._acc += v * min(.1, now - last)
+            v *= .05 ** min(.1, now - last)      # (a second later a twentieth is left)
+            if self._roll() and abs(v) > 60:
+                self.app.root.after(30, step, v, now)
+        self.app.root.after(30, step, v, last)
 
     def _release(self, e):
         if getattr(self, "_hold_job", None):
@@ -706,6 +752,12 @@ class TerminalPage:
             self._sel = None                        # a tap clears the marking
             self._show_mark()
         s = self.session()
+        if self._moved:
+            self._fling()
+        elif self._newest and s is not None and s.screen.back and e.x > self._newest[0] and e.y > self._newest[1]:
+            s.to_live()
+            self.look_now()
+            return
         if not self._moved and s is not None and not s.alive and not self._early:
             self._ended_tap(e)
 
@@ -861,10 +913,105 @@ class TerminalPage:
             px, py = ox + cx * self.cw, oy + cy * self.ch
             c.create_rectangle(px, py, px + self.cw, py + self.ch, fill=TFG, outline="", stipple="gray50", tags="cursor")
         if not at_bottom:
-            c.create_text(c.winfo_width() - 8, 6, text="scrolled back · drag down", anchor="ne",
-                          fill=self.app.pal["acc"], font=self.app.f_small, tags="overlay")
+            self._newest_btn(0 if s.alive else self.bar_low)
         if not s.alive:
             self._ended_bar(s)
+
+    bar_low = 56                                 # px: the bar once the program has ended
+    _newest = _rolling = None
+    _way = ()
+
+    def _newest_btn(self, low):
+        """Scrolled back: a tap leads to the newest line."""
+        c, p = self.canvas, self.app.pal
+        w, y = c.winfo_width(), c.winfo_height() - low - 48
+        x = c.bbox(c.create_text(w - 24, y + 19, text="Newest", anchor="e", fill=p["fg"], font=self.app.f_small, tags=("overlay", "newest")))[0] - 34
+        wide = w - 10 - x
+        c.create_line(x + 19, y + 19, x + wide - 19, y + 19, width=38, capstyle="round", fill=p["tile2"], tags="overlay")
+        c.create_line(x + 16, y + 17, x + 21, y + 22, x + 26, y + 17, width=2.4, capstyle="round", joinstyle="round", fill=p["acc"], tags="overlay")
+        c.tag_raise("newest")
+        self._newest = x - 8, y - 8
+
+    # ---------------- find
+    _found = None                                # (what, the line and column of the hit that is shown, the box with the buttons)
+
+    def _find(self):
+        a, s = self.app, self.session()
+        if s is None:
+            return
+
+        def go(text, dlg):
+            dlg.close()
+            self._grab_keys()
+            if text:
+                self._find_end()
+                self._found = [text, None, None]
+                self._find_next(-1)
+        a.ask_text("Find in the output", "Also in what has scrolled away", on_submit=go, ok_label="Find", initial=self._found[0] if self._found else a.__dict__.get("_term_find", ""))
+
+    def _find_next(self, way):
+        """way -1: further up, 1: further down. The newest one comes first."""
+        a, s = self.app, self.session()
+        if s is None or not self._found:
+            return
+        text, now, _ = self._found
+        a._term_find = text
+        hits = term.find_text(s.screen, text, s.lock)
+        if not hits:
+            self._find_end()
+            a.toast(f"“{text[:24]}” is not in the output" + (" of this program's page" if s.screen.main is not None else ""))
+            return
+        with s.lock:
+            screen = s.screen
+            old = 0 if screen.main is not None else len(screen.history)
+            rows = [*list(screen.history)[len(screen.history) - old:], *(screen.buffer[y] for y in range(screen.lines))]
+            hits = [((r1 - len(screen.history) + old, c1), (r2 - len(screen.history) + old, c2)) for (r1, c1), (r2, c2) in hits]
+            hits = [h for h in hits if h[0][0] >= 0]
+            at = next((i for i, h in enumerate(hits) if now and rows[h[0][0]] is now[0] and h[0][1] == now[1]), None)
+            at = (len(hits) - 1 if at is None else (at + way) % len(hits)) if hits else None
+            if at is not None:
+                (r1, c1), (r2, c2) = hits[at]
+                self._found[1] = rows[r1], c1
+                top = max(0, min(old, r1 - screen.lines // 3))
+                screen.back, screen.held = old - top, screen.held and "back"
+                s.dirty = True
+        if at is None:
+            self._find_end()
+            return
+        self._sel, self._rows = None, None       # (all rows anew, then the marking on them)
+        self._show_mark()
+        self._draw(s)
+        last = (screen.lines - 1, screen.columns - 1)
+        self._sel, self._sel_found = ((r1 - top, min(c1, last[1])), min((r2 - top, min(c2, last[1])), last)), True
+        self._show_mark()
+        self._find_box(f"{at + 1} of {len(hits)}")
+
+    def _find_box(self, text):
+        box = self._found[2]
+        if box is None or not box.winfo_exists():
+            p = self.app.pal
+            box = self._found[2] = tk.Frame(self.canvas.master, bg=p["line"], padx=2, pady=2)
+            for icon, title, fn in (("up", "Further up", lambda: self._find_next(-1)), ("down", "Further down", lambda: self._find_next(1))):
+                b = Button(box, p, {"up": "▲", "down": "▼"}[icon], font=self.app.f_small, height=46, width=52, bg=p["line"], command=fn)
+                b.title = title
+                b.pack(side="left", padx=1)
+            box.say = tk.Label(box, bg=p["line"], fg=p["fg"], font=self.app.f_small, padx=8)
+            box.say.pack(side="left")
+            b = Button(box, p, "✕", font=self.app.f_small, height=46, width=46, bg=p["line"], command=self._find_end)
+            b.title = "Close"
+            b.pack(side="left", padx=1)
+            box.place(in_=self.canvas, x=8, rely=1.0, y=-8, anchor="sw")
+        box.say.configure(text=text)
+        tk.Misc.tkraise(box)
+
+    def _find_end(self):
+        found, self._found = self._found, None
+        if found and found[2] is not None and found[2].winfo_exists():
+            found[2].destroy()
+        if self._sel_found and getattr(self, "_sel", None):
+            self._sel = None
+            self._show_mark()
+        self._grab_keys()
 
     def _odd(self, char, bold):
         """Does the font draw this character wider or narrower than its cells (Chinese, emoji, many symbols)?"""

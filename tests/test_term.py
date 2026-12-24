@@ -1,7 +1,9 @@
 """Tapdeck terminal: key translation always; screen behaviour when pyte is installed."""
 import os
 import sys
+import time
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tapdeck import term  # noqa: E402
@@ -247,6 +249,13 @@ class EmulatorTests(unittest.TestCase):
         self.feed(b"hello world")
         s.next_page()
         self.assertEqual(shown(s)[-1], "hello world")
+
+    def test_find_text(self):
+        s = self.make("One 漢字 x\r\n".encode() + b"abcdefghij" * 3 + b"\r\none", cols=20)
+        self.assertEqual(term.find_text(s, "ONE"), [((0, 0), (0, 2)), ((3, 0), (3, 2))])
+        self.assertEqual(term.find_text(s, "漢字"), [((0, 4), (0, 7))])
+        self.assertEqual(term.find_text(s, "jabc"), [((1, 9), (1, 12)), ((1, 19), (2, 2))], "over the end of a row")
+        self.assertEqual((term.find_text(s, ""), term.find_text(s, "zz")), ([], []))
 
     def test_long_lines_go_on_in_the_next_row(self):
         text = "漢 " + "abcdefgh" * 5
@@ -626,6 +635,108 @@ class PageTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.app.shutdown()
         cls.cfg.cleanup()
+
+    def filled(self, lines=60):
+        """The terminal page, with numbered lines in it."""
+        self.app.open_terminal()
+        self.pump(0.4)
+        page = self.app.current_page
+        s = page.session()
+        s.screen.reset()
+        s.screen.history.clear()
+        s.screen.back = 0
+        term._stream(s.screen).feed(b"".join(b"line %d end\r\n" % i for i in range(lines)) + b"$ ")
+        s.dirty = True
+        page._draw(s)
+        return page, s
+
+    def test_the_lines_go_with_the_finger(self):
+        from types import SimpleNamespace as NS
+        page, s = self.filled()
+        top = lambda: "".join(c.data for _, c in sorted(s.screen.view()[0].items())).strip()  # noqa: E731
+        at = lambda y: NS(x=60, y=y)  # noqa: E731
+        n = len(s.screen.history)
+        page._press(at(50))
+        page._drag(at(58))
+        self.assertEqual(s.screen.back, 0, "a tap that shakes is no drag")
+        for y in range(58, 51 + 5 * page.ch, 4):
+            page._drag(at(y))
+        page._drag(at(51 + 5 * page.ch))
+        self.assertEqual((s.screen.back, top()), (5, f"line {n - 5} end"))
+        page._drag(at(49 + 2 * page.ch))
+        self.assertEqual(s.screen.back, 2, "and back again")
+        time.sleep(0.15)
+        page._release(at(49 + 2 * page.ch))
+        self.pump(0.2)
+        self.assertEqual(s.screen.back, 2, "it was at rest: no rolling on")
+        self.assertTrue(page.canvas.find_withtag("overlay"))
+        spot = NS(x=page.canvas.winfo_width() - 40, y=page.canvas.winfo_height() - 25)
+        page._press(spot)
+        page._release(spot)
+        self.assertEqual(s.screen.back, 0, "Newest")
+
+    def test_it_rolls_on_and_a_finger_stops_it(self):
+        from types import SimpleNamespace as NS
+        page, s = self.filled(400)
+        page._press(NS(x=60, y=40))
+        for y in range(40, 200, 20):
+            time.sleep(0.01)
+            page._drag(NS(x=60, y=y))
+        was = s.screen.back
+        page._release(NS(x=60, y=180))
+        self.pump(0.3)
+        self.assertGreater(s.screen.back, was + 2)
+        page._press(NS(x=60, y=40))
+        was = s.screen.back
+        self.pump(0.2)
+        self.assertEqual(s.screen.back, was)
+        page._release(NS(x=60, y=40))
+        page._press(NS(x=60, y=200))
+        for y in range(200, 0, -40):             # back down to the newest line, not further
+            time.sleep(0.01)
+            page._drag(NS(x=60, y=y))
+        page._release(NS(x=60, y=40))
+        self.pump(1.2)
+        self.assertEqual(s.screen.back, 0)
+
+    def test_a_program_gets_the_arrow_keys(self):
+        from types import SimpleNamespace as NS
+        page, s = self.filled()
+        term._stream(s.screen).feed(b"\x1b[?1049h\x1b[?1hman page")
+        sent = []
+        with unittest.mock.patch.object(s, "write", sent.append), unittest.mock.patch.object(s, "app_cursor", lambda: True, create=True):
+            page._press(NS(x=60, y=40))
+            page._drag(NS(x=60, y=40 + 3 * page.ch + 1))
+            page._drag(NS(x=60, y=40 + 2 * page.ch))
+            page._release(NS(x=60, y=40 + 2 * page.ch))
+        self.assertEqual(sent, [b"\x1bOA" * 3, b"\x1bOB"])
+        term._stream(s.screen).feed(b"\x1b[?1049l")
+
+    def test_find_in_the_output(self):
+        page, s = self.filled()
+        a = self.app
+        page._find()
+        self.pump(0.2)
+        a.close_overlay(animate=False)
+        page._found = ["LINE 1", None, None]
+        page._find_next(-1)                      # line 1, 10 to 19: the newest first
+        where = lambda: ("".join(page._drawn(page._sel[0][0])).strip(), page._sel[0][1], page._sel[1][1], page._found[2].say.cget("text"))  # noqa: E731
+        self.assertEqual(where(), ("line 19 end", 0, 5, "11 of 11"))
+        self.assertGreater(s.screen.back, 0)
+        self.assertFalse(getattr(page, "_mark_btn", None) and page._mark_btn.winfo_ismapped(), "no Copy for that")
+        page._find_next(-1)
+        self.assertEqual(where()[0], "line 18 end")
+        page._find_next(1)
+        page._find_next(1)
+        self.assertEqual(where()[::3], ("line 1 end", "1 of 11"), "and around")
+        self.pump(0.3)
+        self.assertEqual(where()[0], "line 1 end", "the marking stays")
+        page._find_end()
+        self.assertIsNone(page._sel)
+        page._found = ["nowhere", None, None]
+        page._find_next(-1)
+        self.assertIsNone(page._found)
+        self.assertEqual(self.errors, [])
 
     def test_shortcuts_of_every_terminal(self):
         from types import SimpleNamespace as NS

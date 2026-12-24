@@ -84,6 +84,14 @@ class Screen(pyte.Screen if pyte else object):
         self.back = max(0, self.back - (self.lines + 1) // 2)
         self.held = self.held and "back"
 
+    def scroll_lines(self, n):
+        """n lines back (below 0: towards the newest). How many it really were"""
+        if self.main is not None:
+            return 0
+        was, self.back = self.back, max(0, min(self.back + n, len(self.history)))
+        self.held = self.held and "back"
+        return self.back - was
+
     def hold_view(self, on):
         """Keep showing the same lines while text is marked, even when a program prints more. Afterwards the
         view is live again, unless you had scrolled back."""
@@ -558,6 +566,35 @@ def screen_text(screen, lock=None):
     return "\n".join(lines) + "\n"
 
 
+def find_text(screen, text, lock=None):
+    """Where a text stands, old lines included: [((row, column), (row, column))], both ends included, rows counted from the oldest line.
+    Capitals make no difference, and a line that goes on in the next row is one line."""
+    import contextlib
+    want, out = text.lower(), []
+    if not want:
+        return out
+    with (lock or contextlib.nullcontext()):
+        rows = [*screen.history, *(screen.buffer[y] for y in range(screen.lines))]
+        line, at = [], []                        # its letters, and the cell of each
+        for r, row in enumerate(rows):
+            goes_on = getattr(row, "wrapped", 0)
+            for x in range(goes_on or max(row, default=-1) + 1):
+                for ch in row[x].data.lower():
+                    line.append(ch)
+                    at.append((r, x))
+            if goes_on and r + 1 < len(rows):
+                continue
+            whole, i = "".join(line), 0
+            while (i := whole.find(want, i)) >= 0:
+                end = at[i + len(want) - 1]
+                if _wide(rows[end[0]][end[1]].data):
+                    end = end[0], end[1] + 1
+                out.append((at[i], end))
+                i += len(want)
+            line, at = [], []
+    return out
+
+
 def _which(name):
     import shutil
     return shutil.which(name)
@@ -591,6 +628,12 @@ class _View:
             else:
                 self.screen.next_page()
             self.dirty = True
+
+    def scroll_lines(self, n):
+        with self.lock:
+            moved = self.screen.scroll_lines(n)
+            self.dirty = self.dirty or bool(moved)
+        return moved
 
     def hold_view(self, on):
         with self.lock:

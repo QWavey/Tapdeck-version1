@@ -3,9 +3,11 @@
 Everything here is sample data held in memory. Nothing on the machine is changed:
 no Wi-Fi, Bluetooth, apt or sudo calls are made. The status bar shows PREVIEW.
 """
+import atexit
 import math
 import os
 import re
+import shutil
 import time
 from dataclasses import replace
 
@@ -425,6 +427,7 @@ class PreviewFiles:
         from . import files as real
         self.real = real
         self.root = tempfile.mkdtemp(prefix="tapdeck-preview-")
+        atexit.register(self.stop)               # (4 MB, and the tests open hundreds of previews)
         tree = {"Downloads/kali-2025.4-rpi.img.xz": 2_400_000, "Downloads/notes.txt": 420,
                 "Documents/setup-log.txt": 5_120, "Documents/wifi-survey.csv": 18_000,
                 "Pictures/Screenshots/tapdeck-20261218-1830.png": 48_000, "captures/home-net.pcapng": 1_900_000,
@@ -442,6 +445,10 @@ class PreviewFiles:
         with open(os.path.join(self.root, "scripts", "backup.sh"), "w", encoding="utf-8") as fh:
             fh.write("#!/bin/sh\n# copy captures to the USB stick\ncp -r ~/captures /media/USB-STICK/\necho done\n")
         _write_png(os.path.join(self.root, "Pictures", "Screenshots", "tapdeck-20261218-1830.png"), 320, 200)
+
+    def stop(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+        atexit.unregister(self.stop)
 
     def home(self):
         return self.root

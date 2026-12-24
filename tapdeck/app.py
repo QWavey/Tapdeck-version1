@@ -852,7 +852,9 @@ class Tapdeck(MainPages):
                 page.stop()                       # e.g. a song playing in the file viewer
             except Exception:
                 pass
-        if not self.preview:
+        if self.preview:
+            self.files_backend.stop()
+        else:
             from . import files
             if hasattr(files, "stop_copies"):
                 files.stop_copies()                # a copy still running: its half file goes, the original stays

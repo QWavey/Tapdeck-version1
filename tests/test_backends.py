@@ -868,6 +868,17 @@ class VersionCompareTests(unittest.TestCase):
         self.assertTrue(is_newer("v2.0", "1.12.17"))
 
 
+class PreviewFilesTests(unittest.TestCase):
+    def test_nothing_is_left_behind(self):
+        import subprocess
+        import sys
+        code = "from tapdeck import preview; a, b = preview.PreviewFiles(), preview.PreviewFiles(); a.stop(); print(a.root); print(b.root)"
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=root)
+        folders = got.stdout.split()
+        self.assertEqual((len(folders), [os.path.exists(f) for f in folders]), (2, [False, False]), got.stderr)
+
+
 class KaliMenuTests(unittest.TestCase):
     def test_group_and_links(self):
         import tempfile

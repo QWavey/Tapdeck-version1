@@ -33,7 +33,7 @@ class BarButton(Pressable):
 
 
 class RunPage(TerminalPage):
-    sets_size = False
+    sets_size, bar_low = False, 0
 
     def __init__(self, app, run):
         self.run = run
