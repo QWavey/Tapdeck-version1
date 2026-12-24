@@ -66,18 +66,21 @@ class Way:
         pass
 
 
-def build_nav(app, style, commands):
-    """The small bar below pages that are no launcher page. {key: what it does} for the swipes"""
-    nav, p = app.nav, app.pal
-    nav.configure(bg=p["bg"])
+def build_edge(app, strip, style):
+    """The line or the three buttons below a page that is no launcher page"""
+    p = app.pal
     if style == "line":
-        NavLine(nav, app).pack(fill="both", expand=True)
-    else:
-        row = tk.Frame(nav, bg=p["bg"])
-        row.place(x=0, y=0, relwidth=1, height=KEYS_H)
-        for i, (icon, title) in enumerate(KEYS):
-            NavKey(row, app, icon, title).pack(side="left", fill="both", expand=True)
-    return {k: Way(nav, c) for k, c in commands.items()}
+        NavLine(strip, app).pack(fill="both", expand=True)
+        return
+    row = tk.Frame(strip, bg=p["bg"])
+    row.place(x=0, y=0, relwidth=1, height=KEYS_H)
+    for icon, title in KEYS:
+        NavKey(row, app, icon, title).pack(side="left", fill="both", expand=True)
+
+
+def build_nav(app, commands):
+    """{key: what it does} for the swipes"""
+    return {k: Way(app.nav, c) for k, c in commands.items()}
 
 
 KEYS_H, LINE_H = 56, 30

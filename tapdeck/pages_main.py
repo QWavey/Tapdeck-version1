@@ -5,12 +5,13 @@ import sys
 import tkinter as tk
 
 # (the first page waits for everything that is imported here: the other pages import what they need themselves)
-from . import anim, catalog, device, terminal
+from . import anim, catalog, device, smooth, terminal
+from . import ui as _ui
 from . import files as files_mod
 from .formstart import FormMixin
 from .pages_missing import MissingMixin
 from .launchers import LauncherMixin
-from .settings import ACCENTS, THEMES
+from .settings import ACCENTS, LOOKS, THEMES
 from .keynav import type_into
 from .ui import Button, Expander, Row, ScrollArea, Segmented, Swatches, SwitchRow, Tile, \
     draw_icon, round_rect, Pressable
@@ -106,14 +107,53 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         mostly wants to be asked something first: always its page."""
         o = self.app_opts(app)
         if self.phone and not app.terminal and not o["root"] and not o["hold"]:
+            self.opening(app)
             self.launch(app)
         else:
             self.go("app", app_id=app.id)
 
+    _opening = None
+
+    def opening(self, app):
+        """As on other phones: a page with the app's icon rises with the tap, the app's window comes over it when it is ready. It goes down
+        again when you are back, or with a tap."""
+        self.opened()
+        if not self.smooth or not anim.ENABLED or app.terminal:
+            return
+        os.environ["PTOS_OPENING"] = "1"          # PocketTerm OS' own pages come sideways by themselves: not when this page is there already
+        p, w, h = self.pal, self.root.winfo_width(), self.root.winfo_height()
+        self._opening = f = tk.Frame(self.root, bg=p["bg"])
+        c = tk.Canvas(f, bg=p["bg"], highlightthickness=0, bd=0)
+        c.place(x=0, y=0, relwidth=1, relheight=1)
+        mid, size = h * .42, 124
+        round_rect(c, w / 2 - size / 2, mid - size / 2, w / 2 + size / 2, mid + size / 2, size / 2 / _ui.ROUND, fill=p["tile"], outline="")
+        c.create_text(w / 2, mid, text=app.name[:1].upper(), fill=p["ink"], font=(self.f_body[0], -52, "bold"), tags="letter")
+        c.create_text(w / 2, mid + size / 2 + 34, text=app.name, fill=p["fg"], font=self.f_title, width=w - 60, justify="center")
+        keep = {}
+
+        def ready(pic):
+            keep["pic"] = pic
+            c.delete("letter")
+            c.create_image(w / 2, mid, image=pic)
+        c.kept = keep
+        self.icons.show(c, app.icon, 74, ready)
+        c.bind("<ButtonRelease-1>", lambda e: self.opened())
+        f.place(x=0, y=h, relwidth=1, relheight=1)
+        tk.Misc.tkraise(f)
+        f.update_idletasks()
+        smooth.Glide(self.root, [(f, 0, h, 0, 0)], 220, lambda: f.winfo_exists() and self._opening is f and f.place_configure(y=0))
+        self.root.after(12000, lambda: self._opening is f and not self.is_away() and self.opened())     # no window came
+
+    def opened(self):
+        """That page goes again."""
+        f, self._opening = self._opening, None
+        if f is not None and f.winfo_exists():
+            smooth.Glide(self.root, [(f, 0, 0, 0, self.root.winfo_height())], 190, lambda: f.winfo_exists() and f.destroy(), smooth.away)
+
     def app_menu(self, app):
         fav = app.id in self.s["favourites"]
         self.sheet(app.name, app.comment or app.command(), [
-            ("Open", "primary", lambda: self.launch(app)),
+            ("Open", "primary", lambda: (self.opening(app), self.launch(app))),
             ("Remove from favourites" if fav else "Add to favourites", "normal", lambda: self.toggle_fav(app)),
             ("Details", "normal", lambda: self.go("app", app_id=app.id))]
             + (self.home_acts("app:" + app.id) if self.launcher() else [])
@@ -1205,7 +1245,12 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         Segmented(f, p, [(k, k.capitalize()) for k in THEMES], self.s["theme"], lambda v: self._set("theme", v),
                   font=self.f_bold).pack(fill="x")
         self._section(f, "Accent colour")
-        Swatches(f, p, ACCENTS, self.s["accent"], lambda v: self._set("accent", v), size=52).pack(anchor="w")
+        theirs = LOOKS[self.s["launcher"]]["acc"] if self.s.look_bg() else None        # first the one that goes with the theme
+
+        def pick(v):
+            self.s.set("accent_own", v != "theme")
+            self._set("accent", "yellow" if v == "theme" else v)
+        Swatches(f, p, {**({"theme": theirs} if theirs else {}), **ACCENTS}, "theme" if theirs and not self.s.own_accent() else self.s["accent"], pick, size=52).pack(anchor="w")
         self._section(f, "Text size")
         Segmented(f, p, [("S", "Small"), ("M", "Medium"), ("L", "Large")], self.s["text_size"],
                   lambda v: self._set("text_size", v), font=self.f_bold).pack(fill="x")

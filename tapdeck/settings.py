@@ -10,6 +10,7 @@ def config_file():
 DEFAULTS = {
     "theme": "dark",          # dark | graphite | light | contrast
     "accent": "yellow",
+    "accent_own": False,      # you have picked it. Else each launcher theme has its own one (LOOKS)
     "text_size": "M",          # S | M | L
     "launcher": "tiles",      # home page: tiles | cards | thumb | glass | dots (launchers.py)
     "wallpaper": "",          # a picture behind the launcher themes; "" = the theme's own
@@ -98,10 +99,10 @@ THEMES = {
 
 # the pages of the launcher themes have colours that go with their wallpaper (as long as the theme is a dark one)
 LOOKS = {
-    "cards": {"bg": "#101113", "bar": "#0b0c0d", "tile": "#1e1f23", "tile2": "#2a2b30", "fg": "#f4f2ed", "mut": "#9a9da4", "line": "#33353b"},
-    "thumb": {"bg": "#081418", "bar": "#050e11", "tile": "#12262b", "tile2": "#1b363c", "fg": "#ffffff", "mut": "#9fb4b6", "line": "#234147"},
-    "glass": {"bg": "#101228", "bar": "#0a0c1d", "tile": "#26244a", "tile2": "#343060", "fg": "#ffffff", "mut": "#b0aecb", "line": "#3d3a66"},
-    "dots":  {"bg": "#000000", "bar": "#000000", "tile": "#17181b", "tile2": "#242529", "fg": "#ffffff", "mut": "#9a9a9e", "line": "#2c2d31"},
+    "cards": {"bg": "#101113", "bar": "#0b0c0d", "tile": "#1e1f23", "tile2": "#2a2b30", "fg": "#f4f2ed", "mut": "#9a9da4", "line": "#33353b", "acc": "#f2c200"},
+    "thumb": {"bg": "#081418", "bar": "#050e11", "tile": "#12262b", "tile2": "#1b363c", "fg": "#ffffff", "mut": "#9fb4b6", "line": "#234147", "acc": "#35d0ba"},
+    "glass": {"bg": "#101228", "bar": "#0a0c1d", "tile": "#26244a", "tile2": "#343060", "fg": "#ffffff", "mut": "#b0aecb", "line": "#3d3a66", "acc": "#ffa45c"},
+    "dots":  {"bg": "#000000", "bar": "#000000", "tile": "#17181b", "tile2": "#242529", "fg": "#ffffff", "mut": "#9a9a9e", "line": "#2c2d31", "acc": "#ff5247"},
 }
 
 TEXT_SCALE = {"S": 0.88, "M": 1.0, "L": 1.18}
@@ -206,11 +207,15 @@ class Settings:
         """The page colour of the launcher theme, "" without one"""
         return LOOKS[self.data["launcher"]]["bg"] if self.data["launcher"] in LOOKS and self.data["theme"] in ("dark", "graphite") else ""
 
+    def own_accent(self):
+        """Has somebody picked the accent? (Before "accent_own" was there: another one than the first)"""
+        return bool(self.data["accent_own"]) or self.data["accent"] != "yellow"
+
     def palette(self):
         p = dict(THEMES[self.data["theme"]])
-        if self.look_bg():
-            p.update(LOOKS[self.data["launcher"]])
         p["acc"] = ACCENTS[self.data["accent"]]
+        if self.look_bg():
+            p.update({k: v for k, v in LOOKS[self.data["launcher"]].items() if k != "acc" or not self.own_accent()})
         p["on_acc"] = text_on(p["acc"])
         p["acc_dn"] = shade(p["acc"], 0.8)
         # the accent as the colour of text and thin icons: dark enough to read on a light theme

@@ -154,7 +154,7 @@ def card(frame, r=16):
     """A frame gets round corners in the round look: what is behind it shows there."""
     if ROUND <= 1:
         return frame
-    cv = tk.Canvas(frame, bg=frame.master["bg"], highlightthickness=0, bd=0)
+    cv = tk.Canvas(frame, bg=frame.master["bg"] or frame["bg"], highlightthickness=0, bd=0)
     cv.place(x=0, y=0, relwidth=1, relheight=1, bordermode="outside")
     tk.Misc.lower(cv)
     cv.bindtags((str(frame), *cv.bindtags()))         # a tap on it is one on the frame
@@ -1145,6 +1145,22 @@ class Board:
         if self._an:
             self._an.cancel()
         was, high = self.at, self.high()
+        root = self.kb._root()
+        if getattr(root, "_smooth", None) and anim.ENABLED:
+            from . import smooth
+            if getattr(self, "glide", None):
+                was = -self.glide.cancel()[0][1] / max(1, high + self.low)
+                was = max(0.0, min(1.0, was + self.kb.master.winfo_height() / max(1, high + self.low)))
+            top, far = self.kb.master.winfo_height(), high + self.low
+
+            def there():
+                self.glide, self.at = None, to
+                if self.kb.winfo_exists():
+                    self.kb.place_configure(y=-round(far * to) - 1)
+                    self.kb.place_configure(y=-round(far * to))
+            self.at = to
+            self.glide = smooth.Glide(root, [(self.kb, 0, top - far * was, 0, top - far * to)], ms, there)
+            return
 
         def step(t):
             if self.kb.winfo_exists():
@@ -1179,12 +1195,12 @@ class BoardPlace(tk.Frame):
         self.board, self.on_key, self.enter_label = board, on_key, enter_label
         self.bind("<Destroy>", lambda e: board.down(self))
 
-    low = 0
+    low = edge = 0
 
     def pack(self, *args, **kw):
         super().pack(*args, **kw)
         pady = kw.get("pady", 0)
-        self.low = pady[1] if isinstance(pady, tuple) else 0
+        self.low = (pady[1] if isinstance(pady, tuple) else 0) + self.edge
         self.board.up(self)
 
     def pack_forget(self):
