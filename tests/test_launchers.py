@@ -618,6 +618,26 @@ class LauncherTests(unittest.TestCase):
             a.s.set("wallpaper", "own")
             self.assertEqual(a.wallpaper(), "")
 
+    def test_nothing_lies_on_the_clock(self):
+        a = self.app
+        self.addCleanup(lambda: (a.s.set("text_size", "M"), a.build(), a.go("home", reset=True, direction=0)))
+        for size in "SML":
+            a.s.set("text_size", size)
+            a.build()
+            for kind in ("thumb", "cards"):
+                page = self.home(kind)
+                a.status = dict(a.status, battery=100, charging=True, ssid="FRITZ!Box 7590 Wohnzimmer")
+                page.tick(first=True) if hasattr(page, "tick") else None
+                if kind == "thumb":
+                    page.bg.itemconfigure(page.big[0], text="00:00")
+                    self.assertLess(page.bg.bbox(page.big[0])[2] + 8, min(r.box[0] for r in page.rows), size)
+                else:
+                    card = self.cells(page)["Clock"]
+                    card.redraw()
+                    boxes = [card.bbox(i) for i in card.find_all() if card.type(i) == "text"]
+                    for i, b in enumerate(boxes):
+                        self.assertTrue(0 <= b[0] and b[2] <= card.winfo_width() and all(b[3] <= o[1] + 3 or o[3] <= b[1] + 3 for o in boxes[:i]), (size, boxes))
+
     def test_arrow_keys_go_through_all_letters(self):
         a = self.app
         page, nav = self.home("thumb"), a.keynav

@@ -27,6 +27,9 @@ again = os.execv
 os.execv = lambda path, args: print("(it wanted to start again: " + " ".join(args[1:4]) + ")", flush=True)      # "Restart Tapdeck"
 
 
+faulthandler.enable()
+
+
 class Monkey:
     def __init__(self, seed, size):
         self.rnd, self.size, self.did, self.seen, self.slow = random.Random(seed), size, [], {}, []

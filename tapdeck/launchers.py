@@ -512,6 +512,11 @@ class Launcher:
     def text(self, x, y, text, px, *style, anchor="nw", fill=None, on=None, **kw):
         return (on or self.bg).create_text(x, y, text=text, anchor=anchor, fill=fill or self.white, font=self.font(px, *style), **kw)
 
+    def fit(self, text, px, room, *style):
+        """The size of the letters, smaller when the text would be wider than `room`. (The font is another one on every system)"""
+        wide = self.app.root.tk.call("font", "measure", self.font(px, *style), text)
+        return px if wide <= room else px * room / wide * .99
+
     @staticmethod
     def date():
         return time.strftime("%A, ") + str(int(time.strftime("%d"))) + time.strftime(" %B")
@@ -552,10 +557,12 @@ class Launcher:
     def _p_clock(self, c, w, h, lit):
         px = min(h * .36, w * .27)
         self.text(16, h * .16, time.strftime("%H:%M"), px, on=c)
-        self.text(17, h * .16 + px * 1.35, time.strftime("%a, ") + str(int(time.strftime("%d"))) + time.strftime(" %b"), 15, fill=self.soft, on=c)
+        day = self.text(17, h * .16 + px * 1.35, time.strftime("%a, ") + str(int(time.strftime("%d"))) + time.strftime(" %b"), 15, fill=self.soft, on=c)
         bat = self.app.status.get("battery")
-        if bat is not None and h > h * .16 + px * 1.35 + 44:       # (a low card has no room for it; the status bar shows it, too)
-            self.text(17, h - 14, f"{bat} %" + (" · charging" if self.app.status.get("charging") else ""), 14, anchor="sw", fill="#5fd38a", on=c)
+        if bat is not None:
+            low = self.text(17, h - 14, f"{bat} %" + (" · charging" if self.app.status.get("charging") else ""), 14, anchor="sw", fill="#5fd38a", on=c)
+            if c.bbox(low)[1] < c.bbox(day)[3] + 2:
+                c.delete(low)                    # (a low card has no room for it; the status bar shows it, too)
 
     def _p_net(self, c, w, h, lit):
         from .quick import clip_text
@@ -606,7 +613,7 @@ class Launcher:
     # ------------------------------------------------------------ thumb
     def _thumb(self):
         a = self.app
-        px = min(self.w * .23, self.h * .12) if self.tall else self.h * .24
+        px = min(self.w * .23, self.h * .12) if self.tall else self.fit("00:00", self.h * .24, self.w * .42 - 28 - 18)       # (the names begin right of it)
         self.big = [self.text(28, 34 if self.tall else 26, "", px, tags="time"),
                     self.text(30, 0, "", 16, fill=self.soft)]
         self.letters = sorted({a.letter_of(x) for x in a.apps})
