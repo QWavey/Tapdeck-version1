@@ -17,6 +17,7 @@ ARROW = 54        # px on the right of a toggle that open its floating window
 
 class QuickToggle(Pressable):
     """Big toggle: accent when on, grey when off, pulsing while busy. The arrow opens the details."""
+    round = 16
 
     def __init__(self, master, pal, icon, label, on_tap, on_more, font=None, small=None, **kw):
         self.pal, self.icon, self.label, self.font, self.small = pal, icon, label, font, small
@@ -66,7 +67,7 @@ class QuickToggle(Pressable):
         fill = anim.mix(base, p["bg"], 0.25 * self.press_t)
         fg = p["on_acc"] if self.on else p["fg"]
         mut = p["on_acc"] if self.on else p["mut"]
-        round_rect(self, 0, 0, w, h, 16, fill=fill, outline="")
+        round_rect(self, 0, 0, w, h, self.round, fill=fill, outline="")
         x = 58 if w >= 230 else 46                # (a narrow phone)
         draw_icon(self, self.icon, x - 44 if x == 58 else 8, (h - 32) / 2, 32, fg)
         room = w - x - ARROW
@@ -80,6 +81,7 @@ class QuickToggle(Pressable):
 
 class QuickTile(Pressable):
     """Shortcut: icon above a short label."""
+    round = 14
 
     def __init__(self, master, pal, icon, label, command, font=None, **kw):
         self.pal, self.icon, self.label, self.font = pal, icon, label, font
@@ -90,7 +92,7 @@ class QuickTile(Pressable):
         w, h = self.winfo_width(), self.winfo_height()
         fill = anim.mix(p["tile2"], p["acc"], self.press_t)
         fg = p["on_acc"] if self.press_t > 0.5 else p["fg"]
-        round_rect(self, 0, 0, w, h, 14, fill=fill, outline="")
+        round_rect(self, 0, 0, w, h, self.round, fill=fill, outline="")
         draw_icon(self, self.icon, (w - 26) / 2, h * 0.13, 26, fg)
         self.create_text(w / 2, h * 0.78, text=clip_text(self, self.label, self.font, w - 6), fill=fg, font=self.font)
 
@@ -204,6 +206,36 @@ class QuickPanel(tk.Frame):
                 yield c
                 yield from all_in(c)
         self.taps = [w for w in all_in(self.box) if isinstance(w, Pressable)]
+        if self.soft:
+            for w in self.taps:
+                if isinstance(w, (QuickToggle, QuickTile)):
+                    w.round = 30 if app.launcher() == "dots" else 24
+        self.news = tk.Frame(self.box, bg=bg)
+        self.news.pack(fill="x")
+        self._show_news()
+
+    def _show_news(self):
+        """The last notices, on a screen with room for them."""
+        app, p = self.app, self.pal
+        if not app.tall():
+            return
+        for w in self.news.winfo_children():
+            w.destroy()
+        for when, text in getattr(app, "notice_log", [])[:3]:
+            c = Pressable(self.news, command=lambda: self._leave(app.show_notices), width=200, height=62, bg=p["tile"])
+            c.pal = p
+
+            def draw(pressed, c=c, when=when, text=text.replace("\n", " · ")):
+                w, h = c.winfo_width(), c.winfo_height()
+                round_rect(c, 0, 0, w, h, 22, fill=anim.mix(p["tile2"], p["acc"], .3 * c.press_t), outline="")
+                c.create_text(16, h * .32, text=clip_text(c, text, app.f_small, w - 32), anchor="w", fill=p["fg"], font=app.f_small)
+                c.create_text(16, h * .7, text=when, anchor="w", fill=p["mut"], font=app.f_nav)
+            c.draw = draw
+            c.pack(fill="x", pady=(8, 0))
+
+    @property
+    def soft(self):
+        return self.app.tall() or bool(self.app.launcher())
 
     def _slider_row(self, icon, on_change, on_icon):
         p = self.pal
@@ -216,7 +248,8 @@ class QuickPanel(tk.Frame):
         b.pack(side="left")
         pct = tk.Label(r, text="", bg=p["tile"], fg=p["mut"], font=self.app.f_small, width=5, anchor="e")
         pct.pack(side="right")
-        s = Slider(r, p, 0.0, on_change, height=44, bg=p["tile"])
+        s = Slider(r, p, 0.0, on_change, height=54 if self.soft else 44, bg=p["tile"])
+        s.fat = self.soft
         s.pack(side="left", fill="x", expand=True, padx=(4, 0))
         s.icon_btn, s.pct = b, pct
         s.enabled = False

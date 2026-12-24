@@ -116,8 +116,15 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
             ("Open", "primary", lambda: self.launch(app)),
             ("Remove from favourites" if fav else "Add to favourites", "normal", lambda: self.toggle_fav(app)),
             ("Details", "normal", lambda: self.go("app", app_id=app.id))]
+            + ([("First on the home page", "normal", lambda: self._first(app))] if self.launcher() and self.s["favourites"][:1] != [app.id] else [])
             + ([("Open as form", "normal", lambda: self.open_form(app.program()))] if app.terminal and app.program() else []),
             picture=self.icons.get(app.icon, Row.PICTURE))
+
+    def _first(self, app):
+        """The home pages of the launcher themes show the favourites in their order."""
+        self.s.set("favourites", [app.id] + [x for x in self.s["favourites"] if x != app.id])
+        self.toast(f"{app.name} comes first now")
+        self.refresh()
 
     def toggle_fav(self, app, quiet=False):
         favs = [x for x in self.s["favourites"] if x != app.id]
@@ -457,6 +464,10 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
                 self.app_row(f, a)
 
     def page_all(self):
+        if self.launcher() and self.launcher() != "thumb":
+            from .launchers import all_apps
+            all_apps(self, self.launcher())
+            return
         self.header("All apps", f"{len(self.apps)} · A–Z")
         self.letter_rows(self.scroll().inner, self.apps)
 
@@ -1418,7 +1429,7 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         self.header("Power")
         p = self.pal
         f = self.scroll().inner
-        hold = ". Hold: by force, at once" if self.ptos else ""
+        hold = ". Hold: by force" if self.ptos else ""
         rows = [
             ("refresh", "Reboot", f"restart the {self.device}{hold}", lambda: self._confirm_power("Reboot", "reboot")),
             ("power", "Shut down", f"turn the {self.device} off{hold}", lambda: self._confirm_power("Shut down", "poweroff")),
@@ -1437,7 +1448,7 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         for icon, title, sub, cmd in rows:
             hard = {"Reboot": "reboot", "Shut down": "poweroff"}.get(title) if self.ptos else None
             Row(f, p, title, sub, icon=icon, font=self.f_bold, small=self.f_small, command=cmd, height=66, width=500, chevron=False,
-                on_long=(lambda w=hard: self._power(w, force=True)) if hard else None).pack(fill="x")
+                on_long=(lambda w=hard: self.cover.ask_force(w)) if hard else None).pack(fill="x")
 
         from .powerbutton import CHOICES
         if self.phone:

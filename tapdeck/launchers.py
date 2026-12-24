@@ -712,6 +712,85 @@ class Launcher:
             self.bg.itemconfigure(self.sub, text="  ".join(time.strftime("%a %d %b").upper().split()) + (f"   ·   {st['temp']:.0f} °C" if st.get("temp") is not None else ""))
 
 
+class AppCell(Pressable):
+    """An app in the grid of all apps."""
+    SIZE = 60
+
+    def __init__(self, master, app, item, kind, bg):
+        self.app, self.item, self.title, self.pal, self.kind = app, item, item.name, app.pal, kind
+        self.pic = None
+        line = app.root.tk.call("font", "metrics", app.f_small, "-linespace")
+        super().__init__(master, command=lambda: app.open_app(item), on_long=lambda: app.app_menu(item), width=80, height=self.SIZE + 2 * line + 14, bg=bg)
+        app.icons.show(self, item.icon, 38, self._ready)
+
+    def _ready(self, pic):
+        self.pic = Launcher.grey(self, pic) if self.kind == "dots" and Image else pic
+        self.redraw()
+
+    def draw(self, pressed):
+        from .quick import two_lines_fit
+        p, w, k = self.pal, self.winfo_width(), self.SIZE
+        x = (w - k) / 2
+        fill = anim.mix(p["tile2"], p["acc"], self.press_t)
+        if self.kind == "dots":
+            self.create_oval(x, 2, x + k, 2 + k, fill=fill, outline="")
+        else:
+            round_rect(self, x, 2, x + k, 2 + k, 22, fill=fill, outline="")
+        if self.pic:
+            self.create_image(w / 2, 2 + k / 2, image=self.pic)
+        else:
+            self.create_text(w / 2, 2 + k / 2, text=self.title[:1].upper(), fill=p["ink"], font=(self.app.f_body[0], -25, "bold"))
+        self.create_text(w / 2, k + 7, text=two_lines_fit(self, self.title, self.app.f_small, w - 4), anchor="n", justify="center",
+                         fill=p["fg"], font=self.app.f_small)
+
+
+def all_apps(app, kind):
+    """All apps of the launcher themes: icons side by side; in "cards" every group on a card of its own."""
+    p = app.pal
+    app.header("All apps", f"{len(app.apps)}")
+    f = app.scroll().inner
+    wide = app.stage.winfo_width()
+    cols = max(3, (wide - 24) // 98)
+    if kind != "cards":
+        grid = tk.Frame(f, bg=p["bg"])
+        grid.pack(fill="x")
+        for c in range(cols):
+            grid.columnconfigure(c, weight=1, uniform="a")
+        spot = iter(range(len(app.apps)))
+
+        def build(item):
+            i = next(spot)
+            AppCell(grid, app, item, kind, p["bg"]).grid(row=i // cols, column=i % cols, sticky="nsew", pady=4)
+        app.in_batches(grid, app.apps, build, lambda a: a.name, first=cols * 8)
+        return
+
+    def card(cat):
+        box = tk.Frame(f, bg=p["bg"])
+        box.pack(fill="x", pady=(0, 12))
+        for upper in (True, False):              # a card with round corners: a cap above, a cap below
+            cap = tk.Canvas(box, height=22, bg=p["bg"], highlightthickness=0)
+            cap.bind("<Configure>", lambda e, c=cap, u=upper: (c.delete("all"), round_rect(
+                c, 0, 0 if u else -60, e.width, 82 if u else 22, 26, fill=p["tile"], outline="")))
+            if upper:
+                cap.pack(fill="x")
+                inner = tk.Frame(box, bg=p["tile"], padx=8)
+                inner.pack(fill="x")
+            else:
+                cap.pack(fill="x")
+        tk.Label(inner, text=cat.label, bg=p["tile"], fg=p["fg"], font=app.f_bold, anchor="w").pack(fill="x", padx=8, pady=(0, 8))
+        grid = tk.Frame(inner, bg=p["tile"])
+        grid.pack(fill="x")
+        for c in range(cols):
+            grid.columnconfigure(c, weight=1, uniform="a")
+        for i, item in enumerate(cat.apps[:cols * 6]):
+            AppCell(grid, app, item, kind, p["tile"]).grid(row=i // cols, column=i % cols, sticky="nsew")
+        if len(cat.apps) > cols * 6:
+            from .ui import Button
+            Button(inner, p, f"All {len(cat.apps)}", command=lambda: app.go("category", key=cat.key), font=app.f_small, height=46, width=200,
+                   bg=p["tile"]).pack(fill="x", padx=8)
+    app.in_batches(f, app.cats, card, first=3)
+
+
 class LauncherMixin:
     """What the app needs of it."""
     wall_cache = {}

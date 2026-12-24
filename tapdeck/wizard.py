@@ -3,7 +3,7 @@
 import tkinter as tk
 import types
 
-from . import anim, sound
+from . import anim, launchers, sound
 from .settings import ACCENTS, THEMES
 from .ui import Button, Segmented, Swatches, SwitchRow, draw_icon
 
@@ -26,7 +26,7 @@ def run(app, i=0):
     icon, title, text = {
         "hello": ("az", "Welcome to Tapdeck", f"{'Three' if app.phone else 'Four'} quick choices and you're set. "
                                               "Everything can be changed later in System."),
-        "look": ("palette", "Look", "Pick a theme and an accent colour."),
+        "look": ("palette", "Look", "Pick a theme, an accent colour and a home page."),
         "sound": ("speaker", "Sounds", "A soft click when you tap" + ("." if app.phone else " or use the arrow keys.")),
         "keyboard": ("kbd", "On-screen keyboard", "Tapdeck has its own keyboard. The desktop's keyboard can pop up "
                                                   "over Tapdeck: keep it or turn it off?"),
@@ -58,6 +58,13 @@ def run(app, i=0):
             app._set("accent", v)
             run(app, i)
         Swatches(body, p, ACCENTS, app.s["accent"], accent, size=46, bg=p["tile"]).pack(anchor="w", pady=(10, 0))
+
+        def home(v):                      # (seen when the wizard closes)
+            app.s.set("launcher", v)
+            app.go("home", reset=True, direction=0)
+            run(app, i)
+        tk.Label(body, text="Home page", bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", pady=(8, 3))
+        Segmented(body, p, launchers.NAMES, app.s["launcher"], home, font=app.f_small, height=46).pack(fill="x")
     elif key == "sound":
         def pick(v):
             app.s.set("tap_sound", v)

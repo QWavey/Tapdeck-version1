@@ -138,6 +138,12 @@ tapdeck --windowed
 - [ ] Plug in an SDR or a Flipper: **Open** starts a fitting app if one is installed.
 - [ ] Command forms: type a program that is not installed: **Install …** finds its package.
 
+## New in 1.16
+- [ ] Look & feel → Home page: every one of the five looks right and opens quickly; Back and Home lead there again.
+- [ ] Cards: the terminal card shows the last lines, a tap goes on in that tab; the heat curve moves.
+- [ ] List: slide along the letters; Folders: open one, close it with a tap beside it.
+- [ ] Swipe up and down on the home page; Wallpaper: one of your photos, then the theme's own again.
+
 ## 16. Each desktop
 Repeat section 1 and the quick panel once on each desktop you use. The terminal Tapdeck picks is shown under System → Terminal settings.
 

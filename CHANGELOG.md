@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.0
+- Added: four new home pages to choose from in Look & feel: Cards shows clock, Wi-Fi, terminal and heat at a glance, List has large names and letters for the thumb, Folders lies on milky glass, Dots is black with a clock of dots. Tiles stays as it is.
+- Added: a wallpaper for them, their own or one of your pictures (Look & feel).
+- Added: on these home pages, swipe up for all apps and down for the quick settings. On a phone they have a dock instead of the bottom bar.
+- Added: hold an app and tap "First on the home page" to arrange the icons.
+- Changed: on phones and with a new home page the quick settings are bigger and rounder, with thick sliders. On phones the last notices are there, too.
+- Improved: on PocketTerm OS, Shut down and Reboot "by force" ask once more, in red.
+
 ## 1.15.0
 - Added: everything that runs at a glance: swipe up from the bottom bar or press Shift+Enter, then tap to go there or X to close. On GNOME also from inside other apps (after the next login).
 - Improved: Tapdeck starts faster, taps answer at once, and big folders, long lists and photos no longer hold up the screen.

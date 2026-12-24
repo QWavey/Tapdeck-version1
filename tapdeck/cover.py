@@ -529,9 +529,8 @@ class Cover:
                         app.shut_down()          # (with a Pi 5's question, the first time)
                         return
                 self.do(what)
-            def by_force(what=what):             # held: at once, whatever still runs. Never what "Remember" remembers
-                self.close_prompt(back=False)
-                app._power(what, force=True)
+            def by_force(what=what):             # held: whatever still runs. Never what "Remember" remembers
+                self.ask_force(what)
             BigChoice(row, p, icon, text, pick, app.f_bold, danger=what == "poweroff", on_long=by_force if app.ptos and what != "sleep" else None).grid(
                 row=0, column=i, sticky="ew", padx=(0 if i == 0 else 5, 0 if i == 2 else 5))
             row.columnconfigure(i, weight=1, uniform="c")
@@ -553,6 +552,27 @@ class Cover:
                      font=app.f_small, anchor="w", justify="left", wraplength=app.wrap(540)).pack(fill="x", pady=(0, 8))
         Button(box, p, "Cancel", command=self.close_prompt, font=app.f_bold, height=56, width=400, bg=p["tile"]).pack(fill="x")
         self.remember = remember
+        app._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.92)
+        f.focus_force()
+
+    def ask_force(self, what):
+        """By force everything ends in the middle of its work, so this is asked once more, in red"""
+        app, p = self.app, self.app.pal
+        self.close_prompt(back=False)
+        self.prompt = f = self._frame(p["bar"])
+        f.bind("<Escape>", lambda e: (self.close_prompt(), "break")[1])
+        box = tk.Frame(f, bg=p["tile"], padx=20, pady=18)
+        off = what == "poweroff"
+        wrap = dict(bg=p["tile"], justify="left", anchor="w", wraplength=app.wrap(540))
+        tk.Label(box, text="Shut down by force?" if off else "Restart by force?", fg=p["fg"], font=app.f_title, **wrap).pack(fill="x", pady=(0, 10))
+        tk.Label(box, text=f"This {'switches the device off' if off else 'restarts the device'} at once. No program is asked, and what is not saved is lost. "
+                 "Do you want that?", fg=p["mut"], font=app.f_body, **wrap).pack(fill="x", pady=(0, 18))
+
+        def yes():
+            self.close_prompt(back=False)
+            app._power(what, force=True)
+        Button(box, p, "Yes, by force", command=yes, kind="danger", font=app.f_bold, height=64, width=400, bg=p["tile"]).pack(fill="x", pady=(0, 10))
+        Button(box, p, "No", command=self.close_prompt, font=app.f_bold, height=64, width=400, bg=p["tile"]).pack(fill="x")
         app._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.92)
         f.focus_force()
 

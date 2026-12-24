@@ -1,0 +1,200 @@
+"""The launcher themes: every home page is complete at every size, and swipes and taps lead where they should."""
+import argparse
+import os
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import tests  # noqa: E402,F401
+from tapdeck import launchers  # noqa: E402
+
+try:
+    import tkinter as tk
+    HAVE_TK = os.name == "nt" or bool(os.environ.get("DISPLAY"))
+except ImportError:
+    HAVE_TK = False
+
+
+@unittest.skipUnless(HAVE_TK, "needs a display")
+class LauncherTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cfg = tempfile.TemporaryDirectory()
+        os.environ["XDG_CONFIG_HOME"] = cls.cfg.name
+        from tapdeck.app import Tapdeck
+        cls.root = tk.Tk()
+        cls.root.maxsize(4000, 4000)
+        cls.errors = []
+        cls.root.report_callback_exception = lambda *a: cls.errors.append(a[1])
+        cls.app = Tapdeck(cls.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
+        cls.app._hotplug_show = lambda *a: None
+        cls.pump(0.5)
+        cls.app.s.set("welcomed", True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.shutdown()
+        cls.cfg.cleanup()
+
+    @classmethod
+    def pump(cls, s):
+        cls.root.after(int(s * 1000), cls.root.quit)
+        cls.root.mainloop()
+
+    def setUp(self):
+        self.errors.clear()
+        self.app.close_overlay(animate=False)
+
+    def tearDown(self):
+        self.app.s.set("wallpaper", "")
+        self.assertEqual(self.errors, [])
+
+    def wait(self, cond):
+        end = time.monotonic() + 8
+        while not cond():
+            self.assertLess(time.monotonic(), end, "did not happen in time")
+            self.pump(0.05)
+
+    def home(self, kind, size="640x480"):
+        self.root.geometry(size + "+0+0")
+        self.wait(lambda: f"{self.root.winfo_width()}x{self.root.winfo_height()}" == size)
+        self.app.s.set("launcher", kind)
+        self.app.go("home", reset=True, direction=0)
+        page = self.app.current_page
+        self.wait(lambda: page.size == (self.app.stage.winfo_width(), self.app.stage.winfo_height()))
+        self.pump(0.3)
+        return page
+
+    def cells(self, page):
+        return {w.title: w for w in page.frame.winfo_children() if isinstance(w, launchers.Glass) and w.title}
+
+    def test_everything_lies_on_the_screen(self):
+        for size in ("640x480", "411x700", "800x600"):
+            for kind in launchers.WALLS:
+                with self.subTest(kind, size=size):
+                    page = self.home(kind, size)
+                    cells = self.cells(page)
+                    self.assertGreaterEqual(len(cells), 5)
+                    boxes = [w.box for w in cells.values()]
+                    for x, y, w, h in boxes:
+                        self.assertTrue(x >= 0 and y >= 0 and x + w <= page.w + 1 and y + h <= page.h + 1, (x, y, w, h, page.size))
+                    for i, a in enumerate(boxes):
+                        for b in boxes[i + 1:]:
+                            self.assertFalse(a[0] + 2 < b[0] + b[2] and b[0] + 2 < a[0] + a[2] and a[1] + 2 < b[1] + b[3] and b[1] + 2 < a[1] + a[3], (a, b))
+
+    def test_bottom_bar_goes_only_for_the_dock(self):
+        self.home("cards", "411x700")
+        self.assertFalse(self.app.nav.winfo_ismapped())
+        self.app.go("wifi", direction=0)
+        self.pump(0.2)
+        self.assertTrue(self.app.nav.winfo_ismapped())
+        self.assertIsNone(self.app.bar_pic)
+        self.home("cards")
+        self.assertTrue(self.app.nav.winfo_ismapped(), "not on the PocketTerm")
+
+    def swipe(self, page, dy):
+        c = page.bg
+        x, y = 200, page.h // 2
+        ox, oy = c.winfo_rootx(), c.winfo_rooty()
+        t = int(time.monotonic() * 1000) % 1000000
+        c.event_generate("<ButtonPress-1>", x=x, y=y, rootx=ox + x, rooty=oy + y, time=t)
+        for i in range(1, 5):
+            c.event_generate("<B1-Motion>", x=x, y=y + dy * i // 4, rootx=ox + x, rooty=oy + y + dy * i // 4, time=t + 20 * i)
+        c.event_generate("<ButtonRelease-1>", x=x, y=y + dy, rootx=ox + x, rooty=oy + y + dy, time=t + 100)
+        self.pump(0.3)
+
+    def test_swipes(self):
+        page = self.home("dots")
+        self.swipe(page, -120)
+        self.assertEqual(self.app.stack[-1][0], "all")
+        page = self.home("dots")
+        self.swipe(page, 120)
+        self.wait(lambda: getattr(self.app.overlay, "state", None) in ("open", "moving"))
+        self.app.close_overlay(animate=False)
+
+    def test_folder_opens_and_a_tap_beside_closes_it(self):
+        page = self.home("glass")
+        self.cells(page)["Tapdeck"].command()
+        self.pump(0.4)
+        self.assertEqual(self.app.stack[-1], ("folder", {"name": "Tapdeck"}))
+        inside = self.cells(self.app.current_page)
+        self.assertIn("Bluetooth", inside)
+        inside["Bluetooth"].command()
+        self.assertEqual(self.app.stack[-1][0], "bluetooth")
+        self.app.back()
+        self.pump(0.4)
+        self.app.current_page.bg.event_generate("<ButtonRelease-1>", x=5, y=5)
+        self.pump(0.3)
+        self.assertEqual(self.app.stack[-1][0], "home")
+
+    def test_letters(self):
+        page = self.home("thumb")
+        letter = page.letters[0]
+        page.at = letter
+        page._names()
+        names = [r.title for r in page.rows]
+        self.assertTrue(names and all(n.upper().startswith(letter) for n in names), names)
+        page.at = None
+        page._names()
+        self.assertIn("Files", [r.title for r in page.rows])
+
+    def test_arrange(self):
+        a = self.app
+        item = a.apps[-1]
+        self.addCleanup(a.s.set, "favourites", [])
+        self.home("cards")
+        a._first(item)
+        self.pump(0.3)
+        self.assertEqual(a.current_page.entries(4)[0].label, item.name)
+
+    def test_all_apps_are_all_there(self):
+        for kind in ("cards", "glass", "dots"):
+            with self.subTest(kind):
+                self.home(kind)
+                self.app.go("all", direction=0)
+
+                def names(w):
+                    return sum(([c.title] if isinstance(c, launchers.AppCell) else names(c) for c in w.winfo_children()), [])
+                self.wait(lambda: set(names(self.app.body)) == {a.name for a in self.app.apps})
+
+    @unittest.skipUnless(launchers.Image, "needs Pillow")
+    def test_wallpaper(self):
+        path = os.path.join(self.cfg.name, "w.png")
+        launchers.Image.new("RGB", (900, 300), "#ff0000").save(path)
+        self.app.set_wallpaper(path)
+        page = self.home("glass")
+        r, g, b = page.wall.getpixel((5, page.wall.height - 5))
+        self.assertTrue(r > 100 and g < 40 and b < 40, (r, g, b))
+        os.remove(path)
+        self.app.wall_cache = {}
+        self.home("glass")                       # the file is gone: the theme's own, no error
+        with open(path, "w") as fh:
+            fh.write("no picture")
+        self.app.s.set("wallpaper", "")
+        self.app.set_wallpaper(path)
+        self.assertEqual(self.app.s["wallpaper"], "")
+
+    def test_without_pillow(self):
+        with mock.patch.object(launchers, "Image", None):
+            for kind in launchers.WALLS:
+                with self.subTest(kind):
+                    self.assertGreaterEqual(len(self.cells(self.home(kind))), 5)
+
+    def test_new_readings_are_shown(self):
+        page = self.home("cards")
+        drawn = []
+        for g in page.live:
+            g.redraw = lambda g=g: drawn.append(g)
+        self.app._set_status(dict(self.app.status, temp=71.0))
+        self.assertEqual(len(drawn), len(page.live))
+        drawn.clear()
+        self.app._set_status(dict(self.app.status))
+        self.assertEqual(drawn, [], "nothing new: nothing is drawn")
+
+
+if __name__ == "__main__":
+    unittest.main()

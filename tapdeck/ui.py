@@ -613,6 +613,9 @@ class Swatches(tk.Frame):
         super().__init__(master, bg=bg or pal["bg"])
         self.pal, self.value, self.on_change = pal, value, on_change
         self.cells = []
+        wide = self._root().winfo_width()          # (a narrow phone: smaller ones, all in one row)
+        if 300 < wide < 480:
+            size = min(size, (wide - 64) // len(colors) - 6)
         for i, (name, col) in enumerate(colors.items()):
             c = _Swatch(self, pal, col, name == value, command=lambda n=name: self._pick(n), width=size, height=size,
                         bg=self["bg"])
@@ -1132,6 +1135,7 @@ class Expander(tk.Frame):
 
 class Slider(tk.Canvas):
     """Horizontal slider 0..1. on_change(value, final) while dragging and once on release."""
+    fat = False
     captures_drag = True
 
     def __init__(self, master, pal, value, on_change, height=48, bg=None, steps=None):
@@ -1168,6 +1172,13 @@ class Slider(tk.Canvas):
         r = h / 2
         th = 10
         track = anim.mix(self["bg"], p["fg"], 0.18)   # visible on light, dark and contrast themes
+        if self.fat:                    # one thick bar that fills up: easy to hit with a thumb
+            round_rect(self, 0, 2, w, h - 2, h / 2, fill=track, outline="")
+            if self.enabled:
+                x = max(h - 4, self.value * w)
+                round_rect(self, 0, 2, x, h - 2, h / 2, fill=p["acc"], outline="")
+                self.create_line(x - h * .3, h * .34, x - h * .3, h * .66, fill=p["on_acc"], width=4, capstyle="round")
+            return
         round_rect(self, r - th / 2, r - th / 2, w - r + th / 2, r + th / 2, th / 2, fill=track, outline="")
         if not self.enabled:
             return                      # nothing to control: only the empty track
