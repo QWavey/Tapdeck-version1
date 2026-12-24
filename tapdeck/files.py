@@ -277,7 +277,11 @@ def _copy(src, dst, as_link, done, missed, stop):
         except OSError:
             pass                                 # date and rights of a folder: not every drive has them
     elif stat.S_ISREG(st.st_mode):
-        shutil.copy2(src, dst)
+        try:
+            shutil.copy2(src, dst)
+        except OSError as exc:                   # all of it is there, only rights or date are not: not every drive has them
+            if exc.errno not in (errno.EPERM, errno.EACCES, errno.ENOTSUP) or not os.path.exists(dst) or os.path.getsize(dst) != st.st_size:
+                raise
     else:
         raise OSError(errno.EINVAL, "Not a normal file (a pipe or device)")     # reading it could wait forever
     done.append((src, dst, st))

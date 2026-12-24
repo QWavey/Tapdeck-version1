@@ -130,7 +130,7 @@ def write_script(title, command, hold="auto"):
     os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
     safe = "".join(c if c.isalnum() else "-" for c in title)[:40] or "app"
     path = os.path.join(RUN_DIR, f"{safe}-{int(time.time() * 1000)}.sh")
-    with open(path, "w", encoding="utf-8") as fh:
+    with open(path, "w", encoding="utf-8", errors="surrogateescape") as fh:        # (a file name from an old stick)
         fh.write(build_script(title, command, hold))
     os.chmod(path, 0o700)
     return path

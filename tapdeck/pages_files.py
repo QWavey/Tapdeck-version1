@@ -1,6 +1,7 @@
 """Files page: big touch rows, places shortcuts, file actions, Advanced drawer."""
 import os
 import shlex
+import threading
 import time
 import tkinter as tk
 
@@ -192,6 +193,38 @@ class FilesPage:
         app.paste_busy = True
         app.bg(lambda: app.files_backend.paste(mode, src, folder), done)
 
+    _reading = None                              # (thread, what it found): a drive that does not answer must not freeze everything
+
+    def _read_folder(self, *how):
+        """False: it takes long, render() comes again when it is there"""
+        now = self._reading
+        if now is None or now[2] != how:
+            box, path, backend = [], self.path, self.app.files_backend
+
+            def work():
+                try:
+                    box.append((backend.list_dir(path, *how), None))
+                except OSError as exc:
+                    box.append((None, exc.strerror or exc))
+                except Exception as exc:
+                    box.append((None, exc))
+            t = threading.Thread(target=work, daemon=True)
+            t.start()
+            t.join(.5)
+            now = self._reading = t, box, how
+        if not now[1]:
+            self._wait_for(now)
+            return False
+        self._reading = None
+        self._listed, self._error = now[1][0]
+        return True
+
+    def _wait_for(self, now):
+        def look():
+            if self._reading is now and self.area.winfo_exists():
+                self.render() if now[1] or not now[0].is_alive() else self.app.root.after(200, look)
+        self.app.root.after(200, look)
+
     def render(self, read=True):
         """read=False: only the filter is another one, the folder is not read again."""
         app, p, s = self.app, self.app.pal, self.app.s
@@ -200,11 +233,9 @@ class FilesPage:
         seen = int(self.area.canvas.canvasy(0) // 50) + 12 if read else 0
         for w in f.winfo_children():
             w.destroy()
-        if read:
-            try:
-                self._listed, self._error = app.files_backend.list_dir(self.path, s["files_hidden"], s["files_sort"]), None
-            except OSError as exc:
-                self._listed, self._error = None, exc.strerror or exc
+        if read and not self._read_folder(s["files_hidden"], s["files_sort"]):
+            tk.Label(f, text="Reading the folder… The drive answers slowly.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=12)
+            return
         entries = self._listed
         if entries is None:
             tk.Label(f, text=f"Can't open this folder: {self._error}", bg=p["bg"], fg="#f0524f",
@@ -350,6 +381,9 @@ class FilesPage:
         app = self.app
         if getattr(app, "eject_busy", False):
             app.toast("Still writing to the drive: don't unplug it yet")
+            return
+        if getattr(app, "paste_busy", False):    # (between two files nothing is open, and the drive would let go)
+            app.toast("Still copying: eject it when that is done")
             return
         app.eject_busy = True
         app.toast("Ejecting… wait for “Safe to remove”")

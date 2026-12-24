@@ -145,6 +145,17 @@ class HotplugTests(unittest.TestCase):
         self.assertEqual((list(a), r), (["disk:sda"], {}))
 
 
+    def test_a_headset_is_no_keyboard(self):
+        for i, (name, keys) in enumerate((("WH-1000 (AVRCP)", ""), ("Remote", "10 0 c0000 0"), ("Small Board", "10000 7ff ffff07fffffff"))):
+            base = os.path.join(self.sys, "class", "input", f"input{i}")
+            w(os.path.join(base, "name"), name)
+            w(os.path.join(base, "capabilities", "ev"), "100007")
+            if keys:
+                w(os.path.join(base, "capabilities", "key"), keys)
+        self.assertEqual([v["name"] for v in hotplug.scan(self.sys).values()], ["Small Board"])
+        sleeps = {"kind": "keyboard", "name": "K380", "path": "/sys/devices/virtual/misc/uhid/0005:046D:B342.0007"}
+        self.assertEqual(hotplug.describe(sleeps, False), "Keyboard removed: K380")
+
     @unittest.skipUnless(os.name == "posix", "sysfs-style names with ':' (Linux)")
     def test_keyboard_found_and_usb_not_doubled(self):
         base = self.usb("1-4", "1234", "abcd", "PocketTerm Keyboard")

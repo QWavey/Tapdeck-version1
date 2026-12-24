@@ -134,6 +134,15 @@ class CompleteOrNothing(Base):
                     self.assertEqual(self.tree(self.a), ["one.txt", "sub", "sub/two.txt"])
                     self.assertEqual(self.r(self.a, "one.txt"), "one")
 
+    def test_a_drive_without_rights_and_dates(self):
+        def no_rights(src, dst, **k):
+            shutil.copyfile(src, dst)
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+        with mock.patch("tapdeck.files.shutil.copy2", no_rights):
+            for src in ("a", "a/one.txt"):
+                self.assertEqual(files.paste("copy", self.p(src), self.b)[0], True)
+        self.assertEqual((self.r(self.b, "one.txt"), self.r(self.b, "a/one.txt")), ("one", "one"))
+
     def test_real_name_only_when_complete(self):
         seen, real = [], shutil.copy2
 

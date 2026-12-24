@@ -3,6 +3,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -257,6 +258,58 @@ class FilesPageTests(unittest.TestCase):
         self.assertGreater(photo.getpixel((112, 260))[0], 200)
         img, why = pages_viewer.load_image(self.p("plain.jpg"), 600, 300)
         self.assertEqual((img.width(), img.height()), (400, 300))
+
+    def test_name_with_an_odd_byte(self):
+        a, got = self.app, []
+        a.ask_text("Rename", "", initial="caf\udce9.txt", ok_label="Save me", on_submit=lambda t, d: (got.append(t), d.close()))
+        dlg = a.overlay
+        entry = next(w for w in self._all(dlg) if w.winfo_class() == "Entry")
+        entry.insert(0, "my ")
+        self.tap(next(w for w in self._all(dlg) if getattr(w, "text", "") == "Save me"))
+        self.pump(0.2)
+        self.assertEqual(got, ["my caf\udce9.txt"])
+
+    def test_no_eject_while_something_is_copied(self):
+        a = self.app
+        a.go("files", direction=0)
+        self.pump(0.3)
+        with mock.patch.object(a, "paste_busy", True, create=True), mock.patch.object(a.files_backend, "eject", side_effect=AssertionError):
+            a.current_page._eject("/media/x")
+        self.pump(0.2)
+        self.assertFalse(getattr(a, "eject_busy", False))
+
+    def test_a_drive_that_does_not_answer(self):
+        a, go_on = self.app, threading.Event()
+        self.addCleanup(go_on.set)
+        real = a.files_backend.list_dir
+        with mock.patch.object(a.files_backend, "list_dir", lambda *w: (go_on.wait(10), real(*w))[1]):
+            t = time.monotonic()
+            a.go("files", direction=0)
+            self.assertLess(time.monotonic() - t, 3, "nothing hangs")
+            page = a.current_page
+            self.pump(0.3)
+            self.assertIn("Reading the folder", " ".join(str(w.cget("text")) for w in self._all(page.area.inner) if w.winfo_class() == "Label"))
+            go_on.set()
+            self.pump(0.8)
+        self.assertGreater(page._rows_shown, 3)
+
+    def test_one_very_long_line(self):
+        a = self.app
+        path = os.path.join(a.files_backend.home(), "long.json")
+        text = "first\n" + "".join(f'"key{i}": {i}, ' for i in range(9000)) + "\nlast"
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        a.go("viewer", path=path, direction=0)
+        self.pump(0.4)
+        page = a.current_page
+        t = time.monotonic()
+        for _ in range(20):
+            page.text.yview_scroll(30, "pixels")
+            a.root.update_idletasks()
+        self.assertLess(time.monotonic() - t, 3)
+        page.text.tag_add("sel", "1.0", "end - 1c")
+        page._copy()
+        self.assertEqual(a.root.clipboard_get().replace("\r", ""), text, "copied without the breaks")
 
 
 if __name__ == "__main__":

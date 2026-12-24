@@ -95,7 +95,7 @@ class WifiPage:
                     st["hotspot"] = None
             nets = None
             if scan and st.get("radio") and st["wifi"]:
-                iface = self.iface if any(w["name"] == self.iface for w in st["wifi"]) else None
+                iface = self.iface if any(w["name"] == self.iface for w in st["wifi"]) else netmod.main_adapter(st["wifi"])["name"]
                 nets = net.scan(iface) if scan is True else net.scan(iface, rescan=False)
             return st, nets
         self._load_no = no = self._load_no + 1
@@ -118,11 +118,18 @@ class WifiPage:
         if self.alive():
             self.render()
 
+    _look_again = None
+
+    def _again(self):
+        self._look_again = None
+        if self.alive():
+            self.load()
+
     def cur(self):
         w = self.st["wifi"] if self.st else []
         if not w:
             return None
-        return next((x for x in w if x["name"] == self.iface), w[0])
+        return next((x for x in w if x["name"] == self.iface), None) or netmod.main_adapter(w)
 
     def render(self):
         app, p = self.app, self.app.pal
@@ -144,6 +151,10 @@ class WifiPage:
             title, color = "Wi-Fi is off", p["mut"]
         elif mon:
             title, color = "Monitor mode", "#f2a200"
+        elif cur["connection"] and cur["state"].startswith("connecting"):         # (NetworkManager names it already)
+            title, color = f"Connecting to {cur['connection']}…", p["ink"]
+            if not self._look_again:
+                self._look_again = app.root.after(2500, self._again)
         elif cur["connection"]:
             title, color = f"Connected to {cur['connection']}", "#2fbf71"
         else:
@@ -360,19 +371,24 @@ class WifiPage:
             if pw:
                 script = f'IFS= read -r PW; {script} password "$PW"'
 
-        def done(res):
-            ok, out, needs_root = res
+        def ended(ok, out):
             # wrong password, or a saved network whose password changed: ask for the (new) password
-            if not ok and not needs_root and ("secrets" in out.lower() or "password" in out.lower()):
-                self._connect({"ssid": ssid, "known": False, "security": "WPA", "profiles": [profile],
-                               "wrong": True}, hidden)
-                return
-            if not ok and needs_root:
-                app.as_root("join a Wi-Fi network", script,
-                            lambda rc, o: self._after_action(rc == 0, f"Connected to {ssid}" if rc == 0 else _short(o)),
-                            stdin_text=(pw + "\n") if pw else None, on_cancel=lambda: self._after_action(False, ""))
+            if not ok and ("secrets" in out.lower() or "password" in out.lower()):
+                if self.alive():
+                    self._connect({"ssid": ssid, "known": False, "security": "WPA", "profiles": [profile],
+                                   "wrong": True}, hidden)
+                else:                                # (you are doing something else by now)
+                    app.toast(f"Wrong password for {ssid}")
                 return
             self._after_action(ok, f"Connected to {ssid}" if ok else _short(out))
+
+        def done(res):
+            ok, out, needs_root = res
+            if not ok and needs_root:
+                app.as_root("join a Wi-Fi network", script, lambda rc, o: ended(rc == 0, o),
+                            stdin_text=(pw + "\n") if pw else None, on_cancel=lambda: self._after_action(False, ""))
+                return
+            ended(ok, out)
         app.bg(lambda: app.net.connect(ssid, pw or None, self.iface, hidden, profile), done)
 
     # ---------------- hotspot
@@ -524,8 +540,10 @@ class WifiPage:
         from .qr import wifi_payload
         app = self.app
 
+        hidden = []
+
         def show(ssid, pw):
-            app.show_qr(ssid, wifi_payload(ssid, pw or None),
+            app.show_qr(ssid, wifi_payload(ssid, pw or None, hidden=any(hidden)),
                         [f"Password: {pw}" if pw else "Open network", "Point a phone camera at the code to join."])
 
         def show_secured(ssid, pw):
@@ -539,6 +557,7 @@ class WifiPage:
             info = app.net.profile_info(conn_name)
             if info is None:
                 return conn_name, (False, "", False)
+            hidden.append(app.net.is_hidden(conn_name))
             if info["security"] in ("", "owe"):
                 return info["ssid"], None
             if info["security"] not in ("wpa-psk", "sae"):          # user name login or WEP: nothing to share
@@ -622,11 +641,11 @@ class WifiPage:
             def ask_dns(gw, d):
                 d.close()
                 vals["gw"] = gw.strip()
-                app.ask_text("DNS servers", "e.g. 1.1.1.1 9.9.9.9 (empty = from the router)",
+                app.ask_text("DNS servers", "e.g. 1.1.1.1 9.9.9.9 (empty = the router)",
                              initial=conn["ipv4.dns"].replace(",", " "), ok_label="Save",
                              on_submit=lambda dns, d2: (d2.close(), self._modify(name, {
                                  "ipv4.method": "manual", "ipv4.addresses": vals["ip"], "ipv4.gateway": vals["gw"],
-                                 "ipv4.dns": ",".join(dns.split())})))
+                                 "ipv4.dns": ",".join(dns.split()) or vals["gw"]})))      # (with a fixed address the router tells none)
 
             def ask_gw(ip, d):
                 d.close()

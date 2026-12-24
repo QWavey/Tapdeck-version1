@@ -18,6 +18,7 @@ NEVER_TEXT = {".xz", ".gz", ".zip", ".7z", ".bz2", ".zst", ".tar", ".img", ".iso
               ".pdf", ".pcap", ".pcapng", ".cap"}
 PIL_EXT = {".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
 # the package lists on the device are tried first; on Kali a list some days old can name files that are gone
+LONG = 1500                      # characters of one row in the window
 MAX_HITS = 2000                  # the search marks at most this many places: typing stays fast
 NOT_IN_TEXT = bytes(b for b in range(256) if b < 9 or 13 < b < 32 and b != 27 or 127 <= b < 160)
 
@@ -29,13 +30,15 @@ def is_text(path, probe=4096):
             head = fh.read(probe)
     except OSError:
         return False
+    if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return True                              # from Windows
     if b"\0" in head:
         return False
     try:
         head.decode("utf-8")
         return True
     except UnicodeDecodeError as exc:
-        return exc.start > len(head) - 4 or not _has_controls(head)    # cut off at the end, or Latin-1
+        return exc.start > len(head) - 4 or not _has_controls(head) or _windows(head) is not None    # cut off at the end, or Latin-1
 
 
 def _has_controls(data):
@@ -59,14 +62,28 @@ def read_text(path, limit=TEXT_LIMIT):
     return _decode(data[:limit], cut), cut
 
 
+def _windows(data):
+    """Text as older Windows programs save it: Latin-1 with quotes, dashes and € in the place of control characters. None: it is not that"""
+    if len(data.translate(None, bytes(b for b in NOT_IN_TEXT if b < 128))) < len(data):
+        return None
+    try:
+        return data.decode("cp1252")
+    except UnicodeDecodeError:
+        return None
+
+
 def _decode(data, cut):
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", "replace").replace("\r\n", "\n")
     try:                                         # (cut: half a character at the end is no error)
         return codecs.getincrementaldecoder("utf-8")().decode(data, not cut)
     except UnicodeDecodeError:
         pass
     # Latin-1 only when nothing in it is UTF-8: a log with one broken byte keeps its umlauts
-    if data.decode("utf-8", "ignore").isascii() and not _has_controls(data):
-        return data.decode("latin-1")
+    if data.decode("utf-8", "ignore").isascii():
+        text = data.decode("latin-1") if not _has_controls(data) else _windows(data)
+        if text is not None:
+            return text
     return data.decode("utf-8", "replace")
 
 
@@ -128,7 +145,14 @@ class ViewerPage:
         mono = TerminalPage._mono()
         t = tk.Text(self.box, bg=p["tile"], fg=p["fg"], font=(mono, -app.s["viewer_font"]), relief="flat",
                     wrap="word", padx=10, pady=8, highlightthickness=0, insertwidth=0, cursor="")
-        t.insert("1.0", text + ("\n\n… (only the first 256 KB are shown)" if cut else ""))
+        shown, self.joints = [], set()           # a very long line (one-line JSON) in pieces: Tk takes seconds for each step with it
+        for line in text.split("\n"):
+            while len(line) > LONG:
+                shown.append(line[:LONG])
+                self.joints.add(len(shown))      # (this row goes on in the next one)
+                line = line[LONG:]
+            shown.append(line)
+        t.insert("1.0", "\n".join(shown) + ("\n\n… (only the first 256 KB are shown)" if cut else ""))
         t.configure(state="disabled")
         t.pack(fill="both", expand=True)
         self.text = t
@@ -292,6 +316,9 @@ class ViewerPage:
         if t is None or not t.tag_ranges("sel"):
             return
         text = t.get("sel.first", "sel.last")
+        first = int(t.index("sel.first").split(".")[0])
+        rows = text.split("\n")
+        text = "".join(r + ("" if i == len(rows) - 1 or first + i in self.joints else "\n") for i, r in enumerate(rows))
         self.app.root.clipboard_clear()
         self.app.root.clipboard_append(text)
         t.tag_remove("sel", "1.0", "end")

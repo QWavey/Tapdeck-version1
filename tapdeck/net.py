@@ -150,12 +150,15 @@ def status():
         if v["type"] == "ethernet":
             st["ethernet"].append({"name": name, "state": v["state"], "ip": _ipv4(name)})
     if st["wifi"] and st["nm"]:
-        for n in scan(st["wifi"][0]["name"], rescan=False, known=False):
-            if n["in_use"]:
-                for w in st["wifi"]:
-                    if w["ssid"] == n["ssid"] or w["connection"] == n["ssid"]:
-                        w["signal"] = n["signal"]
+        for w in st["wifi"]:
+            if w["ssid"] or w["connection"] and w["connection"] != HOTSPOT:
+                w["signal"] = next((n["signal"] for n in scan(w["name"], rescan=False, known=False) if n["in_use"]), None)
     return st
+
+
+def main_adapter(wifi):
+    """The adapter to show first: the one that is connected, else the first (of status()["wifi"])"""
+    return next((w for w in wifi if w["connection"]), wifi[0])
 
 
 def scan(iface=None, rescan=True, known=True):
@@ -215,6 +218,12 @@ def profile_info(name):
         return None
     vals = out.splitlines() + [""]       # an open network has no second line
     return {"ssid": vals[0], "security": vals[1].strip()}
+
+
+def is_hidden(name):
+    """Was this network saved as one that does not show its name? (Who scans the code has to look for it by name.)"""
+    rc, out = read_nm(["nmcli", "-g", "802-11-wireless.hidden", "connection", "show", "id", name])
+    return rc == 0 and out.strip() == "yes"
 
 
 # ------------------------------------------------------------ actions -> (ok, message, needs_root)

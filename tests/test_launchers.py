@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import tests  # noqa: E402,F401
-from tapdeck import launchers  # noqa: E402
+from tapdeck import launchers, settings  # noqa: E402
 
 try:
     import tkinter as tk
@@ -545,14 +545,29 @@ class LauncherTests(unittest.TestCase):
                 a.go("wifi", direction=0)
                 self.pump(0.3)
                 a.close_overlay(animate=False)
-                self.assertEqual(set(names(a.nav)), titles)
-                self.assertTrue(a.nav.winfo_ismapped())
+                strip = [c for c in a.body.master.winfo_children() if c.winfo_name() == "loweredge"]      # (it belongs to the page)
+                self.assertEqual(set(names(strip[0])) if strip else set(), titles)
+                self.assertEqual(a.nav.winfo_ismapped(), want == "bar")
+                if strip:
+                    self.assertEqual(a.body.winfo_height() + strip[0].winfo_height(), a.stage.winfo_height(), "nothing lies below them")
         a.s.set("navigation", "buttons")
         a.build()
         page = self.home("dots", "411x820")
         self.assertLessEqual({"Open apps", "Home", "Back"}, set(self.cells(page)))
         a.phone = False
         self.assertEqual(a.nav_style(), "bar", "nothing of that on the PocketTerm")
+
+    def test_colours_of_each_home_page(self):
+        a = self.app
+        self.addCleanup(lambda: (a.s.set("accent_own", False), a.s.set("accent", "yellow"), a.s.set("launcher", "tiles")))
+        for kind, look in settings.LOOKS.items():
+            a.s.set("launcher", kind)
+            self.assertEqual((a.s.palette()["acc"], a.s.palette()["bg"]), (look["acc"], look["bg"]))
+        a.s.set("accent_own", True)              # you picked one yourself
+        self.assertNotEqual(a.s.palette()["acc"], look["acc"])
+        a.s.set("accent_own", False)
+        a.s.set("launcher", "tiles")
+        self.assertNotIn(a.s.palette()["acc"], [x["acc"] for k, x in settings.LOOKS.items() if k != "cards"])
 
     def test_one_keyboard_for_all_pages(self):
         from tapdeck.ui import BoardPlace

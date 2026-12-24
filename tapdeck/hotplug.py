@@ -91,8 +91,11 @@ def scan(sysfs="/sys"):
             real = int(ev.split()[-1], 16) & 0x100002 == 0x100002     # EV_KEY + EV_REP: a real keyboard
         except (ValueError, IndexError):
             real = False
+        keys = _read(os.path.join(base, "capabilities", "key")).split()
+        if keys and not int(keys[-1], 16) >> 30 & 1:
+            real = False                       # no letter A: the buttons of a headset, a remote
         title = _read(os.path.join(base, "name"))
-        if real and title:
+        if real and title and not title.endswith("(AVRCP)"):
             # keyed by name: the inputN number changes when the keyboard comes back
             found[f"kbd:{title}"] = {"kind": "keyboard", "name": title, "detail": "",
                                      "path": _real(os.path.join(base, "device"))}
@@ -142,7 +145,7 @@ LABEL = {"keyboard": "Keyboard", "wifi": "Wi-Fi adapter", "bluetooth": "Bluetoot
 
 
 def describe(info, added):
-    if info["kind"] == "keyboard" and not added:
+    if info["kind"] == "keyboard" and not added and not re.search("bluetooth|uhid", info.get("path", "")):       # (those only went to sleep)
         return (f"Keyboard disconnected: {info['name']}. If typing stops, press the reset button on the back "
                 "of the keyboard.")
     what = LABEL.get(info["kind"], "Device")

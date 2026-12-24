@@ -52,6 +52,7 @@ class FakeNmcli:
             keep = (lambda s: s) if "--escape" in argv else esc
             vals = {"802-11-wireless.ssid": keep(ssid), "802-11-wireless-security.key-mgmt": key,
                     "802-11-wireless-security.psk": keep(psk)}
+            vals["802-11-wireless.hidden"] = "yes" if argv[-1] in getattr(self, "hidden", ()) else "no"
             return 0, "\n".join(vals.get(f, "") for f in fields.split(",")) + "\n"
         return 0, ""
 
@@ -152,6 +153,24 @@ class ProfileTests(NmcliCase):
         self.assertEqual(net.profile_info("Open"), {"ssid": "Café", "security": ""})
         self.assertIsNone(net.profile_info("gone"))
 
+    def test_hidden_and_the_connected_adapter(self):
+        fake = self.use(FakeNmcli({"A": ("A", "wpa-psk", "x"), "B": ("B", "wpa-psk", "x")}))
+        fake.hidden = ("B",)
+        self.assertEqual([net.is_hidden(n) for n in ("A", "B", "gone")], [False, True, False])
+        idle, busy = {"name": "wlan0", "connection": None}, {"name": "wlan1", "connection": "Home"}
+        self.assertEqual([net.main_adapter(w)["name"] for w in ([idle, busy], [idle], [busy, idle])], ["wlan1", "wlan0", "wlan1"])
+
+    def test_signal_of_each_adapter(self):
+        def nm(argv, timeout=20):
+            line = " ".join(argv)
+            if "DEVICE,TYPE" in line:
+                return 0, "wlan0:wifi:connected:Home\nwlan1:wifi:connected:Work\nwlan2:wifi:disconnected:"
+            if "list" in argv:
+                return 0, "*:Home:70:WPA2" if argv[-1] == "wlan0" else "*:Work:40:WPA2" if argv[-1] == "wlan1" else " :Home:20:WPA2"
+            return 0, "enabled"
+        with mock.patch.object(net, "read_nm", nm), mock.patch.object(net, "have_nm", lambda: True), mock.patch.object(net, "_iw_dev", dict):
+            self.assertEqual([w["signal"] for w in net.status()["wifi"]], [70, 40, None])
+
     def test_connect_with_profile(self):
         fake = self.use(FakeNmcli({"MyNet": ("MyNet", "wpa-psk", "x"), "MyNet 1": ("MyNet", "wpa-psk", "x")}))
         self.assertTrue(net.connect("MyNet 1", None, "wlan0", profile="MyNet 1")[0])
@@ -224,6 +243,11 @@ class WifiPageTests(NmcliCase):
         self.app.actions["Share (QR code)"]()
         want = ("My;Net", "WIFI:T:WPA;S:My\\;Net;P:pa\\:ss word;;", "Password: pa:ss word")
         self.assertEqual(self.app.qr, [want, want])
+
+    def test_share_of_a_hidden_network(self):
+        self.use(FakeNmcli({"MyNet 1": ("MyNet", "wpa-psk", "secret123")})).hidden = ("MyNet 1",)
+        self.page._share("MyNet 1")
+        self.assertTrue(self.app.qr[0][1].endswith("H:true;;"), self.app.qr)
 
     def test_share_says_open_only_for_an_open_network(self):
         self.use(FakeNmcli({"Open": ("Cafe", "", ""), "eduroam": ("eduroam", "wpa-eap", ""), "NoPsk": ("N", "wpa-psk", "")}))
@@ -510,6 +534,39 @@ class BluetoothTextTests(unittest.TestCase):
             with mock.patch.object(bt, "run_user", run), mock.patch.object(bt, "available", lambda: True), \
                     mock.patch.object(bt.os.path, "isdir", lambda p: folder):
                 self.assertEqual((bt.status()["service"], bt.status()["controller"]), (want, None))
+
+
+class WrongPasswordTests(unittest.TestCase):
+    NO = "Error: Connection activation failed: (7) Secrets were required, but not provided."
+
+    def join(self, alive, *answers):
+        app = FakeApp(net)
+        page = wifi_page(app)
+        page.alive = lambda: alive
+        with mock.patch.object(net, "connect", lambda *a, **k: answers[0]):
+            page._do_connect("Cafe", "wrong one")
+        if len(answers) > 1:
+            app.roots[0].done(*answers[1])
+        return app
+
+    def test_asked_again_only_on_its_page(self):
+        self.assertEqual([a.title for a in self.join(True, (False, self.NO, False)).asked], ["Password for Cafe"])
+        app = self.join(False, (False, self.NO, False))
+        self.assertEqual((app.asked, app.toasts[-1]), ([], "Wrong password for Cafe"), "no dialog over something else")
+
+    def test_asked_again_when_root_joined(self):
+        app = self.join(True, (False, "Not authorized to control networking.", True), (4, self.NO))
+        self.assertEqual([a.title for a in app.asked], ["Password for Cafe"])
+
+    def test_fixed_address_without_dns(self):
+        app = FakeApp(net)
+        page, got = wifi_page(app), []
+        page._modify = lambda name, props, **k: got.append(props)
+        page._ip_settings("Home", {"ipv4.method": "auto", "ipv4.addresses": "", "ipv4.gateway": "", "ipv4.dns": ""})
+        app.actions["Static address…"]()
+        for text in ("192.168.1.50", "192.168.1.1", ""):
+            app.asked[-1].submit(text, mock.Mock())
+        self.assertEqual(got[0]["ipv4.dns"], "192.168.1.1", "the router, or no name would be found")
 
 
 class LateAnswerTests(unittest.TestCase):

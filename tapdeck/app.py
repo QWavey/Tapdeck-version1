@@ -2453,6 +2453,10 @@ class TextDialog:
 
     def submit(self):
         text = self.var.get()
+        try:                                     # Tk gives back three odd bytes for each one in the name of a file from an old stick
+            text = text.encode("utf-8", "surrogateescape").decode("utf-8", "surrogatepass")
+        except UnicodeError:
+            pass
         if self.validate:
             err = self.validate(text)
             if err:

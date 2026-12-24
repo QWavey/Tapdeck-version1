@@ -47,6 +47,9 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(v.read_text(self.f("x.log", "Grüße ".encode() + b"\xfc!")["path"])[0], "Grüße \ufffd!")
         # cut in the middle of a character
         self.assertEqual(v.read_text(self.f("y.log", "aaaü".encode())["path"], limit=4), ("aaa", True))
+        for i, coding in enumerate(("cp1252", "utf-16")):                       # from Windows
+            e = self.f(f"windows{i}", "Größe – „5 €“".encode(coding))
+            self.assertEqual((v.read_text(e["path"])[0], v.is_text(e["path"])), ("Größe – „5 €“", True), coding)
 
     def test_only_normal_files_are_opened(self):
         """A folder stands for "not a normal file" here; the pipe itself is tested on Linux."""

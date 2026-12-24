@@ -122,6 +122,9 @@ class PreviewNet:
         is_open = any(s == name and not sec for s, _, sec in self.nets)
         return {"ssid": name, "security": "" if is_open else "wpa-psk"}
 
+    def is_hidden(self, name):
+        return False
+
     def saved_password(self, name):
         return True, "sample-password-123", False
 
