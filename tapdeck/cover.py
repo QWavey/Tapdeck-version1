@@ -9,7 +9,7 @@ import os
 import time
 import tkinter as tk
 
-from . import anim
+from . import anim, smooth
 from .keynav import type_into
 from .ui import Button, Keyboard, Pressable, draw_icon, round_rect
 
@@ -185,12 +185,13 @@ class Cover:
         else:
             app.bg(lambda: app.windows.activate(there))
 
-    def _frame(self, bg, dim=False):
+    def _frame(self, bg, dim=False, out=False):
+        """out: above the screen first"""
         self.app.hands_free()
         f = tk.Frame(self.root, bg=bg)
         if dim:
             self.app.ground(f)
-        f.place(relx=0, rely=0, relwidth=1, relheight=1)
+        f.place(relx=0, rely=0, y=-self.root.winfo_height() if out else 0, relwidth=1, relheight=1)
         tk.Misc.tkraise(f)
         if Pressable.gestures:
             Pressable.gestures.sheet = None
@@ -306,10 +307,12 @@ class Cover:
         self.locked, self.mode = True, "lock"
         self._remember(True)
         self.app.lock_keys()
-        if self.win is not None:
-            self.win.destroy()
+        before = self.win
         app, p = self.app, self.app.pal
-        self.win = f = self._frame(p["bar"])
+        whole = bool(app.smooth)
+        if before is not None and not whole:
+            before.destroy()
+        self.win = f = self._frame(p["bar"], out=whole)
         if app.free_top():
             tk.Frame(f, bg=p["bar"], height=app.free_top()).pack()
         mid = tk.Frame(f, bg=p["bar"])
@@ -361,6 +364,13 @@ class Cover:
             if e.widget is f and app.tall() != tall and not self.var.get():
                 self.root.after_idle(lambda: self.win is f and self.mode == "lock" and self.show_lock())
         f.bind("<Configure>", other_shape)
+        if whole:
+            smooth.part(self.root)
+            smooth.painted(self.root, f)
+            f.place_configure(y=0)
+            self.root.update_idletasks()
+            if before is not None and before.winfo_exists():
+                before.destroy()
         self._after("watch", 1000, self._watch)
         self._after("idle", 60000, self.show_saver)
 
@@ -460,10 +470,21 @@ class Cover:
         self.app._saver_on = False
         win, self.win = self.win, None
         if win is not None and win.winfo_exists():
-            win.destroy()
+            self._leave(win)
         self.app.touched()
         self._refocus()
         self._go_back()
+
+    def _leave(self, f):
+        """The page over everything goes up and away. Its keyboard and its field take nothing any more"""
+        try:
+            f.grab_release()
+            if self.app.smooth and anim.ENABLED and f.winfo_viewable():
+                smooth.Glide(self.root, [(f, 0, 0, 0, -self.root.winfo_height())], 230, lambda: f.winfo_exists() and f.destroy(), smooth.away)
+                return
+        except (tk.TclError, OSError):
+            pass
+        f.destroy()
 
     def _refocus(self):
         try:
@@ -593,7 +614,7 @@ class Cover:
         f, self.prompt = self.prompt, None
         if f is None:
             return
-        if f.winfo_exists():
+        if f.winfo_exists() and not (back and self.app._sink(f)):
             f.destroy()
         if self.win is not None and self.win.winfo_exists():
             self._grab(self.win)

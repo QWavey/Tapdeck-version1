@@ -6,7 +6,7 @@ sudo) is the code of the full pages in pages_conn.py; only what is drawn differs
 import tkinter as tk
 
 from .bt import picture
-from . import anim
+from . import anim, smooth
 from .pages_conn import BluetoothPage, WifiPage, _short_bt, adapters, wifi_icon
 from .ui import Button, Pressable, ScrollArea, Segmented, Spinner, Switch, draw_icon, round_rect
 
@@ -56,7 +56,14 @@ class _Popup:
         win = self.win = app.open_layer()
         self._replaced = False
         win.bind("<Destroy>", self._gone)
-        win.configure(bg=p["bg"], highlightthickness=2, highlightbackground=p["acc"], highlightcolor=p["acc"])
+        outer = win
+        if app.smooth and anim.ENABLED:
+            outer.configure(bg=anim.mix(p["bg"], p["acc"], .55), padx=2, pady=2)
+            win = tk.Frame(outer, bg=p["bg"])
+            win.pack(fill="both", expand=True)
+            win.bind("<Configure>", lambda e: e.widget is win and smooth.rounded(app.root, win, 26))
+        else:
+            win.configure(bg=p["bg"], highlightthickness=2, highlightbackground=p["acc"], highlightcolor=p["acc"])
         head = tk.Frame(win, bg=p["bg"])
         head.pack(fill="x", padx=14, pady=(10, 6))
         cv = tk.Canvas(head, width=34, height=34, bg=p["bg"], highlightthickness=0)
@@ -75,7 +82,10 @@ class _Popup:
                command=app.close_layer).pack(side="left")
         self.area = ScrollArea(win, p["bg"])
         self.area.pack(fill="both", expand=True, padx=12)
-        win.place(relx=0.5, rely=0.5, anchor="center", relwidth=0.9, relheight=0.6 if app.tall() else 0.86)
+        place = dict(relx=0.5, rely=0.5, anchor="center", relwidth=0.9, relheight=0.6 if app.tall() else 0.86)
+        if app.layer_in(outer, **place):
+            return
+        win.place(**place)
         anim.Animation(win, 170, lambda t: win.winfo_exists() and win.place_configure(rely=0.5 + 0.12 * (1 - t)))
 
     def alive(self):

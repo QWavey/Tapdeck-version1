@@ -114,6 +114,8 @@ class Tapdeck(MainPages):
         root.bind_all("<ButtonPress-1>", lambda e: self.float_keys.owns(e.widget) or self._regain_top(), add="+")
         self.apply_on_top()
         self._start_hotplug()
+        if self.ptos and not self.preview:
+            self.root.after(5000, self._jobs_look)
         self._start_rescue()
         self._start_cover()
         self.start_ui_server()
@@ -955,6 +957,8 @@ class Tapdeck(MainPages):
             self.stack.append((page, kw))
         self.close_overlay(animate=False)
         if self.board is not None:
+            if self.smooth and self.body is not None and direction and anim.ENABLED:
+                self.board.hold()
             self.board.down()
         if getattr(self, "keynav", None):
             self.keynav.reset(forget=push or reset or bool(direction))
@@ -983,8 +987,8 @@ class Tapdeck(MainPages):
             build_edge(self, strip, self.nav_style())
         early = self.smooth and old is not None and direction and anim.ENABLED
         was_there = getattr(self, "_shown", None)
-        if early:                       # it is on its way before it is finished: smooth.py
-            self._set_off(old, clip, direction, bool(self.launcher() and {page, was_there} == {"home", "all"}))
+        if early:                       # it is built outside of the screen, then it comes in whole: smooth.py
+            set_off = self._set_off(old, clip, direction, bool(self.launcher() and {page, was_there} == {"home", "all"}))
         else:
             clip.place(x=0, y=0, relwidth=1, relheight=1)
             clip.lower()                # not over the old page while it is built (a big photo takes a moment)
@@ -996,6 +1000,8 @@ class Tapdeck(MainPages):
             getattr(self, "page_" + page)(**kw)
         except Exception:                # a page with a bug: the one before comes back
             self.sliding_in = False
+            if self.board is not None:
+                self.board.go_on()
             if early and self._slide:
                 self._slide[0].cancel()
                 self._slide, Pressable.leaving = None, None
@@ -1015,9 +1021,13 @@ class Tapdeck(MainPages):
         if early:
             if self.board is not None:
                 self.board.top()
+            set_off()
             return
         if old is None or not direction or not anim.ENABLED:
             if old is not None:
+                if self.smooth:              # drawn below the old one: the page that is there changes, it doesn't go and come
+                    self.keep_stage()
+                    smooth.painted(self.root, clip)
                 old.master.destroy()
             return
         # The new page wipes over the old one, from the side of its button. Both stand still, only the edge
@@ -1058,8 +1068,8 @@ class Tapdeck(MainPages):
                                       ease=anim.ease_out), end)
 
     def _set_off(self, old, clip, direction, rise):
-        """As on a phone: the new page comes in from the side of its button, over the old one, which gives way a little. It begins now, the
-        page itself is built meanwhile. rise: all apps on a launcher theme: they come up from below, and go down there again"""
+        """As on a phone: the new page comes in from the side of its button, over the old one, which gives way a little. Now it only gets its
+        place outside of the screen, there it is built. What comes back lets it begin. rise: all apps on a launcher theme: they come up from below, and go down there again"""
         self.keep_stage()
         w, h = self.stage.winfo_width(), self.stage.winfo_height()
         down = rise and direction < 0             # the old page goes down, the home page lies there already
@@ -1083,8 +1093,14 @@ class Tapdeck(MainPages):
             end()
             for fn in self.after_slide:
                 fn()
-        Pressable.leaving = str(old)          # its buttons don't act any more (a double tap)
-        self._slide = (smooth.Glide(self.root, moves, 240, done), end)
+
+        def begin():
+            smooth.painted(self.root, clip)
+            Pressable.leaving = str(old)          # its buttons don't act any more (a double tap)
+            self._slide = (smooth.Glide(self.root, moves, 240, done), end)
+            if self.board is not None:
+                self.board.go_on()
+        return begin
 
     def home(self):
         self.go("home", reset=True, direction=-1 if len(self.stack) > 1 else 0)
@@ -1287,15 +1303,15 @@ class Tapdeck(MainPages):
         glides = self.smooth and anim.ENABLED
         if isinstance(widget, tk.Frame) and not glides:
             _ui.card(widget, 18)
-        widget.place(**place)
+        out = self.root.winfo_height() if glides else 0       # (never seen at its place before it comes there)
+        widget.place(**place, **({"y": out} if out else {}))
         rely = place.get("rely", 0)
         if glides:
             widget.bind("<Configure>", lambda e: e.widget is widget and smooth.rounded(self.root, widget, 28), add="+")
             smooth.part(widget.master)
             self.root.update_idletasks()
-            x, y, far = widget.winfo_x(), widget.winfo_y(), widget.master.winfo_height() * (.9 if place.get("anchor") == "sw" else .25)
-            widget.place_configure(y=far)
-            widget.update_idletasks()
+            x, y, far = widget.winfo_x(), widget.winfo_y() - out, out * (.9 if place.get("anchor") == "sw" else .5)
+            smooth.painted(self.root, widget)
 
             def there():
                 if widget.winfo_exists():
@@ -1320,7 +1336,7 @@ class Tapdeck(MainPages):
             under = getattr(ov, "under", None)
             if hasattr(ov, "hide"):
                 ov.hide()                 # the quick panel is kept for the next pull
-            elif not (animate and self._sink(ov)):
+            elif not (animate and (self.layer_out(ov) or self._sink(ov))):
                 ov.destroy()
             ov = under
         self._keys_back()
@@ -1383,6 +1399,41 @@ class Tapdeck(MainPages):
         self.cover.hold()
         return win
 
+    def layer_in(self, win, low=True, **place):
+        """What the caller has filled comes up from below, round, over the rest that gets darker. False: not here (no Composite), then the caller does it"""
+        if not self.smooth or not anim.ENABLED:
+            return False
+        shade = tk.Frame(self.root, bg=self.pal["bg"])
+        if self.ground(shade):
+            shade.place(x=0, y=0, relwidth=1, relheight=1)
+            tk.Misc.tkraise(shade)
+        else:
+            shade.destroy()
+        win.bind("<Destroy>", lambda e: e.widget is win and shade.winfo_exists() and shade.destroy(), add="+")
+        win.bind("<Configure>", lambda e: e.widget is win and smooth.rounded(self.root, win, 28, low), add="+")
+        out = self.root.winfo_height()
+        win.configure(highlightthickness=0)
+        win.place(**place, y=out)
+        tk.Misc.tkraise(win)
+        self.root.update_idletasks()
+        x, y = win.winfo_x(), win.winfo_y() - out
+        smooth.painted(self.root, win)
+        win.sheet_far = x, y, out
+        smooth.Glide(self.root, [(win, x, y + out * .5, x, y)], 230, lambda: win.winfo_exists() and win.place_configure(y=0))
+        return True
+
+    def layer_out(self, win):
+        """It goes down again and is gone then. False: the caller destroys it"""
+        if not hasattr(win, "sheet_far") or not self.smooth or not anim.ENABLED or not win.winfo_ismapped():
+            return False
+        x, y, out = win.sheet_far
+        try:
+            win.grab_release()
+        except tk.TclError:
+            pass
+        smooth.Glide(self.root, [(win, x, y, x, out)], 160, lambda: win.winfo_exists() and win.destroy(), smooth.away)
+        return True
+
     def close_layer(self):
         """Close only the floating window; the quick panel under it takes over again."""
         win = self.overlay
@@ -1390,7 +1441,8 @@ class Tapdeck(MainPages):
         if win is None or under is None or not under.winfo_exists():
             self.close_overlay()
             return
-        win.destroy()
+        if not self.layer_out(win):
+            win.destroy()
         self.overlay = under
         self.overlay_cancel = None
         self.keynav.reset(forget=False)
@@ -1419,6 +1471,13 @@ class Tapdeck(MainPages):
         t = tk.Label(self.root, text=text, bg=p["fg"], fg=p["bg"], font=self.f_bold, padx=16, pady=10,
                      wraplength=self.wrap(560))
         self._toast_w = t
+        if self.smooth and anim.ENABLED:
+            t.bind("<Configure>", lambda e: smooth.rounded(self.root, t, min(20, t.winfo_height() // 2 - 1)))
+            self.cover.hold()
+            x, y, out = self._fly_in(t, self.root.winfo_height(), relx=0.5, anchor="s", rely=1.0, y=-16 - self.nav_h())
+            self.toast_job = self.root.after(2600, lambda: t.winfo_exists() and smooth.Glide(
+                self.root, [(t, x, y, x, out)], 200, lambda: t.winfo_exists() and t.destroy(), smooth.away))
+            return
         way = 56 + self.nav_h()                  # from below the screen to right above the bottom bar
         t.place(relx=0.5, rely=1.0, anchor="s", y=40)
 
@@ -1796,6 +1855,14 @@ class Tapdeck(MainPages):
                      else self.toast(out.strip()[-100:]))
 
     # ------------------------------------------------------------ plugged-in devices
+    def _jobs_look(self):
+        """PocketTerm OS: something long has ended (Windows is installed, a tool, a file from the PC): a notice, wherever you are"""
+        from . import jobs
+        self._jobs = getattr(self, "_jobs", None) or jobs.Watch()
+        for text, _good in self._jobs.look(jobs.read()):
+            self.notify(text)
+        self.root.after(3000, self._jobs_look)
+
     def _start_hotplug(self):
         if self.preview:
             demo = [(6000, {"kind": "drive", "name": "SanDisk Ultra Fit", "detail": "64 GB"}),
@@ -2018,11 +2085,30 @@ class Tapdeck(MainPages):
                    command=lambda: (b.destroy(), action())).pack(side="right", padx=(8, 0))
         self._banner = b
         top = self.bar_h() + 4 if (self.s["show_status"] or self.preview) else 4 + self.free_top()
+        if self.smooth and anim.ENABLED:
+            b.configure(highlightthickness=0, padx=16, pady=12)
+            b.bind("<Configure>", lambda e: e.widget is b and smooth.rounded(self.root, b, min(24, b.winfo_height() // 2 - 1)))
+            self.cover.hold()
+            x, y, out = self._fly_in(b, -200, relx=0.5, anchor="n", relwidth=0.94, y=top)
+            self.root.after(int(seconds * 1000), lambda: b.winfo_exists() and smooth.Glide(
+                self.root, [(b, x, y, x, out)], 200, lambda: b.winfo_exists() and b.destroy(), smooth.away))
+            return
         b.place(relx=0.5, y=-80, anchor="n", relwidth=0.94)
         anim.Animation(b, 220, lambda t: b.winfo_exists() and b.place_configure(y=-80 + (80 + top) * t))
         self.root.after(int(seconds * 1000), lambda: b.winfo_exists() and anim.Animation(
             b, 200, lambda t: b.winfo_exists() and b.place_configure(y=top - (80 + top) * t), done=b.destroy))
         self.cover.hold()
+
+    def _fly_in(self, w, out, **place):
+        """A notice comes in from `out` (y, outside of the window) to its place. (x, y, out)"""
+        far = self.root.winfo_height() * 2
+        w.place(**{**place, "y": place["y"] + far})
+        tk.Misc.tkraise(w)
+        self.root.update_idletasks()
+        x, y = w.winfo_x(), w.winfo_y() - far
+        smooth.painted(self.root, w)
+        smooth.Glide(self.root, [(w, x, out, x, y)], 230, lambda: w.winfo_exists() and w.place_configure(y=place["y"]))
+        return x, y, out
 
     def on_banner(self, e):
         b = getattr(self, "_banner", None)

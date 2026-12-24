@@ -1141,7 +1141,21 @@ class Board:
         if self.place is not None:
             self.place.on_key(k)
 
+    held = None
+
+    def hold(self):
+        """The next page is being built: the keyboard waits for it, then both begin together. (While it moves, building takes three times as long)"""
+        self.held = []
+
+    def go_on(self):
+        held, self.held = self.held, None
+        if held and held[-1][0] != self.at:
+            self._move(*held[-1])
+
     def _move(self, to, ms):
+        if self.held is not None:
+            self.held.append((to, ms))
+            return
         if self._an:
             self._an.cancel()
         was, high = self.at, self.high()

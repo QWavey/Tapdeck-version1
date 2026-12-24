@@ -70,7 +70,7 @@ class RunPage(TerminalPage):
         app, run = self.app, self.run
         for w in self.top.winfo_children():
             w.destroy()
-        col = COLOUR[run.state]
+        col = app.pal["acc"] if run.state == "running" else COLOUR[run.state]
         fg = text_on(col)
         bar = tk.Frame(self.top, bg=col)
         bar.pack(fill="x")
