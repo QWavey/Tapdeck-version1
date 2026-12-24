@@ -895,7 +895,7 @@ class Tapdeck(MainPages):
             raise                        # (into the log)
         was, self._shown = getattr(self, "_shown", None), page
         nav_active = {"home": "home", "search": "search", "system": "sys", "terminal": "term"}.get(
-            page, "sys" if page.startswith("sys_") or page in ("setup", "diag", "display") else None)
+            page, "sys" if page.startswith("sys_") or page in ("setup", "diag", "display", "homes") else None)
         self._build_nav(nav_active)
         if old is None or not direction or not anim.ENABLED:
             if old is not None:

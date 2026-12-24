@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.17)
+# Tapdeck version 1 (1.18)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -20,7 +20,7 @@ Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
 New users get a short **setup wizard**: look (theme, accent), tap sounds, the desktop's on-screen keyboard, and whether Tapdeck opens after login. Every step has **Skip wizard**. After an **update** the wizard never shows again; instead Tapdeck shows a short **What's new** list once (tap to close).
 
 ### Home pages to choose from
-**System → Look & feel → Home page** (also in the setup wizard):
+**System → Look & feel → Home page** shows them in pictures (they are in the setup wizard, too):
 - **Tiles**: Tapdeck's big square tiles, the normal one.
 - **Cards**: what is going on at a glance: clock, Wi-Fi, the last lines of your terminal, heat and updates, then your apps.
 - **List**: a big clock and your favourites as large names. Slide the thumb along the letters at the edge to find any app.

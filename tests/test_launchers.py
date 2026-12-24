@@ -355,6 +355,21 @@ class LauncherTests(unittest.TestCase):
         a.keynav.press()
         self.assertEqual(a.keynav.focus.master.title.cget("text"), first)
 
+    def test_choose_by_picture(self):
+        a = self.app
+        self.home("cards")
+        a.go("homes", direction=0)
+        self.pump(0.3)
+
+        def pics(w):
+            return sum(([c] if isinstance(c, launchers.HomePicture) else pics(c) for c in w.winfo_children()), [])
+        found = pics(a.body)
+        self.assertEqual([(c.title, c.on, c.pic is not None) for c in found],
+                         [(name, kind == "cards", True) for kind, name in launchers.NAMES])
+        found[-1].command()
+        self.pump(0.3)
+        self.assertEqual((a.s["launcher"], a.stack[-1][0]), ("dots", "home"))
+
     def test_first_and_away(self):
         a = self.app
         self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))

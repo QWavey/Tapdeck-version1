@@ -200,7 +200,7 @@ class Phone(unittest.TestCase):
 class WidthTests(Phone):
     SIZE = "540x1200"
     PAGES = ("home", "favourites", "wifi", "bluetooth", "update", "packages", "monitor", "display", "files", "forms",
-             "system", "sys_look", "sys_startup", "sys_term", "sys_power", "sys_about", "setup", "diag")
+             "system", "homes", "sys_look", "sys_startup", "sys_term", "sys_power", "sys_about", "setup", "diag")
 
     def cut_off(self, where):
         """Labels that are wider than the place they got."""

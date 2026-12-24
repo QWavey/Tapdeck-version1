@@ -572,8 +572,8 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
          ("forms",)),
         ("results output runs history finished", "Results", "what your command forms printed", "doc", "forms", ("results",)),
         ("scripts script own bash shell", "My scripts", "your own scripts, by touch", "code", "forms", ("scripts",)),
-        ("home page launcher theme wallpaper cards list folders dots tiles background", "Home page", "Look & feel: five to choose from", "home", "go",
-         ("sys_look",)),
+        ("home page launcher theme wallpaper cards list folders dots tiles background", "Home page", "five to choose from, in pictures", "home", "go",
+         ("homes",)),
         ("theme colour color dark light accent font text size tiles", "Look & feel", "theme, colours, tiles", "palette", "go", ("sys_look",)),
         ("terminal konsole xterm shell", "Terminal settings", "which terminal", "term", "go", ("sys_term",)),
         ("reboot restart shutdown power off lock logout log out", "Power", "reboot, shut down, lock", "power", "go", ("sys_power",)),
@@ -1196,7 +1196,8 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
                   lambda v: self._set("text_size", v), font=self.f_bold).pack(fill="x")
         from .launchers import NAMES
         self._section(f, "Home page")
-        Segmented(f, p, NAMES, self.s["launcher"], self._set_launcher, font=self.f_bold).pack(fill="x")
+        Row(f, p, dict(NAMES)[self.s["launcher"] if self.launcher() else "tiles"], "five to choose from, in pictures", icon="home", font=self.f_bold,
+            small=self.f_small, command=lambda: self.go("homes"), height=60, width=500).pack(fill="x")
         Row(f, p, "Wallpaper", "one of your pictures, or the theme's own" if self.launcher() else "for Cards, List, Folders and Dots", icon="image",
             font=self.f_bold, small=self.f_small, command=self.pick_wallpaper, height=60, width=500).pack(fill="x", pady=(6, 0))
         if not self.launcher():

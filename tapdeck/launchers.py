@@ -905,6 +905,27 @@ def all_apps(app, kind):
     app.in_batches(f, app.cats, card, first=3)
 
 
+class HomePicture(Pressable):
+    """One home page to choose: its picture, its name below."""
+
+    def __init__(self, master, app, kind, name, size, command):
+        self.app, self.pal, self.title, self.size, self.on = app, app.pal, name, size, app.s["launcher"] == kind
+        try:
+            shape = "tall" if size[1] > size[0] else "wide"
+            self.pic = tk.PhotoImage(master=app.root, file=os.path.join(os.path.dirname(__file__), "pictures", f"home-{kind}-{shape}.png"))
+        except tk.TclError:
+            self.pic = None
+        super().__init__(master, command=command, width=size[0] + 16, height=size[1] + 46, bg=app.pal["bg"])
+        self.bind("<Destroy>", lambda e: setattr(self, "pic", None), add="+")
+
+    def draw(self, pressed):
+        p, w, h = self.pal, self.winfo_width(), self.winfo_height()
+        round_rect(self, 0, 0, w, h, 18, fill=p["acc"] if self.on else anim.mix(p["tile"], p["acc"], .4 * self.press_t), outline="")
+        if self.pic:
+            self.create_image(w / 2, 8, image=self.pic, anchor="n")
+        self.create_text(w / 2, h - 19, text=self.title, fill=p["on_acc"] if self.on else p["fg"], font=self.app.f_bold)
+
+
 class LauncherMixin:
     """What the app needs of it."""
     wall_cache = {}
@@ -915,6 +936,18 @@ class LauncherMixin:
     def launcher(self):
         kind = self.s["launcher"]
         return kind if kind in WALLS else None
+
+    def page_homes(self):
+        """The five home pages in pictures: a tap takes one."""
+        self.header("Home page")
+        f = self.scroll().inner
+        size, cols = ((150, 280), 2) if self.tall() else ((190, 126), 3)
+        for i, (kind, name) in enumerate(NAMES):
+            HomePicture(f, self, kind, name, size, lambda k=kind: self._set_launcher(k)).grid(row=i // cols, column=i % cols, padx=4, pady=4)
+        for c in range(cols):
+            f.columnconfigure(c, weight=1)
+        tk.Label(f, text=WORDS[self.s["launcher"]] + ".", bg=self.pal["bg"], fg=self.pal["mut"], font=self.f_small, justify="left", anchor="w",
+                 wraplength=self.wrap(580)).grid(row=9, column=0, columnspan=cols, sticky="w", padx=8, pady=(4, 8))
 
     def page_folder(self, name):
         self.current_page = Launcher(self, self.launcher() or "glass", self.body, folder=name)

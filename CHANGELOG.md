@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.18.0
+- Added: Look & feel → Home page shows the five home pages in pictures: tap the one you like.
+
 ## 1.17.1
 - Added: with the keyboard alone: Shift+Esc leaves the terminal, Ctrl+Enter opens the menu that holding opens, PgUp and PgDn scroll everywhere, arrow keys scroll text files, and ← → move the brightness and volume sliders.
 - Fixed: the arrow keys no longer jump over switches, and the marked place stays after a dialog or when a page is drawn anew.
