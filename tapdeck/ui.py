@@ -1180,7 +1180,8 @@ class Board:
         """place: only when it is still the one of this page."""
         if self.place is not None and place in (None, self.place):
             self.place = None
-            self._move(0.0, 150)
+            if self.alive(self.pal, self.key_h):         # (the whole window is built anew: it went before the page did)
+                self._move(0.0, 150)
 
     def top(self):
         if self.place is not None:

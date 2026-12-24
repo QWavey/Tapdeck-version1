@@ -593,6 +593,13 @@ class LauncherTests(unittest.TestCase):
             self.assertIs(board.place, two, "the page that goes does not take it away")
             two.destroy()
             self.assertIsNone(board.place)
+            three = a.keyboard(a.body, got.append, "Open")
+            three.pack(side="bottom")
+            board.kb.destroy()                   # (another look: the keyboard goes first, then the page)
+            three.destroy()
+            self.assertEqual((self.errors, board.place), ([], None))
+            a.keyboard(a.body, got.append, "Open").destroy()
+            board = a.board
             with mock.patch.object(a, "key_h", lambda px: px + 14):            # the phone was turned
                 a.keyboard(a.body, got.append, "Open").destroy()
                 self.assertIsNot(a.board, board)
