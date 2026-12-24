@@ -157,7 +157,7 @@ class TerminalPage:
         self.row.pack(fill="x", padx=2, pady=2)
         self.mods = {}
         for label, key in KEYROW:
-            b = Button(self.row, p, label, font=a.f_small, height=a.key_h(38), width=44, bg=CHROME,
+            b = Button(self.row, p, label, font=a.f_small, height=a.key_h(38), width=min(44, (a.root.winfo_width() or 640) // len(KEYROW) - 5), bg=CHROME,
                        command=lambda k=key: self._softkey(k))
             b.sound = "nav" if key in term.ARROWS else ("key" if len(key) == 1 else "mod")
             b.pack(side="left", expand=True, fill="x", padx=1)

@@ -1148,11 +1148,13 @@ class Board:
         def step(t):
             if self.kb.winfo_exists():
                 self.at = was + (to - was) * t
-                self.kb.place_configure(y=-round(high * self.at))
+                self.kb.place_configure(y=-round((high + self.low) * self.at))
         self._an = anim.Animation(self.kb, ms * abs(to - was), step)
 
+    low = 0                              # px of the page below the keyboard that stay free (the three buttons)
+
     def up(self, place):
-        self.place = place
+        self.place, self.low = place, place.low
         self.kb.fresh(place.enter_label)
         self.top()
         self._move(1.0, 190)
@@ -1176,8 +1178,12 @@ class BoardPlace(tk.Frame):
         self.board, self.on_key, self.enter_label = board, on_key, enter_label
         self.bind("<Destroy>", lambda e: board.down(self))
 
+    low = 0
+
     def pack(self, *args, **kw):
         super().pack(*args, **kw)
+        pady = kw.get("pady", 0)
+        self.low = pady[1] if isinstance(pady, tuple) else 0
         self.board.up(self)
 
     def pack_forget(self):

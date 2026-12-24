@@ -376,8 +376,9 @@ class LauncherTests(unittest.TestCase):
         a.build()
         self.addCleanup(lambda: (a.s.set("launcher", "cards"), a.build(), a.go("home", reset=True, direction=0)))
         self.root.geometry("640x480+0+0")
+        self.wait(lambda: a.stage.winfo_width() == 640 and a.stage.winfo_height() < 440)
         a.go("sys_look", reset=True, direction=0)
-        self.pump(0.4)
+        self.wait(lambda: len(a.keynav.candidates()) > 12)
         a.close_overlay(animate=False)
         seen = []
         for _ in range(14):
@@ -566,7 +567,9 @@ class LauncherTests(unittest.TestCase):
             board.kb.on_key("x")
             two = a.keyboard(a.body, lambda k: got.append("two " + k), "Enter")
             self.assertIs(a.board, board)
-            two.pack(side="bottom")
+            two.pack(side="bottom", pady=(0, 40))
+            self.pump(0.4)
+            self.assertAlmostEqual(board.kb.winfo_y() + board.kb.winfo_height(), a.stage.winfo_height() - 40, delta=1)
             board.kb.on_key("y")
             self.assertEqual((got, board.kb.enter_label), (["x", "two y"], "Enter"))
             one.destroy()

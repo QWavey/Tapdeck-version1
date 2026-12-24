@@ -180,7 +180,7 @@ class Search(Launcher):
             self.words = self.var.get()
         self.kb = a.keyboard(self.frame, self.key, "Open")
         if self.board_up and not self.trial:
-            self.kb.pack(side="bottom", fill="x")
+            self.kb.pack(side="bottom", fill="x", pady=(0, self.low))        # (above the three buttons)
             self.frame.update_idletasks()
         low = self.kb.winfo_reqheight() if self.board_up else 18
         self.free_h = self.h - low
