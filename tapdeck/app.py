@@ -11,6 +11,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
+from . import ui as _ui
 from . import anim, appicons, bt, catalog, device, monitor, net, privileged, screen, session, smooth, switcher, sysinfo, windows
 from .pages_main import MainPages
 from .keynav import type_into
@@ -507,6 +508,7 @@ class Tapdeck(MainPages):
         for w in self.root.winfo_children():
             w.destroy()
         self.overlay = None
+        _ui.ROUND = 1.6 if self.phone or self.launcher() else 1.0
         self.pal = p = self.s.palette()
         self._fonts()
         self.root.configure(bg=p["bg"])
@@ -702,14 +704,17 @@ class Tapdeck(MainPages):
             c.create_image(0, 0, image=self.bar_pic, anchor="nw")
             p = dict(p, fg="#ffffff", mut="#d5d8dd", bar="#000000")
         y = self.bar_h() / 2
-        tw = self.root.tk.call("font", "measure", self.f_bold, APP_NAME)
+        if hasattr(time, "tzset"):
+            time.tzset()                     # (the time zone may have been changed meanwhile)
+        name = time.strftime("%H:%M") if self.phone and self.s["show_clock"] else APP_NAME      # (a phone has the time there)
+        tw = self.root.tk.call("font", "measure", self.f_bold, name)
         corner, hole = self.safe["corner"], self.safe["hole"]
         at = max(12, corner)
         need = tw + (106 if self.preview else 12)
         free = hole[0] + hole[2] + 8 if hole and hole[0] < w else 0      # right of the camera
         if free and at + need > hole[0]:
             at = max(at, free)                                           # no room left of it
-        c.create_text(at, y, text=APP_NAME, anchor="w", fill=p["fg"], font=self.f_bold)
+        c.create_text(at, y, text=name, anchor="w", fill=p["fg"], font=self.f_bold)
         left = max(at + need, free)
         if self.preview:
             round_rect(c, at + 10 + tw, y - 10, at + 94 + tw, y + 10, 10, fill=p["acc"], outline="")
@@ -729,9 +734,8 @@ class Tapdeck(MainPages):
         if st.get("temp") is not None:
             parts.append(f"{st['temp']:.0f}°C")
         if self.s["show_clock"]:
-            if hasattr(time, "tzset"):
-                time.tzset()                 # (the time zone may have been changed meanwhile)
-            parts.append(time.strftime("%H:%M"))
+            if name == APP_NAME:
+                parts.append(time.strftime("%H:%M"))
         w -= max(0, corner - 10)
         right = w - 30
         bat = st.get("battery")
@@ -1162,6 +1166,8 @@ class Tapdeck(MainPages):
 
     def _slide_in(self, widget, **place):
         """Place `widget` and let it rise from below."""
+        if isinstance(widget, tk.Frame):
+            _ui.card(widget, 18)
         widget.place(**place)
         rely = place.get("rely", 0)
 

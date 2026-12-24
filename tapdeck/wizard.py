@@ -60,8 +60,7 @@ def run(app, i=0):
         Swatches(body, p, ACCENTS, app.s["accent"], accent, size=46, bg=p["tile"]).pack(anchor="w", pady=(10, 0))
 
         def home(v):                      # (seen when the wizard closes)
-            app.s.set("launcher", v)
-            app.go("home", reset=True, direction=0)
+            app._set("launcher", v)
             run(app, i)
         tk.Label(body, text="Home page", bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", pady=(8, 3))
         Segmented(body, p, launchers.NAMES, app.s["launcher"], home, font=app.f_small, height=46).pack(fill="x")

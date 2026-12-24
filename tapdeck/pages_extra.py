@@ -4,6 +4,7 @@ import shutil
 import tkinter as tk
 
 from .monitor import human_bytes, human_duration
+from . import ui
 from .ui import Expander, Pressable, Row, Spark, SwitchRow
 
 GREEN, YELLOW, RED = "#2fbf71", "#f2a200", "#f0524f"
@@ -17,6 +18,7 @@ class StatCard(tk.Frame):
     def __init__(self, master, app, title):
         p = app.pal
         super().__init__(master, bg=p["tile"], padx=12, pady=8)
+        ui.card(self)
         self.title = tk.Label(self, text=title, bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w")
         self.title.pack(fill="x")
         self.value = tk.Label(self, text="…", bg=p["tile"], fg=p["fg"], font=app.f_title, anchor="w")
@@ -104,7 +106,7 @@ class MonitorPage:
             return
         app, p = self.app, self.app.pal
         if self.fan_lbl is None:
-            card = tk.Frame(self.fan_box, bg=p["tile"], padx=12, pady=8)
+            card = ui.card(tk.Frame(self.fan_box, bg=p["tile"], padx=12, pady=8))
             card.pack(fill="x")
             top = tk.Frame(card, bg=p["tile"])
             top.pack(fill="x")
@@ -337,7 +339,7 @@ class DisplayPage:
             w.destroy()
         app._section(f, "Brightness")
         if self.bri["mode"]:
-            box = tk.Frame(f, bg=p["tile"], padx=10, pady=4)
+            box = ui.card(tk.Frame(f, bg=p["tile"], padx=10, pady=4))
             box.pack(fill="x")
             Slider(box, p, self.bri["value"], self._bright, height=52, bg=p["tile"]).pack(fill="x")
             how = {"xrandr": "Software dimming (xrandr)",

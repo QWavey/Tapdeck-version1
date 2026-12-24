@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.17.0
+- Changed: on phones and with a new home page everything is rounder, and the chosen button of the bottom bar lies on a pill. On phones the time stands at the top left.
+
 ## 1.16.1
 - Added: move the icons of Cards, List and Dots: hold one and drag it to its place. Held without moving, it opens its menu (first, away, usual icons and order).
 - Improved: on the new home pages the quick settings follow your finger wherever you pull down. On phones all apps rise from below and go down there again.

@@ -13,7 +13,7 @@ import tkinter as tk
 from .bt import picture
 from . import net as netmod
 from . import updater
-from .ui import (Button, Expander, ProgressBar, Row, Segmented, Spinner, SwitchRow, draw_icon)
+from .ui import (Button, Expander, ProgressBar, Row, Segmented, Spinner, SwitchRow, card, draw_icon)
 
 ETH_STATES = {"unavailable": "no cable plugged in", "disconnected": "not connected", "connected": "Connected",
               "unmanaged": "not managed by NetworkManager"}
@@ -22,7 +22,7 @@ MODE_NAMES = {"managed": "Normal (managed)", "monitor": "Monitor", "AP": "Access
 
 def _card(app, parent, icon, title, lines, color=None):
     p = app.pal
-    c = tk.Frame(parent, bg=p["tile"], padx=14, pady=12)
+    c = card(tk.Frame(parent, bg=p["tile"], padx=14, pady=12))
     c.pack(fill="x", pady=(0, 6))
     cv = tk.Canvas(c, width=52, height=52, bg=p["tile"], highlightthickness=0)
     cv.pack(side="left", anchor="n", padx=(0, 12))
@@ -432,7 +432,7 @@ class WifiPage:
 
     def _kv(self, parent, rows):
         p, app = self.app.pal, self.app
-        box = tk.Frame(parent, bg=p["tile"], padx=14, pady=8)
+        box = card(tk.Frame(parent, bg=p["tile"], padx=14, pady=8))
         box.pack(fill="x", pady=(0, 6))
         for k, v in rows:
             r = tk.Frame(box, bg=p["tile"])

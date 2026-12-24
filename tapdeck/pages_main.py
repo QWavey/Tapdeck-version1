@@ -1171,7 +1171,9 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
 
     def _set_launcher(self, kind):
         self.s.set("launcher", kind)
-        self.home()                              # (seen at once; Look & feel is one tap away)
+        self.build()                             # (rounder shapes)
+        self.go("home", reset=True, direction=0)          # (seen at once; Look & feel is one tap away)
+        self._draw_status()
         self.toast({"tiles": "Tapdeck's big tiles", "cards": "Swipe up: all apps · down: quick settings · hold an icon to move it",
                     "thumb": "Slide along the letters · up: all apps · down: quick settings", "glass": "Tap a folder · up: all apps · down: quick settings",
                     "dots": "Swipe up: all apps · down: quick settings · hold an icon to move it"}[kind])

@@ -132,11 +132,34 @@ def draw_icon(cv, key, x, y, size, color, width=None, dim=None):
             cv.create_rectangle(x + rx * s, y + ry * s, x + (rx + rw) * s, y + (ry + rh) * s, outline=color, width=w)
 
 
+ARC = 8           # corners of a quarter circle
+ROUND = 1.0      # how round everything is: more on phones and with a launcher theme (set by the app)
+
+
 def round_rect(cv, x1, y1, x2, y2, r, **kw):
-    r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    r = max(0, min(r * ROUND, (x2 - x1) / 2, (y2 - y1) / 2))
+    if ROUND > 1 and r > 3:              # real quarter circles
+        pts = []
+        for cx, cy, a in ((x2 - r, y1 + r, -90), (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90), (x1 + r, y1 + r, 180)):
+            for i in range(ARC + 1):
+                t = math.radians(a + 90 * i / ARC)
+                pts += (cx + r * math.cos(t), cy + r * math.sin(t))
+        return cv.create_polygon(pts, **kw)
     pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
            x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
     return cv.create_polygon(pts, smooth=True, **kw)
+
+
+def card(frame, r=16):
+    """A frame gets round corners in the round look: what is behind it shows there."""
+    if ROUND <= 1:
+        return frame
+    cv = tk.Canvas(frame, bg=frame.master["bg"], highlightthickness=0, bd=0)
+    cv.place(x=0, y=0, relwidth=1, relheight=1, bordermode="outside")
+    tk.Misc.lower(cv)
+    cv.bindtags((str(frame), *cv.bindtags()))         # a tap on it is one on the frame
+    cv.bind("<Configure>", lambda e: (cv.delete("all"), round_rect(cv, 0, 0, e.width, e.height, r, fill=frame["bg"], outline="")))
+    return frame
 
 
 # ---------------------------------------------------------------- gesture handling
@@ -591,6 +614,15 @@ class NavButton(Pressable):
             round_rect(self, 6, 6, w - 6, h - 6, 14, fill=p["tile2"], outline="")
         col = p["ink"] if (self.active or pressed) else p["mut"]
         isz = min(44, h * 0.44)
+        if ROUND > 1:                    # the round look: the chosen one lies on a pill
+            isz = min(32, h * 0.36)
+            if self.active:
+                wide = min(w - 8, 66)
+                self.create_line((w - wide + isz + 8) / 2, h * .14 + isz / 2, (w + wide - isz - 8) / 2, h * .14 + isz / 2, width=isz + 8, fill=p["acc"],
+                                 capstyle="round")
+                draw_icon(self, self.draw_as, (w - isz) / 2, h * 0.14, isz, p["on_acc"])
+                self.create_text(w / 2, h * 0.80, text=self.label, fill=p["fg"], font=self.font)
+                return
         draw_icon(self, self.draw_as, (w - isz) / 2, h * 0.14, isz, col)
         self.create_text(w / 2, h * 0.80, text=self.label, fill=col, font=self.font)
 
@@ -794,7 +826,8 @@ class SwitchRow(tk.Frame):
         self.switch.pack(side="right", padx=14)          # first: a long text must not squeeze it
         self.height = height
         text = tk.Frame(self, bg=pal["tile"])
-        text.pack(side="left", fill="both", expand=True, padx=(14, 6))
+        text.pack(side="left", fill="both", expand=True, padx=(14 if ROUND <= 1 else 20, 6), pady=0 if ROUND <= 1 else 3)
+        card(self)
         self.title = tk.Label(text, text=title, bg=pal["tile"], fg=pal["fg"], font=font, anchor="w", justify="left")
         self.title.pack(fill="x", pady=(10 if sub else 20, 0))
         self.sub = tk.Label(text, text=sub, bg=pal["tile"], fg=pal["mut"], font=small, anchor="w", justify="left")
