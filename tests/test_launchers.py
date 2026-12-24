@@ -638,6 +638,28 @@ class LauncherTests(unittest.TestCase):
                     for i, b in enumerate(boxes):
                         self.assertTrue(0 <= b[0] and b[2] <= card.winfo_width() and all(b[3] <= o[1] + 3 or o[3] <= b[1] + 3 for o in boxes[:i]), (size, boxes))
 
+    def test_arrow_keys_from_letter_to_letter_in_all_apps(self):
+        a = self.app
+        self.home("thumb")
+        a.close_overlay(animate=False)
+        a.go("all", direction=0)
+        self.wait(lambda: len(a.current_page.rows) == len(a.apps))
+        self.pump(0.1)
+        rows, nav = a.current_page.rows, a.keynav
+        letters = sorted({x.letter for x in a.apps})
+        nav._set(rows[0][1])
+        seen = []
+        for _ in range(len(letters) + 1):
+            seen.append(next(n for n, r in rows if r is nav.focus))
+            nav.move(1, 0)
+        self.assertEqual(seen, [*letters, letters[0]], "each letter once, then round")
+        two = next(i for i in range(1, len(rows)) if rows[i][0] == rows[i - 1][0])
+        nav._set(rows[two][1])
+        nav.move(-1, 0)
+        self.assertIs(nav.focus, rows[two - 1][1], "first to the beginning of this letter")
+        nav.move(0, 1)
+        self.assertIs(nav.focus, rows[two][1])
+
     def test_arrow_keys_go_through_all_letters(self):
         a = self.app
         page, nav = self.home("thumb"), a.keynav

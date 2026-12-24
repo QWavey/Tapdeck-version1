@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.21.5
+- Added: ← and → go from letter to letter in every list of apps from A to Z.
+
 ## 1.21.4
 - Added: the step by step form lets you go on without an answer, and run anyway, when a program's help was read wrongly.
 - Fixed: Command forms: the lines for ip address, ip route and ip link have the right order.

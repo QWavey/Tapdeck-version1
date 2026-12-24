@@ -33,6 +33,26 @@ class SysTile(Pressable):
                          fill=p["on_acc"] if dark else p["fg"])
 
 
+class Letters:
+    """A list from A to Z by keyboard: Up and Down go from row to row, Left and Right from letter to letter."""
+
+    def __init__(self, app):
+        self.app, self.rows = app, []            # [(letter, row)]
+
+    def arrow(self, dx, dy, cell):
+        at = next((i for i, (_, row) in enumerate(self.rows) if row is cell), None)
+        if not dx or at is None:
+            return False
+        starts = [i for i, (letter, _) in enumerate(self.rows) if i == 0 or letter != self.rows[i - 1][0]]
+        if dx > 0:
+            to = next((i for i in starts if i > at), 0)                      # (after the last letter the first)
+        else:
+            to = next((i for i in reversed(starts) if i < at), starts[-1])   # (first to the beginning of this letter)
+        self.app.root.update_idletasks()         # (a held key: the list has to stand where it was scrolled to)
+        self.app.keynav._set(self.rows[to][1])
+        return True
+
+
 class MainPages(FormMixin, MissingMixin, LauncherMixin):
     # ------------------------------------------------------------ shared pieces
     def header(self, title, sub=""):
@@ -83,14 +103,16 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
 
     def letter_rows(self, parent, apps):
         """A–Z list with a letter header before each new letter."""
-        last = [None]
+        last, page = [None], Letters(self)
+        if self.current_page is None:
+            self.current_page = page
 
         def build(app):
             if app.letter != last[0]:
                 last[0] = app.letter
                 tk.Label(parent, text=app.letter, bg=self.pal["bg"], fg=self.pal["ink"], font=self.f_bold,
                          anchor="w").pack(fill="x", padx=6, pady=(8, 0))
-            self.app_row(parent, app)
+            page.rows.append((app.letter, self.app_row(parent, app)))
         self.in_batches(parent, apps, build, lambda app: app.name)
 
     def app_row(self, parent, app, sub=None):
@@ -101,6 +123,7 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
                   on_long=lambda a=app: self.app_menu(a), height=64, width=500)
         row.pack(fill="x")
         self.icons.show(row, app.icon, Row.PICTURE, row.set_picture)
+        return row
 
     def open_app(self, app):
         """A tap on an app. On a phone it starts, as everywhere on phones (hold it for the menu with its page). What runs in a terminal
@@ -865,7 +888,7 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
 
     SHORTCUTS = [
         ("Ctrl+Alt+R", "restart Tapdeck (also when it hangs)"),
-        ("Arrow keys", "move between tiles and buttons"),
+        ("Arrow keys", "move between tiles and buttons; ← → from letter to letter in a list of apps"),
         ("↑ (top row)", "open quick settings; ↓ closes them"),
         ("Enter or Space", "press the marked tile or button"),
         ("Shift+Enter", "all open windows (or swipe up)"),
