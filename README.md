@@ -10,7 +10,7 @@ Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
 - **Big square tiles** (the "BIG-6" layout, picked from [the concepts](concepts/variants.html)): one tile per menu category, plus **All A–Z** and **System**.
 - **A–Z lists**: tap a category and its apps drop down alphabetically, with letter headers.
 - **Opens in a terminal**: tap an app, then **Open**. Terminal programs run in a tab of Tapdeck's terminal; **close the tab and the program closes with it**. Apps with a window of their own open directly.
-- **Nav bar on every screen**: Back · Home · Search · Terminal · System. `Esc` goes back too.
+- **Nav bar on every screen**: Back · Home · Search · Terminal · System. `Esc` and a swipe in from the left or right edge go back too.
 - **Search**: on-screen keyboard for touch-only use. Start typing on the real keyboard from any screen to jump straight into search. It finds **settings and actions** too: `hotspot`, `rotate`, `dns`, `eject`, `update`, `screenshot` … jump straight to the right page.
 - **Status bar**: Wi-Fi name, IP, CPU temperature, battery (only if the hardware reports one; the stock PocketTerm35 has no fuel gauge) and the clock.
 - **Drag to scroll** with fling, and taps that don't fire while you scroll.
