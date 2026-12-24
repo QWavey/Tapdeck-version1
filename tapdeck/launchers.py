@@ -435,7 +435,7 @@ class Launcher:
         self.text(16, h * .16, time.strftime("%H:%M"), px, on=c)
         self.text(17, h * .16 + px * 1.35, time.strftime("%a, ") + str(int(time.strftime("%d"))) + time.strftime(" %b"), 15, fill=self.soft, on=c)
         bat = self.app.status.get("battery")
-        if bat is not None:
+        if bat is not None and h > h * .16 + px * 1.35 + 44:       # (a low card has no room for it; the status bar shows it, too)
             self.text(17, h - 14, f"{bat} %" + (" · charging" if self.app.status.get("charging") else ""), 14, anchor="sw", fill="#5fd38a", on=c)
 
     def _p_net(self, c, w, h, lit):

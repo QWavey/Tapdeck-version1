@@ -283,6 +283,26 @@ class LauncherTests(unittest.TestCase):
         self.assertNotIn("This folder", words(a.body))
         self.assertIn("Cancel", words(a.body))
 
+    def test_round_look(self):
+        """Cards with round corners: a tap on what draws them is one on the card. Tiles stay as they were."""
+        from tapdeck import ui
+        a, got = self.app, []
+        self.addCleanup(lambda: (a.s.set("launcher", "cards"), a.build(), a.go("home", reset=True, direction=0)))
+        for kind, canvases in (("cards", 1), ("tiles", 0)):
+            a._set_launcher(kind)
+            self.pump(0.2)
+            row = ui.SwitchRow(a.body, a.pal, "Title", "text", False, got.append, font=a.f_bold, small=a.f_small)
+            row.place(x=10, y=10, width=300)
+            self.pump(0.2)
+            backs = [c for c in row.winfo_children() if type(c) is tk.Canvas]
+            self.assertEqual(len(backs), canvases, kind)
+            for c in backs:
+                c.event_generate("<ButtonPress-1>", x=20, y=12)
+                c.event_generate("<ButtonRelease-1>", x=20, y=12)
+                self.pump(0.4)
+                self.assertEqual(got, [True])
+            row.destroy()
+
     def test_first_and_away(self):
         a = self.app
         self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))
