@@ -6,6 +6,7 @@
 - Added: on these home pages, swipe up for all apps and down for the quick settings. On a phone they have a dock instead of the bottom bar.
 - Added: hold an app and tap "First on the home page" to arrange the icons.
 - Changed: on phones and with a new home page the quick settings are bigger and rounder, with thick sliders. On phones the last notices are there, too.
+- Improved: the brightness of a built-in screen changes while you drag, without a password.
 - Improved: on PocketTerm OS, Shut down and Reboot "by force" ask once more, in red.
 
 ## 1.15.0

@@ -868,5 +868,24 @@ class VersionCompareTests(unittest.TestCase):
         self.assertTrue(is_newer("v2.0", "1.12.17"))
 
 
+class BacklightTests(unittest.TestCase):
+    """Without the right to write to the light itself: the login service first, a password last."""
+
+    def test_order(self):
+        calls = []
+
+        def run(cmd, timeout=0):
+            calls.append(cmd[0])
+            return (0 if cmd[0] == works else 1), ""
+        with mock.patch.object(screen, "_backlight", lambda: ("/nowhere/panel0", 50, 200)), \
+                mock.patch.object(screen, "run_user", run), mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n):
+            for works, tried, ok in (("busctl", ["busctl"], True), ("brightnessctl", ["busctl", "brightnessctl"], True),
+                                     (None, ["busctl", "brightnessctl"], False)):
+                calls.clear()
+                res = screen._set_level("backlight", 0.5)
+                self.assertEqual((calls, res[0], bool(res[2])), (tried, ok, not ok))
+            self.assertIn("echo 100 > ", res[2])
+
+
 if __name__ == "__main__":
     unittest.main()

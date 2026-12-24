@@ -157,7 +157,7 @@ def set_level(mode, value):
 
 def _set_level(mode, value):
     """Returns (ok, message, root_script_or_None). A root script is returned when the
-    backlight file needs root and brightnessctl isn't available."""
+    backlight file needs root and neither the login service nor brightnessctl can do it."""
     v = max(MIN_LEVEL, min(1.0, value))
     if mode == "soft":
         args = _SOFT_CACHE.get("args") or _soft_args()   # status() found it: no re-detection per slider step
@@ -166,10 +166,6 @@ def _set_level(mode, value):
         rc, out = run_user(args + ["set", SOFT_SCHEMA, SOFT_KEY, f"{v:.3f}"], timeout=5)
         return rc == 0, out, None
     if mode == "backlight":
-        if shutil.which("brightnessctl"):
-            rc, out = run_user(["brightnessctl", "-q", "set", f"{round(v * 100)}%"])
-            if rc == 0:
-                return True, "", None
         bl = _backlight()
         if not bl:
             return False, "backlight disappeared", None
@@ -181,7 +177,14 @@ def _set_level(mode, value):
                 fh.write(str(level))
             return True, "", None
         except OSError:
-            return False, "needs root", f"echo {int(level)} > {path}"
+            pass
+        # the login service sets it for whoever sits at the screen, without a password; then brightnessctl
+        for cmd in (["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session",
+                     "SetBrightness", "ssu", "backlight", os.path.basename(d), str(int(level))],
+                    ["brightnessctl", "-q", "set", f"{round(v * 100)}%"]):
+            if shutil.which(cmd[0]) and run_user(cmd, timeout=5)[0] == 0:
+                return True, "", None
+        return False, "needs root", f"echo {int(level)} > {path}"
     if mode == "kscreen":
         if not _NAME_CACHE.get("kscreen") and not _det_kscreen():
             return False, "no KDE screen found", None
