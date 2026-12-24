@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.1
+- Fixed: on the home page "List" the names ran into the clock, and on "Cards" the date and the battery lay on each other.
+- Fixed: phones: Tapdeck could crash when two pages followed each other quickly.
+
 ## 1.21.0
 - Fixed: the brightness slider on GNOME moved, but the screen stayed as it was, when the extension Soft Brightness Plus was too old for the new GNOME. Tapdeck now dims the screen itself: log out and in once after this update.
 - Added: arrow keys on the home page "List": Down goes on with the next letter after the last name, ← and → go from letter to letter.
