@@ -14,6 +14,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 
 from . import anim
+from . import ui as _ui
 from .ui import Pressable, draw_icon, round_rect
 
 try:
@@ -1038,7 +1039,7 @@ def all_apps(app, kind):
         for upper in (True, False):              # a card with round corners: a cap above, a cap below
             cap = tk.Canvas(box, height=22, bg=p["bg"], highlightthickness=0)
             cap.bind("<Configure>", lambda e, c=cap, u=upper: (c.delete("all"), round_rect(
-                c, 0, 0 if u else -60, e.width, 82 if u else 22, 26, fill=p["tile"], outline="")))
+                c, 0, 0 if u else -60, e.width, 82 if u else 22, 22 / _ui.ROUND, fill=p["tile"], outline="")))
             if upper:
                 cap.pack(fill="x")
                 inner = tk.Frame(box, bg=p["tile"], padx=8)
