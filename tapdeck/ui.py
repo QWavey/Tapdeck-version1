@@ -1184,6 +1184,7 @@ class Expander(tk.Frame):
 class Slider(tk.Canvas):
     """Horizontal slider 0..1. on_change(value, final) while dragging and once on release."""
     fat = False
+    kb_focus = False                     # marked with the arrow keys: Left and Right move it
     captures_drag = True
 
     def __init__(self, master, pal, value, on_change, height=48, bg=None, steps=None):
@@ -1215,6 +1216,11 @@ class Slider(tk.Canvas):
         if not self.winfo_exists():
             return
         self.delete("all")
+        self._paint()
+        if self.kb_focus:
+            round_rect(self, 2, 2, self.winfo_width() - 2, self.winfo_height() - 2, 14, fill="", outline=self.pal["fg"], width=3)
+
+    def _paint(self):
         p = self.pal
         w, h = self.winfo_width(), self.winfo_height()
         r = h / 2

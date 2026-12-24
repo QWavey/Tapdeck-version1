@@ -159,6 +159,11 @@ class FilesPage:
         else:
             self.filter_lbl.pack_forget()
         self.render(read=False)
+        nav = getattr(self.app, "keynav", None)
+        first = next((w for w in self.area.inner.winfo_children() if isinstance(w, Row)), None) if text else None
+        if nav and first is not None:            # Enter opens what was found
+            self.area.inner.update_idletasks()
+            nav._set(first, sound=False)
 
     def _paste(self):
         app = self.app

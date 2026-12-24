@@ -114,7 +114,10 @@ def run(app, i=0):
     if i > 0:
         Button(row, p, "Back", command=lambda: run(app, i - 1), font=app.f_bold, height=58, width=110,
                bg=p["tile"]).pack(side="left", padx=(0 if last else 8, 0))
-    Button(row, p, "Start using Tapdeck" if last else ("Let's go" if i == 0 else "Next"), kind="primary",
-           font=app.f_bold, height=58, width=264 if last else 200, bg=p["tile"],
-           command=finish if last else (lambda: run(app, i + 1))).pack(side="right")
+    go = Button(row, p, "Start using Tapdeck" if last else ("Let's go" if i == 0 else "Next"), kind="primary",
+                font=app.f_bold, height=58, width=264 if last else 200, bg=p["tile"],
+                command=finish if last else (lambda: run(app, i + 1)))
+    go.pack(side="right")
     app._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.92)
+    if getattr(app, "keynav", None) and not app.phone:
+        app.keynav._set(go, sound=False)         # Enter goes on (and does not skip the wizard)

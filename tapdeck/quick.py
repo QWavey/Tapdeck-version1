@@ -10,7 +10,7 @@ import tkinter as tk
 
 from .bt import picture
 from . import anim, perf, sound
-from .ui import Pressable, Segmented, Slider, draw_icon, round_rect
+from .ui import Pressable, Segmented, Slider, draw_icon, resting, round_rect
 
 ARROW = 54        # px on the right of a toggle that open its floating window
 
@@ -56,7 +56,7 @@ class QuickToggle(Pressable):
             return
         self._phase = i
         self.redraw()
-        self._root().after(60, self._pulse, i + 1)
+        self._root().after(1000 if resting() else 60, self._pulse, i + 1)
 
     def draw(self, pressed):
         p = self.pal

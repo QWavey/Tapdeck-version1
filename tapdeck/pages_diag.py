@@ -83,6 +83,9 @@ class DiagPage:
     def _key(self, e):
         if self.app.overlay is not None or self.app.cover.open():
             return None                          # a question is open: the keys are for that
+        if e.keysym == "Escape" and self.keys[-1:] == ["Escape"]:
+            self.app.root.after_idle(self.app.back)      # (every key is shown here: twice Esc leads out)
+            return "break"
         self.keys = (self.keys + [e.keysym])[-12:]
         self._draw()
         return "break"

@@ -98,7 +98,7 @@ class Card(Pressable):
 
 class Switcher:
     def __init__(self, app, keys=False):
-        self.app = app
+        self.app, self.born = app, time.monotonic()
         self.keys = keys                 # opened from the keyboard: mark the first card
         self.closing = {}                # card id -> when its X was tapped
         self.wins, self.note = None, ""
@@ -170,7 +170,7 @@ class Switcher:
         if self.alive():
             if self.wins is not None:
                 self.render()                     # a tab ended, minutes passed
-            if not self._busy and self.app._focused and time.monotonic() - self._read > 3:
+            if not self._busy and self.app._focused and time.monotonic() - self._read > (3 if time.monotonic() - self.born < 30 else 10):
                 self.fetch()                      # a slow app is gone at last, or a new window is there
             self.app.root.after(1000, self._tick)
 

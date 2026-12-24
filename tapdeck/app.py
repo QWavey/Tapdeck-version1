@@ -406,7 +406,7 @@ class Tapdeck(MainPages):
             return
         self._check_full()
         self._keep_front()
-        self._tick_full_job = self.root.after(1500, self._full_tick)
+        self._tick_full_job = self.root.after(1500 if not getattr(self, "_saver_on", False) else 5000, self._full_tick)
 
     def _lost_focus(self, e=None):
         """On-top mode: the desktop took the focus (a swipe from the screen edge, a notification),
@@ -661,6 +661,9 @@ class Tapdeck(MainPages):
 
     def _back_again(self):
         """In front again after being away: show fresh values at once."""
+        page = getattr(self, "current_page", None)
+        if hasattr(page, "look_now"):
+            page.look_now()
         if getattr(self, "_tick_job", None):
             self.root.after_cancel(self._tick_job)
             self._tick_job = None
@@ -822,7 +825,8 @@ class Tapdeck(MainPages):
 
     def _clock(self):
         self._clock_job = None
-        self._draw_status()
+        if not getattr(self, "_saver_on", False):          # (coming back draws it)
+            self._draw_status()
 
     # ------------------------------------------------------------ navigation with slide transitions
     def go(self, page, reset=False, push=True, direction=1, **kw):
@@ -855,7 +859,7 @@ class Tapdeck(MainPages):
             self.stack.append((page, kw))
         self.close_overlay(animate=False)
         if getattr(self, "keynav", None):
-            self.keynav.reset()
+            self.keynav.reset(forget=push or reset or bool(direction))
         slide = getattr(self, "_slide", None)
         if slide:                       # a slide still running: end it now, drop its old page
             slide_anim, slide_old = slide
@@ -1021,7 +1025,10 @@ class Tapdeck(MainPages):
 
     def refresh(self):
         page, kw = self.stack[-1] if self.stack else ("home", {})
+        last = self.keynav.last if getattr(self, "keynav", None) else None
+        self.came_from = last and last[2]        # (in_batches: this one is needed soon)
         self.go(page, push=False, direction=0, **kw)
+        self.came_from = None
 
     def terminal_key(self, e):
         """On the Terminal page every key belongs to the shell, even when the keyboard focus
@@ -1753,7 +1760,7 @@ class Tapdeck(MainPages):
         if dog:
             dog.beat()
         self._windows_asked()                # (in case the focus was here already)
-        self.root.after(1000, self._beat)
+        self.root.after(1000 if not getattr(self, "_saver_on", False) else 5000, self._beat)      # (the watchdog waits 30 s)
 
     def _hung(self):
         """Runs in the watchdog thread when the window has been frozen for a while."""
@@ -1927,7 +1934,8 @@ class Tapdeck(MainPages):
         if switcher.on_key(self, e):
             return "break"
         if e.keysym in ("r", "R") and e.state & 0x4 and e.state & (0x20000 if os.name == "nt" else 0x8):
-            self._restart()                      # (here, not only as a binding: the terminal takes every key)
+            if not self.cover.locked:            # (here, not only as a binding: the terminal takes every key)
+                self._restart()
             return "break"
         if getattr(self, "_aside", False) and getattr(self, "_aside_cover", False):
             return "break"                       # meant for the app in front, not for the shell hidden behind it

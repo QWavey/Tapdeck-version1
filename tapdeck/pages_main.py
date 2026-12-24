@@ -552,6 +552,7 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
     # ------------------------------------------------------------ search
     # settings and actions that search can find: (words, title, where, icon, action-name, args)
     ACTIONS = [
+        ("all apps list a-z every programs", "All apps", "every app, A–Z", "az", "go", ("all",)),
         ("check keys keyboard typing sound debug diagnose problem", "Check keys & sound", "System", "kbd", "go", ("diag",)),
         ("fan cooling cool quiet temperature heat", "Fan", "System monitor: speed and profile", "fan", "go", ("monitor",)),
         ("wizard setup first start welcome tour", "Setup wizard", "look, sounds, keyboard, startup", "star", "wizard", ()),
@@ -662,6 +663,8 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
             pending["job"] = None
             if not results.inner.winfo_exists():
                 return   # the page was left before the delayed redraw ran
+            if self.stack and self.stack[-1][0] == "search":
+                self.stack[-1] = ("search", {"initial": var.get()} if var.get() else {})      # (Back finds the whole word again)
             for w in results.inner.winfo_children():
                 w.destroy()
             found = catalog.search(self.apps, var.get())
@@ -817,9 +820,10 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         ("Enter or Space", "press the marked tile or button"),
         ("Shift+Enter", "all open windows (or swipe up)"),
         ("Backspace / Esc", "go back / close a dialog"),
+        ("Ctrl+Enter", "like holding: the menu of the marked one"),
         ("Tab / Shift+Tab", "next / previous item"),
         ("Type letters", "search apps and settings"),
-        ("Terminal", "hold text to copy; Ctrl+Shift+V pastes"),
+        ("In the terminal", "Shift+Esc: back · Ctrl+Shift+M: menu · Ctrl+Shift+V: paste"),
     ]
 
     def show_notices(self):

@@ -1096,7 +1096,7 @@ class UpdatePage:
                      sub="upgrade mode, cleanup, repair, GitHub").pack(fill="x", pady=(4, 10))
         self.update_view()
         app.repaint()
-        if job is not None and self._on_change not in job.listeners:
+        if job is not None and job.state == "running" and self._on_change not in job.listeners:
             job.listeners.append(self._on_change)
 
     def _commands(self):

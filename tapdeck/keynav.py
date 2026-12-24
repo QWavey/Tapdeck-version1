@@ -4,7 +4,7 @@ Text fields keep their own keys."""
 import time
 import tkinter as tk
 
-from .ui import Pressable, ScrollArea
+from .ui import Pressable, ScrollArea, Slider, SwitchRow
 
 
 def type_into(entry, k):
@@ -29,6 +29,7 @@ class KeyNav:
     def __init__(self, app):
         self.app = app
         self.focus = None
+        self.last = None                         # where the mark was on this page: it may be drawn anew
         self._held, self._up = (None, 0.0), None
         for key in self.PRESS:
             app.root.bind(f"<KeyRelease-{key}>", lambda e: setattr(self, "_up", e.time), add="+")
@@ -37,6 +38,8 @@ class KeyNav:
                         ("<Left>", lambda: self.move(-1, 0)), ("<Right>", lambda: self.move(1, 0)),
                         ("<Tab>", lambda: self.step(1)), ("<ISO_Left_Tab>", lambda: self.step(-1)),
                         ("<Shift-Tab>", lambda: self.step(-1)), ("<Return>", self.press),
+                        ("<Menu>", self.hold), ("<Shift-F10>", self.hold), ("<Control-Return>", self.hold),
+                        ("<Prior>", lambda: self.page(-1)), ("<Next>", lambda: self.page(1)),
                         ("<KP_Enter>", self.press), ("<space>", self.press), ("<BackSpace>", app.back)):
             try:
                 r.bind(key, self._guard(fn))
@@ -86,8 +89,10 @@ class KeyNav:
             for c in list(w.children.values()):
                 if c is parked or c is self.app.nav and not c.winfo_ismapped():
                     continue
-                if isinstance(c, Pressable) and c.command and area is not False and c.winfo_ismapped():
-                    x, y, cw, ch = c.winfo_rootx(), c.winfo_rooty(), c.winfo_width(), c.winfo_height()
+                if (isinstance(c, Pressable) and c.command or isinstance(c, Slider) and c.enabled) and area is not False and c.winfo_ismapped():
+                    # (a switch stands at the right end of its row: the row counts, or Down jumps over it)
+                    m = c.master if isinstance(c.master, SwitchRow) else c
+                    x, y, cw, ch = m.winfo_rootx(), m.winfo_rooty(), m.winfo_width(), m.winfo_height()
                     # (not beside the screen: pages sliding. Inside a scroll area every row counts: moving to
                     # one scrolls it into view)
                     if x + cw > rx and x < rx + rw and (area or 0 <= y - ry + ch // 2 <= rh):
@@ -123,6 +128,21 @@ class KeyNav:
             w.kb_focus = True
             self._reveal(w)
             w.redraw()
+            if self.app.overlay is None and self._prompt() is None:
+                r, m = self.app.root, w.master if isinstance(w.master, SwitchRow) else w
+                self.last = (m.winfo_rootx() - r.winfo_rootx() + m.winfo_width() / 2, m.winfo_rooty() - r.winfo_rooty() + m.winfo_height() / 2, self._name(w))
+
+    @staticmethod
+    def _name(w):
+        if isinstance(w.master, SwitchRow):
+            return w.master.title.cget("text")
+        return next((n for n in (getattr(w, a, None) for a in ("title", "text", "label")) if isinstance(n, str) and n), None)
+
+    def _again(self):
+        """A dialog had the mark, or the page was drawn anew: back to where it was."""
+        if self.last and self.app.overlay is None and self._prompt() is None:
+            self.focus_near(*self.last)
+        return self._valid()
 
     def _valid(self, cands=None):
         """cands: what candidates() just said."""
@@ -140,7 +160,14 @@ class KeyNav:
 
     def move(self, dx, dy):
         cands = self.candidates()
+        if not self._valid(cands) and self._again():
+            cands = self.candidates()
         quick, valid = self._quick(), self._valid(cands)
+        if valid and dx and isinstance(self.focus, Slider):
+            s = self.focus
+            s.set(s.value + dx / (s.steps or 20))
+            s.on_change(s.value, True)
+            return
         fx, fy = self._at[self.focus] if valid else (0, 0)
         # Down in the quick panel with nothing below (or nothing chosen yet) slides it back up
         if quick and dy > 0 and (not valid or self._best(cands, fx, fy, dx, dy) is None):
@@ -149,6 +176,10 @@ class KeyNav:
         # Up on the top row of a page slides the quick panel down, like swiping down
         if dy < 0 and self.app.overlay is None and self._prompt() is None and valid and \
                 self._best(cands, fx, fy, dx, dy) is None:
+            area = self._area(self.focus)
+            if area is not None and area.canvas.yview()[0] > 0:      # (what stands above it may be only text)
+                area.canvas.yview_moveto(0)
+                return
             self.app.open_quick()
             return
         if not cands:
@@ -195,7 +226,33 @@ class KeyNav:
         i = cands.index(self.focus) if self._valid(cands) else (-1 if d > 0 else 0)
         self._set(cands[(i + d) % len(cands)])
 
+    def page(self, d):
+        """PgUp / PgDn: a screenful, also where there is nothing to press."""
+        def areas(w):
+            for c in w.winfo_children():
+                if isinstance(c, ScrollArea) and c.winfo_ismapped():
+                    yield c
+                else:
+                    yield from areas(c)
+        area = self._area(self.focus) if self._valid() else None
+        area = area or next(areas(self._scope() if self._scope() is not self.app.root else self.app.body), None)
+        if area is not None:
+            area.scroll_by(int(d * area.canvas.winfo_height() * .8))
+
+    def hold(self):
+        """The key for what holding a finger does: the menu of the marked one."""
+        if not self._valid() and not self._again():
+            return
+        fn = getattr(self.focus, "held", None) or getattr(self.focus, "on_long", None)
+        if fn:
+            self._press_sound()
+            self.app.root.after(15, fn)
+
     def press(self):
+        if not self._valid() and self._again():
+            return                               # (first show what is marked)
+        if isinstance(self.focus, Slider) and self._valid():
+            return
         if self._valid() and self.focus.command:
             w = self.focus
             w._x = 0                             # where a finger was before doesn't count (the X of a window card)
@@ -238,7 +295,7 @@ class KeyNav:
             return
         if name:
             same = [c for c in cands if name in (getattr(c, "title", None), getattr(c, "text", None),
-                                                  getattr(c, "label", None))]
+                                                  getattr(c, "label", None), self._name(c))]
             if len(same) == 1:
                 self._set(same[0], sound=False)
                 return
@@ -248,5 +305,7 @@ class KeyNav:
         if abs(cx - rx - x) < 60 and abs(cy - ry - y) < 60:
             self._set(best, sound=False)
 
-    def reset(self):
+    def reset(self, forget=True):
+        if forget:
+            self.last = None
         self._set(None)                         # also takes the ring off the nav bar and the quick panel

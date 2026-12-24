@@ -312,6 +312,7 @@ class Launcher:
         """Hold it, then drag it to its place. Held without moving: its menu."""
         self.spots.append((entry.key, cell))
         cell.on_long = lambda: self.lift(cell, entry)
+        cell.held = entry.held                   # (what the key for holding does: keynav.py)
         cell.bind("<ButtonPress-1>", self.let_go, add="+")
         cell.bind("<B1-Motion>", lambda e: self.carry(cell, e), add="+")
         cell.bind("<ButtonRelease-1>", lambda e: self.drop(cell, entry, e), add="+")
@@ -497,10 +498,11 @@ class Launcher:
         top = 34 + px * 2.55 + 44 if self.tall else 12
         self.area_ = (22 if self.tall else self.w * .42, top, self.w - (66 if self.tall else self.w * .42 + 44), self.h - top - (self.dock_h() if self.tall else 6))
         self.rows = []
-        self._names()
         self._rail()
         if self.tall:
             self.dock_bar(29, size=50, fill=None)
+        self.fixed = len(self.stores)            # (what follows belongs to the names)
+        self._names()
 
     def dock_h(self):
         return 50 + 24 + 30 + self.app.edge() // 2
@@ -508,6 +510,9 @@ class Launcher:
     def _names(self):
         for r in self.rows:
             r.destroy()
+        for d in self.stores[self.fixed:]:       # their pictures: one slide over all letters would keep them all
+            d.clear()
+        del self.stores[self.fixed:]
         a, (x, y, w, h) = self.app, self.area_
         step = 58 if self.tall else 52
         n = max(2, int(h // step))
@@ -794,7 +799,7 @@ class Launcher:
             s = a.sessions[min(a.term_cur, len(a.sessions) - 1)]
             with s.lock:
                 term = tuple(s.screen.display)
-        seen = (time.strftime("%H:%M %d"), st.get("ssid"), st.get("ip"), st.get("temp"), st.get("battery"), st.get("charging"),
+        seen = (time.strftime("%H:%M %d"), st.get("ssid"), st.get("ip"), st.get("temp") and round(st["temp"]), st.get("battery"), st.get("charging"),
                 a.s["updates_available"], a.update_job and a.update_job.state, term)
         if (seen == self._seen and not first) or self.folder is not None or self.size is None:
             return
@@ -957,7 +962,12 @@ class LauncherMixin:
             acts.append(("Not on the home page", "normal", lambda: self._off(key)))
             if self.launcher() == "glass":
                 acts.pop()
-            elif self.s["home_icons"] or self.s["home_off"]:
+                return acts
+            keys = [k for k, _ in getattr(self.current_page, "spots", ())]
+            if key in keys:                      # (without a finger to drag it)
+                i = keys.index(key)
+                acts += [(t, "normal", lambda d=d: self._shift(keys, i, i + d)) for t, d in (("Move back", -1), ("Move on", 1)) if 0 <= i + d < len(keys)]
+            if self.s["home_icons"] or self.s["home_off"]:
                 acts.append(("Usual icons and order", "normal", lambda: (self.s.set("home_icons", []), self.s.set("home_off", []), self.refresh())))
         return acts
 
@@ -967,6 +977,12 @@ class LauncherMixin:
             self.s.set("favourites", [key[4:]] + [i for i in self.s["favourites"] if i != key[4:]])
         self.s.set("home_icons", [key] + [k for k in self.s["home_icons"] if k != key])
         self.toast("It comes first now")
+        self.refresh()
+
+    def _shift(self, keys, i, j):
+        keys = list(keys)
+        keys.insert(j, keys.pop(i))
+        self.s.set("home_icons", keys + [k for k in self.s["home_icons"] if k not in keys])
         self.refresh()
 
     def _to_home(self, key):

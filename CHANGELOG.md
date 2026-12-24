@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.1
+- Added: with the keyboard alone: Shift+Esc leaves the terminal, Ctrl+Enter opens the menu that holding opens, PgUp and PgDn scroll everywhere, arrow keys scroll text files, and ← → move the brightness and volume sliders.
+- Fixed: the arrow keys no longer jump over switches, and the marked place stays after a dialog or when a page is drawn anew.
+- Fixed: in Files, Enter opens what your filter found, not the folder above. Back to Search keeps the whole word.
+- Improved: less heat: the terminal draws less often while a program prints on and on, and not at all behind another app.
+- Fixed: Ctrl+Alt+R does nothing on the lock screen.
+- Fixed: Enter on the first page of the setup wizard goes on instead of skipping it.
+
 ## 1.17.0
 - Changed: on phones and with a new home page everything is rounder, and the chosen button of the bottom bar lies on a pill. On phones the time stands at the top left.
 

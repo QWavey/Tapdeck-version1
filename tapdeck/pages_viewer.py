@@ -213,6 +213,10 @@ class ViewerPage:
         if t is None:
             return False
         q = getattr(self, "query", "")
+        go = {"Up": (-3, "units"), "Down": (3, "units"), "Prior": (-1, "pages"), "Next": (1, "pages"), "Home": 0, "End": 1}.get(e.keysym)
+        if go is not None and self.app.keynav.focus is None:      # (Tab marks the buttons; then the arrows are for those)
+            t.yview_moveto(go) if isinstance(go, int) else t.yview_scroll(*go)
+            return True
         if e.keysym == "BackSpace":
             if held_backspace(self, e, bool(q)) and not q:
                 return True

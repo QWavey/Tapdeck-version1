@@ -303,6 +303,58 @@ class LauncherTests(unittest.TestCase):
                 self.assertEqual(got, [True])
             row.destroy()
 
+    def test_letters_do_not_pile_up_pictures(self):
+        page = self.home("thumb")
+        page._names()
+        n = len(page.stores)
+        for l in page.letters * 2:
+            page.at = l
+            page._names()
+        page.at = None
+        page._names()
+        self.assertEqual(len(page.stores), n)
+
+    def test_sliders_and_menus_by_keyboard(self):
+        from tapdeck.ui import Slider
+        a = self.app
+        page = self.home("cards")
+        a.close_overlay(animate=False)
+        a.open_quick()
+        self.wait(lambda: a.overlay.state == "open")
+        nav, bar = a.keynav, a.overlay.bright
+        bar.enabled = True
+        self.assertIn(bar, nav.candidates())
+        got, bar.on_change = [], lambda v, final: got.append((round(v, 2), final))
+        bar.set(0.5)
+        nav._set(bar)
+        nav.move(1, 0)
+        nav.move(-1, 0)
+        self.assertEqual(got, [(0.55, True), (0.5, True)])
+        self.assertIsInstance(nav.focus, Slider)
+        a.close_overlay(animate=False)
+        nav._set(page.spots[1][1])
+        nav.hold()
+        self.wait(lambda: a.overlay is not None)
+        a.close_overlay(animate=False)
+        a._shift([k for k, _ in page.spots], 1, 0)
+        self.addCleanup(a.s.set, "home_icons", [])
+        self.pump(0.2)
+        self.assertEqual(a.current_page.spots[0][0], page.spots[1][0] if page.spots else a.s["home_icons"][0])
+
+    def test_mark_stays_when_the_page_is_drawn_anew(self):
+        a = self.app
+        a.go("sys_startup", reset=True, direction=0)
+        self.pump(0.3)
+        a.close_overlay(animate=False)
+        a.keynav.move(0, 1)
+        a.keynav.move(0, 1)
+        first = a.keynav.focus.master.title.cget("text")
+        self.assertIn(first, ("Start Tapdeck at login", "Stay on top of everything"), "Down does not jump over the switches")
+        a.refresh()
+        self.pump(0.2)
+        a.keynav.press()
+        self.assertEqual(a.keynav.focus.master.title.cget("text"), first)
+
     def test_first_and_away(self):
         a = self.app
         self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))

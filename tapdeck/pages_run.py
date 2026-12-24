@@ -11,7 +11,7 @@ from .ui import Button, Pressable, draw_icon, round_rect
 
 COLOUR = {"running": "#f2c200", "done": "#2fbf71", "failed": "#d0433f", "stopped": "#5b5f66"}
 STOP_MS = 2500                     # Ctrl+C first, so that the program can clean up; then it is ended
-KEEP_RUNS = 8                      # finished ones whose screen stays in memory
+KEEP_RUNS = 4                      # finished ones whose screen stays in memory
 
 
 class BarButton(Pressable):

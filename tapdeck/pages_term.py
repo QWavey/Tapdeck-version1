@@ -42,6 +42,7 @@ def colour(value, default):
 class TerminalPage:
     sets_size = True                             # new sessions start at the size of this page (the run page: no)
     _early = False
+    _flow = 0                                    # looks in a row that found something new
     _y0, _moved = None, True                     # no finger down yet (it can still rest there from the page before)
 
     def __init__(self, app):
@@ -413,6 +414,9 @@ class TerminalPage:
         if ctrl and e.keysym in ("plus", "KP_Add", "minus", "KP_Subtract"):          # like every terminal. A phone sends it for two fingers
             self._font(1 if e.keysym in ("plus", "KP_Add") else -1)
             return "break"
+        if s is not None and not s.alive and not self._early and e.keysym in ("Escape", "BackSpace"):
+            self.app.root.after_idle(self.app.term_close, s)      # "Close" in the bar below
+            return "break"
         data = term.key_bytes(e.keysym, e.char, ctrl=ctrl, alt=alt, app_cursor=bool(s and s.app_cursor()), shift=shift)
         if data:
             self._send(data)
@@ -420,7 +424,8 @@ class TerminalPage:
         return "break"
 
     def _shortcut(self, key, ctrl, s):
-        """What terminals keep for themselves: Ctrl+Shift+C / V, Shift+Insert, Shift+PgUp / PgDn."""
+        """What terminals keep for themselves: Ctrl+Shift+C / V, Shift+Insert, Shift+PgUp / PgDn. And ours: Shift+Esc = back,
+        Ctrl+Shift+M = the menu."""
         if ctrl and key in ("V", "v") or not ctrl and key in ("Insert", "KP_Insert"):
             self._paste()
         elif ctrl and key in ("C", "c"):
@@ -428,6 +433,10 @@ class TerminalPage:
         elif not ctrl and key in ("Prior", "Next", "KP_Prior", "KP_Next") and s is not None and s.screen.main is None:
             s.scroll(-1 if "Prior" in key else 1)
             self._idle = 0
+        elif not ctrl and key == "Escape":       # the only key that leads out of here: all others are for the program
+            self.app.root.after_idle(self.app.back)
+        elif ctrl and key in ("M", "m") and hasattr(self, "_more"):
+            self._more()
         else:
             return False
         return True
@@ -715,17 +724,23 @@ class TerminalPage:
             return
         s = self.session()
         self._idle = 0 if s is not None and s.dirty else getattr(self, "_idle", 0) + 1
+        unseen = False
         try:
-            if self._idle == 0 and not getattr(self.app, "_saver_on", False):      # (dark: drawn after waking)
+            unseen = getattr(self.app, "_saver_on", False) or self.app.is_away() and not self.app._focused
+            if unseen:
+                return                           # (dark, or behind another app: drawn after coming back)
+            self._flow = self._flow + 1 if self._idle == 0 else 0
+            if self._idle == 0:
                 self._draw(s)
             if self._alive != [x.alive for x in self.app.sessions] or \
                     time.monotonic() > self._look_again and self._as_root != self._roots():
                 self._tabs()                     # one ended, maybe in another tab: ✓ or ✗; or sudo began or ended
         finally:
             # (also after an error in there, or the terminal would stand still from then on)
-            # 25 looks per second while something happens; after 2 quiet seconds 8 (a key press wakes it at
-            # once), behind another app 2
-            ms = 500 if self.app.is_away() else 40 if self._idle < 50 else 125
+            # 25 looks per second while something happens; after half a quiet second 8 (a key press wakes it at once),
+            # and 11 when a program prints on and on: nobody reads faster, and the processor stays cool.
+            # Behind another app 1 or 2
+            ms = 1000 if unseen else 500 if self.app.is_away() else 90 if self._flow > 25 else 40 if self._idle < 12 else 125
             self._loop_job = self.app.root.after(ms, self._loop)
 
     def _wake(self):
@@ -734,10 +749,14 @@ class TerminalPage:
         if getattr(self, "_sel", None):
             self._sel = None
             self._show_mark()
-        if getattr(self, "_idle", 0) >= 50 and getattr(self, "_loop_job", None):
+        if getattr(self, "_idle", 0) >= 12 or self._flow > 25:
+            self.look_now()
+        self._idle = self._flow = 0
+
+    def look_now(self):
+        if getattr(self, "_loop_job", None):
             self.app.root.after_cancel(self._loop_job)
             self._loop_job = self.app.root.after(15, self._loop)
-        self._idle = 0
 
     def _draw(self, s):
         """Redraw only rows that changed since the last frame (smooth on the Pi)."""
