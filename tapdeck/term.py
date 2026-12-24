@@ -351,7 +351,7 @@ def _wide(data):
 
 
 # one whole control sequence (private mark, numbers, intermediate, command), or a device string to skip
-_SEQ = re.compile(r"\x1b(?:\[([<=>?]?)([0-9;:]*)([ -/]*)([@-~])|[PX^_][^\x00-\x1f]*(?:\x1b\\|\x07))")
+_SEQ = re.compile(r"\x1b(?:\[([<=>?]?)([0-9;:]*)([ -/]*)([@-~])|[PX^_][^\x00-\x1f]*(?:\x1b\\|\x07)|[=>])")       # ESC= and ESC>: the number keys. Some pyte draws the "="
 # the beginning of one, cut off at the end of a chunk
 _CUT = re.compile(r"\x1b(?:\[[<=>?]?[0-9;:]*[ -/]*|[PX^_][^\x00-\x1f]{0,4096}\x1b?)?\Z")
 

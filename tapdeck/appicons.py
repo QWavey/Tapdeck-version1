@@ -327,6 +327,7 @@ def _store(path, data):
 class Icons:
     """Keeps every picture once, independent of the widgets: rebuilding a page (or the whole window after
     a theme change) uses the same ones again."""
+    count = 0
     BATCH = 8            # rendered per round, so pictures appear little by little
 
     def __init__(self, app):
@@ -378,7 +379,14 @@ class Icons:
             return self._later(3000)
         batch, loader = list(self.waiting)[:self.BATCH], self.loader
         self._busy = True
-        self.app.bg(lambda: loader.load(batch), lambda res: self._done(loader, batch, res))
+        # (a screen with very small pixels, PocketTerm OS: Tk is told sizes for 411 pixels, a picture named "hd..." has all the real ones)
+        z = getattr(tk, "PTOS_SCALE", 1)
+        big = {key: (key[0], round(key[1] * z)) for key in batch}
+
+        def load():
+            res = loader.load(list(big.values()))
+            return {key: res.get(b) for key, b in big.items()} if isinstance(res, dict) else None
+        self.app.bg(load, lambda res: self._done(loader, batch, res))
 
     def _done(self, loader, batch, res):
         if loader is not self.loader:
@@ -395,7 +403,11 @@ class Icons:
         if not data:
             return None
         try:
-            pic = tk.PhotoImage(master=self.app.root, data=data, format="png")
+            hd = {}
+            if hasattr(tk, "PTOS_SCALE"):
+                Icons.count += 1
+                hd = {"name": f"hd_app{Icons.count}"}
+            pic = tk.PhotoImage(master=self.app.root, data=data, format="png", **hd)
         except tk.TclError:
             return None
         f = -(-max(pic.width(), pic.height()) // size)      # without Pillow: whole-number shrinking

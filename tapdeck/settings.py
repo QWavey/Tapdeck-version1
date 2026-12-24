@@ -126,7 +126,7 @@ def shade(color, factor):
 class Settings:
     def __init__(self, path=None):
         self.path = path or config_file()
-        self.data = dict(DEFAULTS)
+        self.data = self.start_values()
         # the main file, else the backup kept from the save before (power lost mid-write, broken file)
         for candidate in (self.path, self.path + ".bak"):
             try:
@@ -160,8 +160,13 @@ class Settings:
     KEEP = ("rotation", "osk_disabled", "osk_asked", "real_off_asked", "kiosk", "rescue_key", "seen_version", "update_seen", "last_update",
             "forms", "form_last", "form_mode", "form_favs", "snippets", "github_token")
 
+    @staticmethod
+    def start_values():
+        from .device import is_phone
+        return dict(DEFAULTS, saver_secs=0) if is_phone() else dict(DEFAULTS)     # (a phone's screen just goes off)
+
     def reset(self):
-        self.data = dict(DEFAULTS, **{k: self.data[k] for k in self.KEEP})
+        self.data = dict(self.start_values(), **{k: self.data[k] for k in self.KEEP})
         self.data["welcomed"] = True
         self.save()
 

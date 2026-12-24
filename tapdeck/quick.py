@@ -228,7 +228,10 @@ class QuickPanel(tk.Frame):
     def _put(self, y):
         """y = how far the lower edge is above its place (0 = open, -h = closed)."""
         self.y = y
-        self.place_configure(y=0, height=max(1, self.h + y))
+        if getattr(self.app, "smooth", False):   # it keeps its picture: the whole panel comes down, as on a phone, and nothing on it is drawn anew
+            self.place_configure(y=y, height=self.h)
+        else:
+            self.place_configure(y=0, height=max(1, self.h + y))
 
     def _cover_rest(self):
         """The page under the open panel: covered, so no half rows look out. A tap there closes."""

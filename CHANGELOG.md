@@ -22,6 +22,9 @@
 - Improved: after an automatic Tapdeck update the notice says when something is missing, and offers the visible install.
 - Fixed: GNOME's keyboard no longer opens by itself over Tapdeck after a touch when you switched it off (after the next login).
 - Improved: every page was checked in pictures, at every text size: no cut or overlapping text, plain words, switches that can be seen when off.
+- Added: swipe in from the left or right edge to go back.
+- Added: Ctrl with + and - makes the letters in the terminal bigger and smaller, without a flicker.
+- Added: Display shows how many pictures per second the screen makes, when it has a choice.
 - Added: in the terminal, Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Shift+PgUp scrolls back, and Shift or Ctrl with arrows, Delete and F keys reach the program.
 - Fixed: in the terminal, the line you type on stays visible above the on-screen keyboard at every text size; Kill also stops what runs in the background of the tab; text after emoji and Chinese letters stays in its column.
 - Improved: search shows the best match first, and Open takes the first result in the list.
@@ -41,6 +44,7 @@
 - Added: Tapdeck runs on phones and other upright screens: full screen by itself, texts and keys that fit, and room for camera hole and round corners.
 - Added: on a phone, press the power button for screen off and lock, hold it for shut down, sleep and reboot.
 - Added: on X11, Tapdeck's keyboard can type into other programs, too: a small button at the right edge opens it (Look & feel; needs `libxtst6`).
+- Added: phones: swipe sideways to turn the page, a tap starts an app, short vibration, panels that move in one piece, everything fits from 411 px width on.
 - Added: a small volume bar for volume keys that no desktop catches.
 - Added: without a real keyboard, Tapdeck's own has a page with äöü, ß, € and accents, also on the lock screen.
 

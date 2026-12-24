@@ -55,8 +55,7 @@ class TerminalPage:
         size = app.s["term_font"]
         self.font = tkfont.Font(family=self._mono(), size=-size)
         self.bold = tkfont.Font(family=self._mono(), size=-size, weight="bold")
-        self.cw = max(1, self.font.measure("M"))
-        self.ch = max(1, self.font.metrics("linespace"))
+        self._measure()
         # top bar: tabs, new, keyboard, more
         self.top = tk.Frame(app.body, bg=CHROME)
         self.top.pack(fill="x")
@@ -253,12 +252,12 @@ class TerminalPage:
         a.confirm(f"Kill {s.title}?", "Stops everything running in this tab right away (unsaved work in it is lost). "
                   "For a gentler stop use Ctrl+C.", "Kill", lambda: a.term_kill(s), danger=True)
 
-    def _clipboard(self):
+    def _clipboard(self, quiet=False):
         try:
             text = self.app.root.clipboard_get()
         except tk.TclError:
             text = ""
-        if not text:
+        if not text and not quiet:
             self.app.toast("Nothing is copied yet")
         return text
 
@@ -354,10 +353,27 @@ class TerminalPage:
         r.clipboard_append(text)
         self.app.toast("Copied the visible text")
 
+    def _measure(self):
+        # with a part of a pixel where one of ours is several of the screen's (PocketTerm OS): else a long word ends before its last cell
+        self.cw = max(1, self.font.measure("M" * 64) / 64 if hasattr(tk, "PTOS_SCALE") else self.font.measure("M"))
+        self.ch = max(1, self.font.metrics("linespace"))
+
     def _font(self, d):
+        """Bigger or smaller letters, only they change: no new page, or it flickers with every step of two fingers"""
         a = self.app
-        a.s.set("term_font", max(9, min(26, a.s["term_font"] + d)))
-        a.refresh()
+        size = max(9, min(26, a.s["term_font"] + d))
+        if size == a.s["term_font"]:
+            return
+        a.s.set("term_font", size)
+        self.font.configure(size=-size)
+        self.bold.configure(size=-size)
+        self._measure()
+        self._rows, self._widths = None, {}      # every row is drawn anew
+        self._fit()
+        s = self.session()
+        if s is not None:
+            s.dirty = True
+        self._wake()
 
     # ---------------- input
     def _send(self, data):
@@ -393,6 +409,9 @@ class TerminalPage:
             return "break"
         s, shift = self.session(), bool(e.state & 0x1)
         if shift and self._shortcut(e.keysym, ctrl, s):
+            return "break"
+        if ctrl and e.keysym in ("plus", "KP_Add", "minus", "KP_Subtract"):          # like every terminal. A phone sends it for two fingers
+            self._font(1 if e.keysym in ("plus", "KP_Add") else -1)
             return "break"
         data = term.key_bytes(e.keysym, e.char, ctrl=ctrl, alt=alt, app_cursor=bool(s and s.app_cursor()), shift=shift)
         if data:
@@ -547,9 +566,13 @@ class TerminalPage:
     def _copy_mark_btn(self, show):
         """Copy and Replace, in the corner away from the marking."""
         box = getattr(self, "_mark_btn", None)
+        copied = show and bool(self._clipboard(quiet=True))
+        if show and box is not None and box.winfo_exists() and box.copied != copied:
+            box.destroy()                                      # something was copied meanwhile: now there is a Paste too
         if show and (box is None or not box.winfo_exists()):
             box = self._mark_btn = tk.Frame(self.canvas.master, bg=self.app.pal["line"], padx=2, pady=2)
-            for text, fn in (("Copy", self._copy_mark), ("Replace", self._replace_mark)):
+            box.copied = copied
+            for text, fn in (("Copy", self._copy_mark),) + ((("Paste", self._paste), ("Replace", self._replace_mark)) if copied else ()):
                 Button(box, self.app.pal, text, kind="primary" if text == "Copy" else "normal", font=self.app.f_small,
                        height=46, width=96, bg=self.app.pal["line"], command=fn).pack(side="left", padx=1)
         if box is not None and box.winfo_exists():
@@ -635,7 +658,7 @@ class TerminalPage:
             self._sel = (pts[0], pts[-1])               # grows from the held word, never cuts it
             self._show_mark()
             return
-        if abs(e.y - getattr(self, "_ystart", e.y)) > 16 and getattr(self, "_hold_job", None):
+        if max(abs(e.y - getattr(self, "_ystart", e.y)), abs(e.x - getattr(self, "_xstart", e.x))) > 16 and getattr(self, "_hold_job", None):
             self.app.root.after_cancel(self._hold_job)       # moving: it's a scroll, not a hold
             self._hold_job = None
         if self._y0 is None:
@@ -678,7 +701,7 @@ class TerminalPage:
         s = self.session()
         w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
         if s and w > 20 and h > 20:
-            size = (max(20, (w - 8) // self.cw), max(2, (h - 6) // self.ch))     # (never more than fit)
+            size = (max(20, int((w - 8) // self.cw)), max(2, (h - 6) // self.ch))     # (never more than fit)
             if size != (s.cols, s.rows) and getattr(self, "_sel", None):
                 self._sel = None                 # rows moved (keyboard opened/closed): drop the marking
                 self._show_mark()
@@ -817,7 +840,7 @@ class TerminalPage:
             return False
         known = self.__dict__.setdefault("_widths", {})
         if (char, bold) not in known:
-            known[char, bold] = (self.bold if bold else self.font).measure(char) != self.cw * (2 if term._wide(char) else 1)
+            known[char, bold] = abs((self.bold if bold else self.font).measure(char) - self.cw * (2 if term._wide(char) else 1)) >= 1
         return known[char, bold]
 
     def _ended_bar(self, s):

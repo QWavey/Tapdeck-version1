@@ -33,9 +33,9 @@ def lock_file():
 class BigChoice(Pressable):
     """Power button window: square button with an icon and a word."""
 
-    def __init__(self, master, pal, icon, text, command, font, danger=False):
+    def __init__(self, master, pal, icon, text, command, font, danger=False, on_long=None):
         self.pal, self.icon, self.text, self.font, self.danger = pal, icon, text, font, danger
-        super().__init__(master, command=command, bg=pal["tile"], width=160, height=126)
+        super().__init__(master, command=command, bg=pal["tile"], width=160, height=126, on_long=on_long)
 
     def draw(self, pressed):
         p, w, h = self.pal, self.winfo_width(), self.winfo_height()
@@ -529,7 +529,10 @@ class Cover:
                         app.shut_down()          # (with a Pi 5's question, the first time)
                         return
                 self.do(what)
-            BigChoice(row, p, icon, text, pick, app.f_bold, danger=what == "poweroff").grid(
+            def by_force(what=what):             # held: at once, whatever still runs. Never what "Remember" remembers
+                self.close_prompt(back=False)
+                app._power(what, force=True)
+            BigChoice(row, p, icon, text, pick, app.f_bold, danger=what == "poweroff", on_long=by_force if app.ptos and what != "sleep" else None).grid(
                 row=0, column=i, sticky="ew", padx=(0 if i == 0 else 5, 0 if i == 2 else 5))
             row.columnconfigure(i, weight=1, uniform="c")
         if app.update_running() or getattr(app, "paste_busy", False):
@@ -545,6 +548,9 @@ class Cover:
                      font=app.f_small, anchor="w", justify="left", wraplength=app.wrap(540)).pack(fill="x", pady=(0, 6))
         else:
             tk.Frame(box, bg=p["tile"], height=14).pack()
+        if app.ptos:                             # (elsewhere no one asked for a way to lose everything with one long press)
+            tk.Label(box, text="Hold Shut down or Reboot to do it by force, without waiting for programs.", bg=p["tile"], fg=p["mut"],
+                     font=app.f_small, anchor="w", justify="left", wraplength=app.wrap(540)).pack(fill="x", pady=(0, 8))
         Button(box, p, "Cancel", command=self.close_prompt, font=app.f_bold, height=56, width=400, bg=p["tile"]).pack(fill="x")
         self.remember = remember
         app._slide_in(box, relx=0.5, rely=0.5, anchor="center", relwidth=0.92)

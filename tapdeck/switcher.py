@@ -132,11 +132,19 @@ class Switcher:
         self.grid.pack(fill="x")
         self.hint = tk.Label(self.area.inner, bg=p["bg"], fg=p["mut"], font=app.f_small, justify="left", anchor="w",
                              wraplength=app.wrap(590))
-        win.place(relx=0, rely=1.0, anchor="sw", relwidth=1, relheight=0.86)
-        anim.Animation(win, 190, lambda t: win.winfo_exists() and win.place_configure(rely=1 + 0.3 * (1 - t)))
         if self.wins is not None:
             self.render()                         # back from a question
-        self.fetch()
+        if getattr(app, "smooth", False):         # the whole sheet from below the screen, in one piece; what is running is asked for when it stands still
+            win.place(relx=0, rely=1.87, anchor="sw", relwidth=1, relheight=0.86)
+            app.root.update()
+            if not self.alive():
+                return
+            self._busy, self._read = False, time.monotonic()
+            anim.Animation(win, 260, lambda t: win.winfo_exists() and win.place_configure(rely=1 + 0.87 * (1 - t)), done=lambda: self.alive() and self.fetch())
+        else:
+            win.place(relx=0, rely=1.0, anchor="sw", relwidth=1, relheight=0.86)
+            anim.Animation(win, 190, lambda t: win.winfo_exists() and win.place_configure(rely=1 + 0.3 * (1 - t)))
+            self.fetch()
         app.root.after(400, self._slow)
         app.root.after(1000, self._tick)
 

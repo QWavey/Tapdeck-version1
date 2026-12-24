@@ -9,6 +9,8 @@ from . import anim
 
 DRAG_SLOP = 12  # px a finger may move and still count as a tap
 RISE = 60       # px up from the bottom bar: a swipe
+RIM = 22        # px at the left and right edge where a swipe sideways means Back
+BACK = 48       # px it has to go for that
 
 # ---------------------------------------------------------------- icons
 # Primitives in a 40 x 40 box: ("l", x1,y1,x2,y2,...) polyline, ("c", cx,cy,r) circle,
@@ -154,6 +156,9 @@ class Gestures:
         self.sheeting = False
         self.rise = None             # (is this widget in the bottom bar?, what a swipe up from there does)
         self.rising = False
+        self.middle = lambda: True   # swipes sideways also in the middle of the page?
+        self.turn = None             # turn(way, rim): a swipe sideways, way 1 = to the right; rim: it came from the edge
+        self.sideways, self.rim, self.t_down = False, 0, 0
         root.bind_all("<ButtonPress-1>", self._press, add="+")
         root.bind_all("<B1-Motion>", self._motion, add="+")
         root.bind_all("<ButtonRelease-1>", self._release, add="+")
@@ -192,7 +197,16 @@ class Gestures:
         self.captured = getattr(e.widget, "captures_drag", False)
         self.rising = bool(self.rise and self.rise[0](e.widget))
         self.vel = 0.0
-        self.t_last = e.time
+        self.t_last = self.t_down = e.time
+        self.sideways = False
+        try:
+            x, wide, mine = e.x_root - self.root.winfo_rootx(), self.root.winfo_width(), e.widget.winfo_toplevel() is self.root
+        except (AttributeError, tk.TclError):
+            x, wide, mine = 0, 0, False
+        self.rim = 0 if not mine else 1 if x <= RIM else -1 if x >= wide - RIM else 0
+        # what is dragged itself (a slider), or where one marks text, only turns the page from the edge
+        self.turns = bool(self.turn) and mine and (self.rim != 0 or self.middle() and not (
+            self.captured or getattr(e.widget, "captures_side", False) or isinstance(e.widget, (tk.Entry, tk.Text))))
         self.area = None if getattr(e.widget, "captures_drag", False) else self._find_area(e.widget)
         if self.area:
             self.area.stop_fling()
@@ -200,7 +214,13 @@ class Gestures:
     def _motion(self, e):
         if self.start is None:
             return
-        dy_total = e.y_root - self.start[1]
+        dy_total, dx = e.y_root - self.start[1], e.x_root - self.start[0]
+        if not self.dragging and self.turns and not self.sideways and (self.rim or e.time - self.t_down < 420) and abs(dx) > 2 * DRAG_SLOP and abs(dx) > 1.7 * abs(dy_total):
+            self.sideways = True         # (later than that somebody holds a word to mark it.) No tap on what lies under the finger any more, and no scrolling
+            Pressable.cancel_all()
+        if self.sideways:
+            self.t_last = e.time
+            return
         if self.rising and dy_total < -RISE / 2:
             self.dragging = True         # no tap on the button any more, also when it goes no further
             Pressable.cancel_all()
@@ -226,6 +246,16 @@ class Gestures:
         self.t_last = e.time
 
     def _release(self, e):
+        if self.sideways and self.start is not None:
+            dx, dy = e.x_root - self.start[0], e.y_root - self.start[1]
+            way, rim = (1 if dx > 0 else -1), self.rim
+            self.start = None
+            if rim:                      # like pulling something out of the edge: as slowly as one likes, and back again if one changes one's mind
+                if way == rim and abs(dx) >= BACK:
+                    self.root.after_idle(self.turn, way, True)
+            elif abs(dx) > max(60, self.root.winfo_width() // 5) and abs(dx) > 1.5 * abs(dy) and e.time - self.t_down < 900:
+                self.root.after_idle(self.turn, way, False)
+            return
         if e.time - self.t_last > 80:
             self.vel = 0.0           # the finger rested before it lifted: no throw
         if self.sheeting:
@@ -236,7 +266,7 @@ class Gestures:
         self.start = None
 
     def was_drag(self):
-        return self.dragging
+        return self.dragging or self.sideways
 
 
 # ---------------------------------------------------------------- pressables
@@ -397,11 +427,22 @@ class Tile(Pressable):
         isz = min(w, h) * 0.34
         draw_icon(self, self.icon, (w - isz) / 2, h * 0.16, isz, fg)
         font = self._label_font(w - 12)
-        text = self.create_text(w / 2, h * 0.73, text=self.label, fill=fg, font=font, width=w - 12, justify="center")
+        tall = h > 1.2 * w and self.sub          # upright phone: there is room for a second line of the small text
+        text = self.create_text(w / 2, h * (0.64 if tall else 0.73), text=self.label, fill=fg, font=font, width=w - 12, justify="center")
         box = self.bbox(text)
         two = box and box[3] - box[1] > 1.5 * self.tk.call("font", "metrics", font, "-linespace")
         if two and box[3] > h * 0.89 - 6:        # a long name takes the line of the small text too
             self.move(text, 0, min(0, h - 8 - box[3]))
+        elif tall and box:
+            line = self.tk.call("font", "metrics", self.small, "-linespace")
+            small = self.create_text(w / 2, box[3] + 2, anchor="n", text=self.sub, width=w - 12, justify="center", font=self.small,
+                                     fill=p["on_acc"] if self.hot else p["mut"])
+            end = self.bbox(small)[3]
+            if end > box[3] + 2 + 2.5 * line or end > h - 4:                 # three lines, or no room: one line, cut
+                if two:
+                    self.delete(small)                                       # (a name of two lines says enough)
+                else:
+                    self.itemconfigure(small, text=clip_text(self, self.sub, self.small, w - 12))
         elif self.sub:
             self.create_text(w / 2, h * 0.89, text=clip_text(self, self.sub, self.small, w - 12), fill=p["on_acc"] if self.hot else p["mut"], font=self.small)
 
@@ -604,9 +645,17 @@ class ScrollArea(tk.Frame):
         self.inner.bind("<Configure>", self._sync)
         self.canvas.bind("<Configure>", lambda e: (self.canvas.itemconfigure(self._win, width=e.width), self._sync()))
         self._fling_job = None
+        self._kept = False
+
+    KEEP = 2600                                      # (a longer one would take too much of the graphics memory)
 
     def _sync(self, e=None):
         self.canvas.configure(scrollregion=(0, 0, self.inner.winfo_reqwidth(), self.inner.winfo_reqheight()))
+        want = self.inner.winfo_reqheight() <= self.KEEP
+        if want != self._kept and getattr(self._root(), "_smooth", None):      # on a phone: scrolling moves a finished picture (smooth.py)
+            from . import smooth
+            self._kept = want
+            (smooth.part if want else smooth.no_part)(self.canvas)
 
     def scrollable(self):
         return self.inner.winfo_reqheight() > self.canvas.winfo_height() + 1
@@ -898,6 +947,15 @@ class Keyboard(tk.Frame):
         self.layout, self.caps, self._shift_t = "lower", False, 0.0
         self.keys = None
 
+    @staticmethod
+    def share(widget):
+        """How wide a key is, as a part of its width on 480 pixels: on a narrower phone the keys share what is there"""
+        wide = widget.winfo_toplevel().winfo_width()
+        if wide <= 1:                    # a window that is only being made (floatkeys): it gets as wide as Tapdeck
+            wide = widget._root().winfo_width()
+        n = min(1.0, max(320, wide) / 480) if wide > 1 else 1.0
+        return n * n                     # (the gaps stay as they are, so the keys give a little more)
+
     def pack(self, *args, **kw):
         if self.keys is None:            # 41 keys: made when they are first shown (many pages never show them)
             self.render()
@@ -907,35 +965,36 @@ class Keyboard(tk.Frame):
         for w in self.winfo_children():
             w.destroy()
         p, h = self.pal, self.key_h
+        n = self.share(self)
         self.keys, self.shift = [], None
         sym = self.layout == "sym"
         for r, keys in enumerate(KEY_LAYOUTS[self.layout]):
             fr = tk.Frame(self, bg=p["bar"])
             fr.pack(fill="x", padx=3, pady=(3, 0))
             if r == 3 and not sym:
-                self.shift = Key(fr, p, "⇧", self._shift, sound="mod", font=self.font, height=h, width=60)
+                self.shift = Key(fr, p, "⇧", self._shift, sound="mod", font=self.font, height=h, width=int(60 * n))
                 self.shift.pack(side="left", padx=2)
             for c, k in enumerate(keys):
-                b = Key(fr, p, k, None, font=self.font, height=h, width=40)
+                b = Key(fr, p, k, None, font=self.font, height=h, width=int(40 * n))
                 b.command = lambda b=b: self._press(b.text)
                 b.pack(side="left", expand=True, fill="x", padx=2)
                 self.keys.append((b, r, c))
             if r == 3:
                 Key(fr, p, "⌫", lambda: self.on_key("\b"), sound="back", repeat=True, font=self.font, height=h,
-                    width=60).pack(side="left", padx=2)
+                    width=int(60 * n)).pack(side="left", padx=2)
         fr = tk.Frame(self, bg=p["bar"])
         fr.pack(fill="x", padx=3, pady=3)
         Key(fr, p, "abc" if sym else "#+=", self._sym, sound="mod", now=False, font=self.small, height=h,
-            width=80).pack(side="left", padx=2)
+            width=int(80 * n)).pack(side="left", padx=2)
         if self.more():
             other = self.layout in ("more", "MORE")
             Key(fr, p, "abc" if other else "äöü", lambda: self._page("lower" if other else "more"), sound="mod", now=False,
-                font=self.small, height=h, width=72).pack(side="left", padx=2)
+                font=self.small, height=h, width=int(72 * n)).pack(side="left", padx=2)
         Key(fr, p, "space", lambda: self.on_key(" "), sound="space", font=self.small, height=h,
-            width=200).pack(side="left", expand=True, fill="x", padx=2)
+            width=int(200 * n)).pack(side="left", expand=True, fill="x", padx=2)
         # Enter often closes the dialog: only when the finger lifts, so the lift can't hit what is below
         Key(fr, p, self.enter_label, lambda: self.on_key("\n"), sound="enter", now=False, kind="primary",
-            font=self.small, height=h, width=110).pack(side="left", padx=2)
+            font=self.small, height=h, width=int(110 * n)).pack(side="left", padx=2)
         self._show_shift()
 
     def _show_shift(self):
