@@ -1,7 +1,9 @@
 """Screen brightness. Uses a real backlight when the kernel exposes one
 (/sys/class/backlight), otherwise xrandr's software brightness on X11.
 All functions block; call them from worker threads."""
+import ast
 import glob
+import json
 import os
 import re
 import shutil
@@ -12,17 +14,19 @@ from .privileged import run_user
 
 
 def _backlight():
+    """(folder, brightness, highest one) of the backlight with the finest steps. One that is only on or off is none: a slider does nothing there."""
+    best = None
     for d in sorted(glob.glob("/sys/class/backlight/*")):
         try:
             with open(os.path.join(d, "max_brightness")) as fh:
                 mx = int(fh.read().strip())
             with open(os.path.join(d, "brightness")) as fh:
                 cur = int(fh.read().strip())
-            if mx > 0:
-                return d, cur, mx
+            if mx > 3 and (best is None or mx > best[2]):
+                best = d, cur, mx
         except (OSError, ValueError):
             continue
-    return None
+    return best
 
 
 def _xrandr_output():
@@ -54,6 +58,16 @@ _SOFT_CACHE = {}
 _NAME_CACHE = {}      # method -> screen output, found by status(): a slider step needs no search
 
 
+def _runs(uuid):
+    """Does GNOME really run this extension? One that is too old for the new GNOME stays switched on, but does nothing any more:
+    its setting can still be changed, and the screen stays as it is."""
+    if not shutil.which("gnome-extensions"):
+        return True
+    rc, out = run_user(["gnome-extensions", "info", uuid], timeout=8)
+    state = re.search(r"State:\s*(.+)", out)
+    return rc != 0 or not state or state.group(1).strip().upper() in ("ACTIVE", "ENABLED")
+
+
 def _soft_args():
     """gsettings arguments for the GNOME extension "Soft Brightness Plus" (joelkitching.com), or None.
     It dims the screen with an overlay and follows its `current-brightness` key live (0..1).
@@ -61,7 +75,8 @@ def _soft_args():
     if not shutil.which("gsettings"):
         return None
     rc, out = run_user(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], timeout=5)
-    if rc != 0 or "soft-brightness-plus" not in out:
+    uuid = re.search(r"'(soft-brightness-plus[^']*)'", out) if rc == 0 else None
+    if not uuid or not _runs(uuid.group(1)):
         return None
     rc, _ = run_user(["gsettings", "get", SOFT_SCHEMA, SOFT_KEY], timeout=5)
     if rc == 0:
@@ -86,6 +101,23 @@ def _det_soft():
     except ValueError:
         v = 1.0
     return {"mode": "soft", "value": max(0.0, min(1.0, v)), "detail": "Soft Brightness Plus"}
+
+
+def _own(method, *args):
+    """Tapdeck's own GNOME extension (data/gnome-tapdeck-kiosk) lays a dark layer over everything: (rc, output)"""
+    from .windows import KIOSK
+    return run_user(KIOSK[:-1] + [KIOSK[-1] + method, *args], timeout=8)
+
+
+def _det_own():
+    if "GNOME" not in os.environ.get("XDG_CURRENT_DESKTOP", "").upper() or not shutil.which("gdbus"):
+        return None
+    rc, out = _own("Status")
+    try:
+        level = json.loads(ast.literal_eval(out)[0])["dim"] if rc == 0 else None
+        return None if level is None else {"mode": "own", "value": max(0.0, min(1.0, float(level))), "detail": "Tapdeck"}
+    except (ValueError, SyntaxError, TypeError, LookupError):
+        return None                              # one from before 1.21: the new one starts at the next login
 
 
 def _det_backlight():
@@ -124,14 +156,14 @@ def _det_ddc():
 
 
 # automatic order: the user's own GNOME slider first, then hardware, then software dimming
-METHODS = [("soft", _det_soft), ("backlight", _det_backlight), ("xrandr", _det_xrandr),
+METHODS = [("soft", _det_soft), ("backlight", _det_backlight), ("own", _det_own), ("xrandr", _det_xrandr),
            ("kscreen", _det_kscreen), ("ddc", _det_ddc)]
-METHOD_LABELS = [("auto", "Automatic"), ("soft", "Soft Brightness"), ("backlight", "Backlight"),
+METHOD_LABELS = [("auto", "Automatic"), ("backlight", "Backlight"), ("own", "Tapdeck"), ("soft", "Soft Brightness"),
                  ("xrandr", "xrandr"), ("kscreen", "KDE"), ("ddc", "DDC/CI")]
 
 
 def status(prefer="auto"):
-    """{"mode": "soft"|"backlight"|"xrandr"|"kscreen"|"ddc"|None, "value": 0..1, "detail": str}.
+    """{"mode": "soft"|"backlight"|"own"|"xrandr"|"kscreen"|"ddc"|None, "value": 0..1, "detail": str}.
     prefer: a method to try first (Display → Advanced); "auto" = the order above."""
     order = sorted(METHODS, key=lambda m: m[0] != prefer)
     for _name, det in order:
@@ -159,6 +191,9 @@ def _set_level(mode, value):
     """Returns (ok, message, root_script_or_None). A root script is returned when the
     backlight file needs root and neither the login service nor brightnessctl can do it."""
     v = max(MIN_LEVEL, min(1.0, value))
+    if mode == "own":
+        rc, out = _own("Dim", f"{v:.3f}")
+        return rc == 0, "" if rc == 0 else "Tapdeck's GNOME extension does not answer: log out and in once", None
     if mode == "soft":
         args = _SOFT_CACHE.get("args") or _soft_args()   # status() found it: no re-detection per slider step
         if not args:

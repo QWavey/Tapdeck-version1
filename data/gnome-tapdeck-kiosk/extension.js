@@ -35,6 +35,7 @@ const DBUS_XML = `<node><interface name="io.github.qwavey.Tapdeck.Kiosk">
   <method name="Windows"><arg type="s" direction="out"/></method>
   <method name="Activate"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
   <method name="Close"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+  <method name="Dim"><arg type="d" direction="in"/><arg type="b" direction="out"/></method>
 </interface></node>`;
 const SETTINGS = {on_top: false, bars_in_apps: false, shift_enter: true};      // when the file doesn't say
 const SWIPE = 40;           // px up from the pill: more than a tap
@@ -372,6 +373,61 @@ class Pill {
     }
 }
 
+// Tapdeck's brightness slider, for a screen whose backlight can't be changed: a black layer over everything,
+// more or less see-through. Touches go through it.
+class Dimmer {
+    level = 1;                  // 1 = as bright as the screen is
+
+    set(level) {
+        this.level = Number.isFinite(level) ? Math.min(1, Math.max(0.08, level)) : 1;
+        if (this.level > 0.995) {
+            this.off();
+            return;
+        }
+        if (!this._layer) {
+            const {uiGroup} = Main.layoutManager;
+            const layer = new St.Widget({name: 'tapdeckDim', reactive: false, style: 'background-color: black;'});
+            layer.add_constraint(new Clutter.BindConstraint({source: global.stage, coordinate: Clutter.BindCoordinate.SIZE}));
+            uiGroup.add_child(layer);
+            this._layer = layer;
+            attempt('let touches through', () => Shell.util_set_hidden_from_pick(layer, true));
+            // menus and popups that come later lie above it otherwise
+            const added = GObject.signal_lookup('child-added', Clutter.Actor.$gtype) ? 'child-added' : 'actor-added';
+            this._id = uiGroup.connect(added, (_group, child) => {
+                if (child !== layer)
+                    uiGroup.set_child_above_sibling(layer, null);
+            });
+            // GNOME shows a full-screen window directly, without anything on top. Not now
+            this._direct = attempt('draw over full-screen windows', () => {
+                if (global.compositor?.disable_unredirect) {
+                    global.compositor.disable_unredirect();
+                    return () => global.compositor.enable_unredirect();
+                }
+                Meta.disable_unredirect_for_display(global.display);
+                return () => Meta.enable_unredirect_for_display(global.display);
+            });
+        }
+        this._layer.opacity = Math.round(255 * (1 - this.level));
+    }
+
+    off() {
+        const layer = this._layer;
+        this._layer = null;
+        if (!layer)
+            return;
+        Main.layoutManager.uiGroup.disconnect(this._id);
+        layer.destroy();
+        const direct = this._direct;
+        this._direct = null;
+        if (direct)
+            attempt('full-screen windows directly again', direct);
+    }
+
+    get shown() {
+        return !!this._layer?.mapped;
+    }
+}
+
 // ---------------------------------------------------------------- the extension
 
 export default class TapdeckKiosk extends Extension {
@@ -389,6 +445,7 @@ export default class TapdeckKiosk extends Extension {
             key: new SwitcherKey(() => this._openWindows()),
             touchKeyboard: new TouchKeyboard(),
         };
+        this._dimmer = new Dimmer();
         attempt('read the settings', () => this._watchSettings());
         attempt('skip the overview at login', () => this._skipFirstOverview());
         attempt('silence "window is ready"', () => this._silenceReady());
@@ -441,6 +498,7 @@ export default class TapdeckKiosk extends Extension {
             this._forget(window);
         this._undoReady?.();
         this._undoReady = null;
+        attempt('bright again', () => this._dimmer.off());
         this._monitor?.cancel();
         this._monitor = null;
         attempt('end the status', () => this._dbus?.unexport());
@@ -570,6 +628,10 @@ export default class TapdeckKiosk extends Extension {
                 const saved = JSON.parse(new TextDecoder().decode(bytes));
                 for (const key of Object.keys(this._settings))
                     this._settings[key] = typeof saved[key] === 'boolean' ? saved[key] : SETTINGS[key];
+                if (saved.dim !== this._savedDim) {         // (all settings were put back, for one)
+                    this._savedDim = saved.dim;
+                    attempt('dim the screen', () => this._dimmer.set(saved.dim));
+                }
                 const off = saved.osk_disabled;         // "gnome" or "gnome-touch" (osk.py)
                 this._noKeyboard = Array.isArray(off) && off.some(name => `${name}`.startsWith('gnome'));
             } catch {
@@ -675,6 +737,13 @@ export default class TapdeckKiosk extends Extension {
         return this._withWindow(id, 'close a window', (window, time) => window.delete(time));
     }
 
+    Dim(level) {
+        return attempt('dim the screen', () => {
+            this._dimmer.set(level);
+            return true;
+        }) ?? false;
+    }
+
     // Information only, for Tapdeck's settings page and the tests.
     Status() {
         return JSON.stringify({
@@ -686,6 +755,8 @@ export default class TapdeckKiosk extends Extension {
             overview: Main.overview.visible,
             pill: this._parts.pill.visible,
             key: this._parts.key.active,
+            dim: this._dimmer.level,
+            dimmed: this._dimmer.shown,
             problems,
         });
     }

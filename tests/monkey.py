@@ -23,6 +23,10 @@ KEYS = ["Up", "Down", "Left", "Right", "Return", "Escape", "BackSpace", "Tab", "
         "Shift-Return", "Control-Return", "Shift-Escape", "Control-Shift-M", "Control-Shift-F"]
 
 
+again = os.execv
+os.execv = lambda path, args: print("(it wanted to start again: " + " ".join(args[1:4]) + ")", flush=True)      # "Restart Tapdeck"
+
+
 class Monkey:
     def __init__(self, seed, size):
         self.rnd, self.size, self.did, self.seen, self.slow = random.Random(seed), size, [], {}, []
@@ -137,7 +141,7 @@ class Monkey:
                 self.pump(self.rnd.choice([.01, .03, .15]))
             except tk.TclError as exc:
                 if "destroyed" in str(exc) and not self.alive():
-                    print("(it was closed after: " + " | ".join(self.did[-3:]) + ")")
+                    print("(it was closed after: " + " | ".join(self.did[-3:]) + ")", flush=True)
                     break
                 self.error(type(exc), exc, exc.__traceback__)
             except Exception as exc:
@@ -161,5 +165,5 @@ if __name__ == "__main__":
     os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="tapdeck-monkey-")
     left = Monkey(int(arg[0]), arg[2]).run(float(arg[1]))
     if left > 8:                                 # (Quit was pressed: go on with a new one)
-        os.execv(sys.executable, [sys.executable, "-W", "ignore", __file__, str(int(arg[0]) + 1000), str(int(left)), arg[2]])
+        again(sys.executable, [sys.executable, "-W", "ignore", __file__, str(int(arg[0]) + 1000), str(int(left)), arg[2]])
     os._exit(0)

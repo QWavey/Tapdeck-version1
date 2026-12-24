@@ -33,6 +33,7 @@ DEFAULTS = {
     "upd_autoremove": True,
     "upd_clean": True,
     "blank_secs": 600,
+    "dim": 1.0,                # how bright Tapdeck's own dimming (GNOME) leaves the screen; the extension reads it at the login
     "rotation": "",            # X11: the rotation you kept, set again at every start ("" = never changed)
     "files_hidden": False,
     "files_sort": "name",     # name | date | size

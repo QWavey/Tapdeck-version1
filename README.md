@@ -1,4 +1,4 @@
-# Tapdeck version 1 (1.20)
+# Tapdeck version 1 (1.21)
 
 Big-tile touch launcher for the **Waveshare PocketTerm35** (3.5", 640 × 480 touchscreen + keyboard).
 Works on **KDE Plasma, GNOME and XFCE**, on X11 and Wayland.
@@ -161,7 +161,7 @@ Big rows, folders first, with shortcuts to Home, Downloads, Documents, Pictures 
 Quick settings has a **Screenshot** button (saved to `~/Pictures/Screenshots`). Wi-Fi → Advanced has **Test connection** (router, DNS, internet). The first start shows a short setup wizard; Look & feel → Advanced brings it back and has **Reset all settings**.
 
 ### Display (System → Display)
-**Brightness**: the GNOME extension **Soft Brightness Plus** when it is enabled (Tapdeck moves its dimming), else a real backlight via `brightnessctl` or sysfs, `kscreen-doctor` on KDE Wayland, DDC/CI monitors via `ddcutil`, or `xrandr` software dimming. With the screen saver on **Never** (X11 only, `xset`) there are also **Keep screen on** and, under Advanced, **Turn the screen off after** 1–30 min; both count until you log out. **Advanced**: **rotation** (normal, left, right, upside down; the touchscreen is turned with it) with a 12-second **Keep / turn back** countdown so a wrong choice fixes itself. Rotation uses `xrandr` on X11 and `kscreen-doctor` on KDE Wayland.
+**Brightness**: the GNOME extension **Soft Brightness Plus** when GNOME really runs it, else a real backlight via `brightnessctl` or sysfs, else on GNOME a dark layer of Tapdeck's own extension, `kscreen-doctor` on KDE Wayland, DDC/CI monitors via `ddcutil`, or `xrandr` software dimming. With the screen saver on **Never** (X11 only, `xset`) there are also **Keep screen on** and, under Advanced, **Turn the screen off after** 1–30 min; both count until you log out. **Advanced**: **rotation** (normal, left, right, upside down; the touchscreen is turned with it) with a 12-second **Keep / turn back** countdown so a wrong choice fixes itself. Rotation uses `xrandr` on X11 and `kscreen-doctor` on KDE Wayland.
 
 ### The sudo password
 Anything that needs root asks for your password **inside Tapdeck** (with the on-screen keyboard). It is checked with `sudo -v`, kept **in memory only** until you quit (System → Power → Forget sudo password clears it), and passed to `sudo` on stdin. Wi-Fi changes are tried as your user first; Tapdeck only asks when NetworkManager refuses.

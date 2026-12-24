@@ -4,7 +4,7 @@ import shutil
 import tkinter as tk
 
 from .monitor import human_bytes, human_duration
-from . import ui
+from . import startup, ui
 from .ui import Expander, Pressable, Row, Spark, SwitchRow
 
 GREEN, YELLOW, RED = "#2fbf71", "#f2a200", "#f0524f"
@@ -342,14 +342,14 @@ class DisplayPage:
             box = ui.card(tk.Frame(f, bg=p["tile"], padx=10, pady=4))
             box.pack(fill="x")
             Slider(box, p, self.bri["value"], self._bright, height=52, bg=p["tile"]).pack(fill="x")
-            how = {"xrandr": "Software dimming (xrandr)",
+            how = {"xrandr": "Software dimming (xrandr)", "own": "Tapdeck (the light behind the screen stays as it is)",
                    "soft": "Soft Brightness Plus (GNOME extension)", "kscreen": "KDE screen brightness",
                    "ddc": "Monitor brightness over DDC/CI"}.get(self.bri["mode"], self.bri["mode"])
             if self.bri["mode"] != "backlight":
                 tk.Label(f, text="Dimmed by: " + how, bg=p["bg"], fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", padx=4)
         else:
-            tk.Label(f, text="Not adjustable: " + self.bri["detail"] + ". On GNOME, the extension Soft Brightness "
-                             "Plus adds dimming that Tapdeck can control.", bg=p["bg"], fg=p["mut"], font=app.f_small,
+            tk.Label(f, text="Not adjustable: " + self.bri["detail"] + ("." if not startup.on_gnome() else
+                             ". Tapdeck can dim it itself: switch on “Block the desktop's edge swipes” (System → Startup → Advanced), then log out and in once."), bg=p["bg"], fg=p["mut"], font=app.f_small,
                      anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4)
         if self.hz:
             app._section(f, "Pictures per second")
@@ -400,7 +400,7 @@ class DisplayPage:
                       dict(METHOD_LABELS[:4]) else None, self._method, font=app.f_small, height=48).pack(fill="x")
             Segmented(body, p, METHOD_LABELS[4:], app.s["bright_method"] if app.s["bright_method"] in
                       dict(METHOD_LABELS[4:]) else None, self._method, font=app.f_small, height=48).pack(fill="x", pady=(4, 0))
-            tk.Label(body, text="If the slider does nothing, pick the method your screen uses. "
+            tk.Label(body, text="If the slider does nothing, try Tapdeck or another one. "
                                 "Unavailable ones fall back to Automatic.", bg=p["bg"], fg=p["mut"], font=app.f_small,
                      anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4, pady=(4, 0))
             app._section(body, "Rotation" + ("" if self.rot["how"] else " (not supported in this session)"))
@@ -455,7 +455,13 @@ class DisplayPage:
                 from .screen import METHOD_LABELS
                 app.toast(f"{dict(METHOD_LABELS)[m]} is not available here; using {st['mode'] or 'none'}")
             self.render()
-        app.bg(lambda: scr.status(m), done)
+        def look():
+            st = scr.status(m)
+            if st["mode"] != "own" and app.s["dim"] < 1:         # another way from now on: ours must not stay on top of it
+                scr.set_level("own", 1.0)
+                app.root.after(0, lambda: app.s.set("dim", 1.0))
+            return st
+        app.bg(look, done)
 
     def _bright(self, v, final):
         import time
@@ -483,7 +489,10 @@ class DisplayPage:
                             real(out or "Could not change the brightness"), on_cancel=real)
             elif not ok and final:
                 real(str(msg or "") or "Could not change the brightness")
-        app.bg(lambda: app.screen.set_level(self.bri["mode"], v), done)
+            elif final and mode == "own":
+                app.s.set("dim", round(v, 3))    # (the extension begins with it after the next login)
+        mode = self.bri["mode"]
+        app.bg(lambda: app.screen.set_level(mode, v), done)
 
     def _blank(self, secs):
         app = self.app

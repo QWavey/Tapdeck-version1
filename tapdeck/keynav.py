@@ -169,6 +169,10 @@ class KeyNav:
             s.set(s.value + dx / (s.steps or 20))
             s.on_change(s.value, True)
             return
+        if valid and self.app.overlay is None and self._prompt() is None:
+            arrow = getattr(getattr(self.app, "current_page", None), "arrow", None)
+            if arrow and arrow(dx, dy, self.focus):
+                return
         fx, fy = self._at[self.focus] if valid else (0, 0)
         # Down in the quick panel with nothing below (or nothing chosen yet) slides it back up
         if quick and dy > 0 and (not valid or self._best(cands, fx, fy, dx, dy) is None):

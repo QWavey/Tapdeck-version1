@@ -160,6 +160,10 @@ Repeat section 1 and the quick panel once on each desktop you use. The terminal 
 - [ ] Keyboard only: Shift+Esc leaves the terminal, Ctrl+Enter opens an icon's menu, ← and → move the brightness slider.
 - [ ] Look & feel → Home page: the five pictures; a photo from Files as wallpaper.
 
+## New in 1.21
+- [ ] After the update log out and in once. Brightness slider: the screen gets darker and brighter, in the quick panel and in System → Display. If not: Display → Advanced → Brightness control → Tapdeck.
+- [ ] Home page "List", keyboard only: Down runs from the favourites through all letters, ← and → go from letter to letter.
+
 ## New in 1.19 and 1.20
 - [ ] Terminal: run `dmesg`, drag: the lines stay under the finger; flick: it rolls on, a touch stops it; **Newest** leads back.
 - [ ] Terminal: `man ls`, swipe up and down: it scrolls. ⋯ → Bigger text: long lines go on in the next row.

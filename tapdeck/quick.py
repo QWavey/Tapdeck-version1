@@ -559,6 +559,8 @@ class QuickPanel(tk.Frame):
                             self._failed("screen", out, "Could not change the brightness"), on_cancel=lambda: self.refresh("screen"))
             elif not ok and final:
                 self._failed("screen", msg, "Could not change the brightness")
+            elif final and d["mode"] == "own":
+                app.s.set("dim", round(v, 3))    # (the extension begins with it after the next login)
         self._latest("bright", lambda: app.screen.set_level(d["mode"], v), done)
 
     def _volume(self, v, final):

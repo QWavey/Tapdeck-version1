@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.21.0
+- Fixed: the brightness slider on GNOME moved, but the screen stayed as it was, when the extension Soft Brightness Plus was too old for the new GNOME. Tapdeck now dims the screen itself: log out and in once after this update.
+- Added: arrow keys on the home page "List": Down goes on with the next letter after the last name, ← and → go from letter to letter.
+- Improved: phones: pages, panels and dialogs move at once with your finger, icons make room while you drag one, and an app's icon rises when you open it.
+- Changed: each home page has its own colour, until you pick one.
+- Fixed: Wi-Fi with two adapters showed the networks of both, and Disconnect could hit the wrong one.
+- Fixed: Wi-Fi: a wrong or changed password is asked for again also when Tapdeck joined as root, and never over another page.
+- Fixed: a fixed IP address without a DNS server left no name resolution: the router is used now.
+- Fixed: a text file with one very long line froze Tapdeck, and a drive that does not answer froze the Files page.
+- Fixed: files with odd bytes in their names keep them when you rename them; no Eject while something is still copied.
+- Fixed: copying to drives that know no rights or dates. Text files from Windows show their umlauts and €.
+- Fixed: Bluetooth headphones were announced as a keyboard. The QR code of a hidden network says that it is hidden.
+
 ## 1.20.0
 - Added: find in the terminal's output (⋯ or Ctrl+Shift+F), also in what has scrolled away.
 - Improved: the terminal scrolls with your finger, line by line, and rolls on after a flick. A button leads to the newest line.

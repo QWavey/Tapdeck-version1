@@ -94,6 +94,49 @@ class SoftBrightnessTests(unittest.TestCase):
             self.assertIsNone(screen._soft_args())
 
 
+    def test_switched_on_but_too_old_for_this_gnome(self):
+        """The slider moved its setting, and the screen stayed as it was."""
+        for state, mode in (("OUT OF DATE", None), ("ERROR", None), ("ACTIVE", "soft"), ("ENABLED", "soft")):
+            def fake(cmd, timeout=None, state=state):
+                if cmd[0] == "gnome-extensions":
+                    return 0, f"soft-brightness-plus@joelkitching.com\n  Version: 34\n  State: {state}\n"
+                if cmd[:3] == ["gsettings", "get", "org.gnome.shell"]:
+                    return 0, "['a@b', 'soft-brightness-plus@joelkitching.com']"
+                return 0, "0.6"
+            with mock.patch.object(screen, "run_user", fake), mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n):
+                st = screen._det_soft()
+            self.assertEqual(st and st["mode"], mode, state)
+
+    def test_backlight_that_is_only_on_or_off(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, now, most in (("a-gpio", 1, 1), ("b-coarse", 7, 15), ("c-fine", 100, 255)):
+                os.makedirs(os.path.join(d, name))
+                for f, v in (("brightness", now), ("max_brightness", most)):
+                    with open(os.path.join(d, name, f), "w") as fh:
+                        fh.write(f"{v}\n")
+            found = [os.path.join(d, n) for n in sorted(os.listdir(d))]
+            with mock.patch.object(screen.glob, "glob", lambda p: found):
+                self.assertEqual(screen._backlight(), (found[2], 100, 255))
+            with mock.patch.object(screen.glob, "glob", lambda p: found[:1]):
+                self.assertIsNone(screen._backlight())
+
+    def test_tapdecks_own_extension_dims(self):
+        calls, answer = [], ["('{\"version\":6,\"dim\":0.5}',)"]
+
+        def fake(cmd, timeout=None):
+            calls.append(cmd)
+            return 0, answer[0]
+        with mock.patch.object(screen, "run_user", fake), mock.patch.object(screen.shutil, "which", lambda n: "/usr/bin/" + n), \
+                mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "GNOME"}):
+            self.assertEqual(screen._det_own(), {"mode": "own", "value": 0.5, "detail": "Tapdeck"})
+            self.assertTrue(screen.set_level("own", 0.01)[0])
+            self.assertEqual(calls[-1][-2:], ["io.github.qwavey.Tapdeck.Kiosk.Dim", "0.080"], "never quite black")
+            answer[0] = "('{\"version\":5}',)"
+            self.assertIsNone(screen._det_own(), "the old one can't do that yet")
+        with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "KDE"}):
+            self.assertIsNone(screen._det_own())
+
+
 class BrightnessMethodTests(unittest.TestCase):
     def test_preferred_method_first_then_fallback(self):
         dets = {n: (lambda n=n: {"mode": n, "value": 0.5, "detail": n}) for n, _ in screen.METHODS}

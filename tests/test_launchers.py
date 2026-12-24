@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import time
+import traceback
 import unittest
 from unittest import mock
 
@@ -29,7 +30,7 @@ class LauncherTests(unittest.TestCase):
         cls.root = tk.Tk()
         cls.root.maxsize(4000, 4000)
         cls.errors = []
-        cls.root.report_callback_exception = lambda *a: cls.errors.append(a[1])
+        cls.root.report_callback_exception = lambda *a: (cls.errors.append(a[1]), traceback.print_exception(*a))
         cls.app = Tapdeck(cls.root, argparse.Namespace(windowed=True, fullscreen=False, preview=True))
         cls.app._hotplug_show = lambda *a: None
         cls.pump(0.5)
@@ -609,6 +610,37 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(a.wallpaper(), os.path.realpath(link))
             a.s.set("wallpaper", "own")
             self.assertEqual(a.wallpaper(), "")
+
+    def test_arrow_keys_go_through_all_letters(self):
+        a = self.app
+        page, nav = self.home("thumb"), a.keynav
+        a.close_overlay(animate=False)
+        nav.reset()
+        nav._set(page.rows[0])
+        seen, names = [None], []
+        for _ in range(400):                     # only Down, until the bar below the list
+            if nav.focus not in page.rows:
+                break
+            names.append(nav.focus.title)
+            if page.at != seen[-1]:
+                seen.append(page.at)
+            nav.move(0, 1)
+        self.assertEqual(seen, [None, *page.letters])
+        self.assertLessEqual({x.name for x in a.apps if sum(a.letter_of(y) == a.letter_of(x) for y in a.apps) < 6}, set(names))
+        nav._set(page.rows[0])
+        nav.move(0, -1)
+        self.assertEqual((page.at, nav.focus), (page.letters[-2], page.rows[-1]), "up: the last one of the letter before")
+        nav.move(1, 0)
+        self.assertEqual((page.at, nav.focus), (page.letters[-1], page.rows[0]))
+        nav.move(1, 0)
+        self.assertIsNone(page.at, "round to the favourites")
+        nav.move(-1, 0)
+        self.assertEqual(page.at, page.letters[-1])
+        nav.move(1, 0)
+        nav.move(0, -1)
+        self.pump(0.6)
+        self.assertIsNotNone(a.overlay, "up from the first favourite: the quick settings")
+        a.close_overlay(animate=False)
 
     def test_first_and_away(self):
         a = self.app

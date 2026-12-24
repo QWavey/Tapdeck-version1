@@ -650,6 +650,23 @@ class Launcher:
             for e, cell in zip(items, self.rows):
                 self.movable(cell, e)
 
+    def arrow(self, dx, dy, cell):
+        """An arrow key on the list: past its last name the next letter begins (and back), sideways goes from letter to letter. False: not ours"""
+        if self.kind != "thumb" or self.folder is not None or self.page or cell not in self.rows or not self.letters:
+            return False
+        if dy and cell is not self.rows[-1 if dy > 0 else 0]:
+            return False
+        order = [None, *self.letters]            # (the favourites come first)
+        i = order.index(self.at) + (dx or dy)
+        if dy and not 0 <= i < len(order):
+            return False                         # the bar below, the panel above
+        self.at = order[i % len(order)]
+        self._names()
+        self.show_rail()
+        if self.rows:
+            self.app.keynav._set(self.rows[-1 if dy < 0 else 0])
+        return True
+
     def _name(self, e, x, y, w, h, sub=""):
         from .quick import clip_text
         keep, k = self.store(), min(40, h - 4)
