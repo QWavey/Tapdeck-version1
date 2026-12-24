@@ -120,6 +120,7 @@ def two_lines_fit(widget, text, font, room):
 
 class QuickPanel(tk.Frame):
     """Direct child of the window; app.overlay points to it while it is open."""
+    jobs, bars = (), ()                          # what works in the background (only drawn on an upright phone)
 
     def __init__(self, app):
         p = app.pal

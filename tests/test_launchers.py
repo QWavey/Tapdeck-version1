@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import time
+import tkinter as tk
 import traceback
 import unittest
 from unittest import mock
@@ -617,6 +618,18 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(a.wallpaper(), os.path.realpath(link))
             a.s.set("wallpaper", "own")
             self.assertEqual(a.wallpaper(), "")
+
+    def test_keys_before_the_page_is_built(self):
+        a = self.app
+        a.s.set("launcher", "thumb")
+        frame = tk.Frame(a.stage)
+        self.addCleanup(frame.destroy)
+        with mock.patch.object(launchers.Launcher, "_build"):
+            page = launchers.Launcher(a, "thumb", frame)
+        self.assertFalse(page.on_back())
+        self.assertFalse(page.arrow(0, 1, None))
+        from tapdeck.quick import QuickPanel
+        self.assertEqual(len(QuickPanel.jobs), 0)
 
     def test_nothing_lies_on_the_clock(self):
         a = self.app

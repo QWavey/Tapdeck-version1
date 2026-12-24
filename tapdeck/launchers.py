@@ -160,6 +160,7 @@ class Launcher:
     """One home page. The frame is the page; self.live are the surfaces that show something that changes."""
     white, soft = "#ffffff", "#c9ccd2"
     frozen = False                               # the page is on its way out: it stays as it is
+    at, rows, letters = None, (), ()             # (a key can come before the page has its size and is built)
 
     def __init__(self, app, kind, frame, folder=None, page=None):
         self.app, self.kind, self.frame, self.folder, self.page = app, kind, frame, folder, page

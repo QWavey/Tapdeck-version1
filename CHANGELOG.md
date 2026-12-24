@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.22.4
+- Fixed: a key pressed right after a new home page was chosen, and phones: quick settings after turning the phone.
+
 ## 1.22.3
 - Improved: this window names what changed, the important things first, and leaves out what is only for other devices.
 
