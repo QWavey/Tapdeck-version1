@@ -59,7 +59,7 @@ def memory():
 def disk(path="/"):
     try:
         u = shutil.disk_usage(path)
-        return {"total": u.total, "used": u.used}
+        return {"total": u.total, "used": u.used, "free": u.free}      # (free: without what the system keeps for root)
     except OSError:
         return {"total": 0, "used": 0}
 

@@ -46,6 +46,7 @@ FIELD_CODES = re.compile(r"%(?:(%)|[fFuUdDnNickvm])")      # "%%" is a plain %
 
 
 class App:                       # (no dataclass: importing that costs the start more than reading the menu)
+    cwd = ""                     # the folder it wants to start in (Path=)
     kali = False                 # a tool of Kali's own menu (X-Kali-Package)
     as_root = False              # its own Exec line uses sudo or pkexec (known after start())
 
@@ -92,13 +93,34 @@ class App:                       # (no dataclass: importing that costs the start
 
     def command(self):
         """The Exec line with desktop field codes removed, as a shell string."""
-        cmd = FIELD_CODES.sub(lambda m: m.group(1) or "", self.exec_line).strip()
+        cmd = FIELD_CODES.sub(lambda m: m.group(1) or (shlex.quote(self.name) if m.group(0) == "%c" else ""), self.exec_line).strip()
         return re.sub(r"\s+", " ", cmd)
 
 
 class Category:
     def __init__(self, key, label, icon, apps=()):
         self.key, self.label, self.icon, self.apps = key, label, icon, list(apps)
+
+
+_ESCAPES = {"\\\\": "\\", "\\s": " ", "\\n": "\n", "\\t": "\t", "\\r": "\r"}
+
+
+def _plain(value):
+    """A text as it is meant: menu entries write a backslash as two."""
+    return re.sub(r"\\[\\sntr]", lambda m: _ESCAPES[m[0]], value) if "\\" in value else value
+
+
+def _entries(d):
+    """[(id, path)] of the menu entries in a folder. One in a subfolder is called after both: wine/x.desktop -> wine-x.desktop"""
+    out = []
+    for fn in sorted(os.listdir(d)):
+        path = os.path.join(d, fn)
+        if fn.endswith(".desktop"):
+            out.append((fn, path))
+        elif "." not in fn and os.path.isdir(path):
+            for top, _, names in os.walk(path):
+                out += [(os.path.relpath(os.path.join(top, n), d).replace(os.sep, "-"), os.path.join(top, n)) for n in sorted(names) if n.endswith(".desktop")]
+    return out
 
 
 def _parse_desktop(path):
@@ -115,7 +137,7 @@ def _parse_desktop(path):
                 if section != "Desktop Entry" or "=" not in line:
                     continue
                 k, v = line.split("=", 1)
-                entry.setdefault(k.strip(), v.strip())
+                entry.setdefault(k.strip(), _plain(v.strip()))
     except OSError:
         return None
     return entry
@@ -157,14 +179,14 @@ def load_apps(dirs=None):
         dirs = [d for d in override.split(os.pathsep) if d]
     for d in dirs or APP_DIRS:
         try:
-            names = sorted(os.listdir(d))
+            found = _entries(d)
         except OSError:                    # not there, or not ours to read
             continue
-        for fn in names:
-            if not fn.endswith(".desktop") or fn in seen:
+        for fn, path in found:
+            if fn in seen:
                 continue
             seen.add(fn)  # earlier dirs override later ones, like the desktops do
-            e = _parse_desktop(os.path.join(d, fn))
+            e = _parse_desktop(path)
             if not e or not _visible(e, desktop):
                 continue
             apps.append(App(
@@ -174,11 +196,11 @@ def load_apps(dirs=None):
                 exec_line=e.get("Exec"),
                 terminal=e.get("Terminal", "").lower() == "true",
                 categories=[c for c in e.get("Categories", "").split(";") if c],
-                path=os.path.join(d, fn),
+                path=path,
                 icon=e.get("Icon", ""),
                 keywords=e.get("Keywords", ""),
             ))
-            apps[-1].kali = bool(e.get("X-Kali-Package"))
+            apps[-1].kali, apps[-1].cwd = bool(e.get("X-Kali-Package")), e.get("Path", "")
     apps.sort(key=lambda a: a.name.lower())
     return apps
 

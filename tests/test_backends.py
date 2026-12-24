@@ -879,6 +879,59 @@ class PreviewFilesTests(unittest.TestCase):
         self.assertEqual((len(folders), [os.path.exists(f) for f in folders]), (2, [False, False]), got.stderr)
 
 
+class MenuEntryTests(unittest.TestCase):
+    def test_folder_escapes_name_and_subfolders(self):
+        import tempfile
+        from tapdeck import catalog
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "wine", "Programs"))
+            for name, lines in (("a.desktop", 'Name=A\nPath=/opt/my tool\nExec=./start.sh %F'), ("b.desktop", 'Name=My B\nExec=b --caption %c 100%% %U'),
+                                ("c.desktop", 'Name=C\nExec=sh -c "for f in a b; do echo \\\\$f; done"'), ("wine/Programs/note.desktop", "Name=Note\nExec=wine note.exe")):
+                with open(os.path.join(d, name), "w") as fh:
+                    fh.write("[Desktop Entry]\nType=Application\n" + lines + "\n")
+            apps = {a.id: a for a in catalog.load_apps([d])}
+        self.assertEqual((apps["a"].cwd, apps["a"].command()), ("/opt/my tool", "./start.sh"))
+        self.assertEqual(apps["b"].command(), "b --caption 'My B' 100%")
+        self.assertEqual(apps["c"].command(), 'sh -c "for f in a b; do echo \\$f; done"')
+        self.assertEqual(apps["wine-Programs-note"].name, "Note")
+
+    def test_right_screen_of_two(self):
+        from tapdeck import screen
+        two = ("HDMI-1 connected (normal left inverted right x axis y axis)\n\tBrightness: 0.30\nDP-1 disconnected (normal)\n"
+               "DSI-1 connected primary 640x480+0+0 (0x48) left (normal left inverted right)\n\tBrightness: 0.80\n")
+        kde = ("Output: 1 HDMI-A-1 disabled connected\n  Brightness control: supported, set to 30%\n  Rotation: 1\n"
+               "Output: 2 DSI-1 enabled connected\n  Brightness control: supported, set to 80%\n  Rotation: 2\n")
+        env = {"DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"}
+        with mock.patch.object(screen, "run_user", lambda *a, **k: (0, two)), mock.patch.object(screen.shutil, "which", lambda n: n), \
+                mock.patch.dict(os.environ, env):
+            self.assertEqual(screen._xrandr_output(), ("DSI-1", 0.8))
+            self.assertEqual(screen.rotation()["output"], "DSI-1")
+        with mock.patch.object(screen, "run_user", lambda *a, **k: (0, kde)), mock.patch.object(screen.shutil, "which", lambda n: n), \
+                mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}):
+            self.assertEqual((screen._det_kscreen()["value"], screen._kde_output()), (0.8, ("DSI-1", "left")))
+
+    def test_the_processors_own_sensor(self):
+        import tempfile
+        from tapdeck import sysinfo
+        with tempfile.TemporaryDirectory() as d:
+            zones = []
+            for i, (kind, t) in enumerate((("acpitz", 27800), ("x86_pkg_temp", 91000))):
+                os.makedirs(os.path.join(d, f"thermal_zone{i}"))
+                for f, v in (("type", kind), ("temp", t)):
+                    with open(os.path.join(d, f"thermal_zone{i}", f), "w") as fh:
+                        fh.write(f"{v}\n")
+                zones.append(os.path.join(d, f"thermal_zone{i}", "temp"))
+            with mock.patch.object(sysinfo.glob, "glob", lambda p: zones if "thermal" in p else []):
+                self.assertEqual(sysinfo.cpu_temp(), 91.0)
+
+    def test_two_governors_only(self):
+        from tapdeck import perf
+        with mock.patch.object(perf.shutil, "which", lambda n: None), mock.patch.object(perf, "_governor", lambda: "powersave"):
+            for there, mode in (("performance powersave", "balanced"), ("ondemand powersave performance", "power-saver")):
+                with mock.patch.object(perf, "_available", lambda: there):
+                    self.assertEqual(perf.status()["mode"], mode)
+
+
 class KaliMenuTests(unittest.TestCase):
     def test_group_and_links(self):
         import tempfile

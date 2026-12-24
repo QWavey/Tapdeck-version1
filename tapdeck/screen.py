@@ -35,17 +35,31 @@ def _xrandr_output():
     rc, out = run_user(["xrandr", "--verbose"], timeout=5)
     if rc != 0:
         return None
-    name, bright = None, None
+    found = []                                   # [how good, name, brightness]
     for line in out.splitlines():
-        m = re.match(r"^(\S+) connected", line)
-        if m and name is None:
-            name = m.group(1)
-        elif name and bright is None:
+        m = X_OUTPUT.match(line)
+        if m:
+            found.append([(m[3] is None, m[2] is None, len(found)), m[1], None])
+        elif re.match(r"\S", line):
+            found.append([(True, True, 99), "", None]) if " disconnected" in line else None
+        elif found and found[-1][2] is None:
             b = re.match(r"\s+Brightness:\s*([\d.]+)", line)
             if b:
-                bright = float(b.group(1))
-                break
-    return (name, bright if bright is not None else 1.0) if name else None
+                found[-1][2] = float(b.group(1))
+    found = [f for f in found if f[1]]
+    if not found:
+        return None
+    _, name, bright = min(found)
+    return name, bright if bright is not None else 1.0
+
+
+# "DSI-1 connected primary 640x480+0+0 …": one without a size is plugged in, but switched off
+X_OUTPUT = re.compile(r"^(\S+) connected( primary)?(?: (\d+x\d+\+\d+\+\d+))?\s*(normal|left|right|inverted)?\s*\(")
+
+
+def _kde_screen(out):
+    """What kscreen-doctor says about the screen that is on (it lists all of them)"""
+    return next((part for part in re.split(r"(?=Output:\s*\d)", out) if KDE_OUTPUT.search(part)), out)
 
 
 # "Output: 1 DP-1 enabled"; newer versions write an id behind the name and "enabled" on the next line
@@ -138,7 +152,7 @@ def _det_kscreen():
     if os.environ.get("XDG_SESSION_TYPE") != "wayland" or not shutil.which("kscreen-doctor"):
         return None
     rc, out = run_user(["kscreen-doctor", "-o"], timeout=6)
-    out = re.sub(r"\x1b\[[0-9;]*m", "", out)
+    out = _kde_screen(re.sub(r"\x1b\[[0-9;]*m", "", out))
     name = KDE_OUTPUT.search(out)
     bri = KDE_BRIGHTNESS.search(out)
     _NAME_CACHE["kscreen"] = name.group(1) if name else None
@@ -257,7 +271,7 @@ def _kde_output():
     if not shutil.which("kscreen-doctor"):
         return None
     rc, out = run_user(["kscreen-doctor", "-o"], timeout=6)
-    out = re.sub(r"\x1b\[[0-9;]*m", "", out)
+    out = _kde_screen(re.sub(r"\x1b\[[0-9;]*m", "", out))
     m = KDE_OUTPUT.search(out)
     if not m:
         return None
@@ -271,10 +285,10 @@ def rotation():
     """{"how": "xrandr"|"kscreen"|None, "output": str, "value": rotation}"""
     if _x11():
         rc, out = run_user(["xrandr", "--query"], timeout=5)
-        for line in out.splitlines() if rc == 0 else []:
-            m = re.match(r"^(\S+) connected(?: primary)?(?: \d+x\d+\+\d+\+\d+)?\s*(normal|left|right|inverted)?\s*\(", line)
-            if m:
-                return {"how": "xrandr", "output": m.group(1), "value": m.group(2) or "normal"}
+        found = [m for m in map(X_OUTPUT.match, out.splitlines() if rc == 0 else []) if m]
+        if found:
+            m = min(found, key=lambda m: (m[3] is None, m[2] is None))
+            return {"how": "xrandr", "output": m[1], "value": m[4] or "normal"}
     if _session() == "wayland":
         k = _kde_output()
         if k:

@@ -17,6 +17,14 @@ def _governor():
         return None
 
 
+def _available():
+    try:
+        with open("/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors") as fh:
+            return fh.read()
+    except OSError:
+        return "schedutil"
+
+
 UNIT = "/etc/systemd/system/tapdeck-power.service"      # sets the chosen mode again after a reboot
 
 
@@ -39,13 +47,15 @@ def status():
     if g:
         back = {v: k for k, v in GOVERNOR.items()}
         back.update({"ondemand": "balanced", "conservative": "power-saver"})
+        if g == "powersave" and not re.search(r"schedutil|ondemand", _available()):
+            back[g] = "balanced"                 # the drivers of newer PCs know only two, this is their normal one
         return {"how": "governor", "mode": back.get(g, "balanced")}
     return {"how": None, "mode": None}
 
 
 def governor_script(mode, keep=True):
     """Root script: use the CPU governor for `mode` now, and (keep) after every start."""
-    want = {"power-saver": "powersave", "balanced": "schedutil ondemand", "performance": "performance"}[mode]
+    want = {"power-saver": "powersave", "balanced": "schedutil ondemand powersave", "performance": "performance"}[mode]
     # one line that works in the unit file as well as here; $$ is systemd's way to write $
     apply = ("for p in /sys/devices/system/cpu/cpufreq/policy*; do for g in " + want + "; do "
              "grep -qw $g $p/scaling_available_governors && echo $g > $p/scaling_governor && break; done; done")

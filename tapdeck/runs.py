@@ -35,6 +35,8 @@ def secrets(spec, values):
     kept = cliform.without_secrets(spec, values)
     found = [str(x) for k, v in values.items() if k not in kept and v not in (None, "", False, [])
              for x in (v if isinstance(v, list) else [v]) if x is not True]
+    found += cliform.typed_secrets(spec, values.get(cliform.EXTRA) or "")[1]
+    found = [x for x in found if x]
     for x in list(found):                   # "name password" in one field: each word for itself, without quotes
         try:
             words = shlex.split(x)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21.2
+- Fixed: apps whose menu entry names a folder to start in did not open, and those in subfolders (Wine) were missing.
+- Fixed: Command forms: a password typed under "More arguments" is never stored or shown. A value that begins with a dash arrives.
+- Fixed: brightness and rotation with two screens use the one that is on. Another brightness control no longer leaves the screen dark.
+- Fixed: PCs: the temperature is the processor's own, and "Balanced" can be chosen with every processor driver.
+- Fixed: the free storage is what programs really get. "Check keys & sound" counts on after 12 keys.
+
 ## 1.21.1
 - Fixed: on the home page "List" the names ran into the clock, and on "Cards" the date and the battery lay on each other.
 - Fixed: phones: Tapdeck could crash when two pages followed each other quickly.

@@ -25,6 +25,31 @@ def request(spec=None, values=None, **kw):
                  "root": False, "cwd": ""}, **kw)
 
 
+class TypedSecretTests(unittest.TestCase):
+    """A password typed under "More arguments"."""
+    HELP = "Usage: get [OPTION]... URL\n\nOptions:\n  -p, --password=PASS     the password\n  -o, --output=FILE       where to\n  -v, --verbose           say more\n"
+
+    def test_never_kept_or_shown(self):
+        from tapdeck import cliform, runs
+        spec = cliform.parse_help(self.HELP, "get")
+        self.assertTrue(any(o["secret"] for o in spec["opts"]), spec["opts"])
+        for typed, rest in (("--password=hunter22 -v *.txt", "-v *.txt"), ("-v -p 'hunter 22'", "-v"), ("--password hunter22", None)):
+            values = {cliform.EXTRA: typed}
+            self.assertEqual(cliform.without_secrets(spec, values).get(cliform.EXTRA), rest, typed)
+            self.assertNotIn("hunter", cliform.shown_command("get", spec, values))
+            self.assertIn("hunter", cliform.shown_command("get", spec, values, hide=False))
+            self.assertTrue(any("hunter" in x for x in runs.secrets(spec, values)))
+        harmless = {cliform.EXTRA: "-v --output=a.txt '*.x'"}
+        self.assertEqual(cliform.without_secrets(spec, harmless), harmless)
+
+    def test_value_that_starts_with_a_dash(self):
+        from tapdeck import cliform
+        spec = cliform.parse_help("usage: t [-h] [--pattern PATTERN] host\n\noptions:\n  --pattern PATTERN  what to find\n", "t")
+        opt = next(o for o in spec["opts"] if "--pattern" in o["names"])
+        self.assertEqual(cliform._option_argv(opt, "-foo"), ["--pattern=-foo"])
+        self.assertEqual(cliform._option_argv(opt, "foo"), ["--pattern", "foo"])
+
+
 class RunTests(unittest.TestCase):
     def test_states(self):
         def ended(code, stopping=False):

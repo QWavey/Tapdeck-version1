@@ -201,6 +201,8 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         # (the sudo of the menu entry itself got lost when only its program was taken)
         if (o["root"] or (args and app.as_root)) and not cmd.startswith("sudo "):
             cmd = "sudo " + cmd
+        if app.cwd and os.path.isdir(app.cwd):
+            first = f"cd {shlex.quote(app.cwd)} && " + first
         return first + cmd
 
     def launch(self, app, args=None):

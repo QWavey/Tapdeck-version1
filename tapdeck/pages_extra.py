@@ -146,15 +146,17 @@ class MonitorPage:
             app.toast(f"Preview: fan profile {name}")
             return
         script = fan.profile_script(profile)
-        if not script:
-            app.toast("No config.txt found: fan profiles need a Raspberry Pi")
-            return
+
         def redraw():                          # back to what config.txt really says
             if self.alive():
                 for w in self.fan_box.winfo_children():
                     w.destroy()
                 self.fan_lbl = None
                 app.bg(self._fan_status, self._fan_show)
+        if not script:
+            app.toast("No config.txt found: fan profiles need a Raspberry Pi")
+            redraw()
+            return
 
         def done(rc, out):
             app.toast(f"Fan: {name} (fully after a restart)" if rc == 0 else out.strip()[-100:])
@@ -202,8 +204,9 @@ class MonitorPage:
         mf = m["used"] / m["total"] if m["total"] else 0
         c["mem"].update(f"{mf * 100:.0f} %", f"{human_bytes(m['used'])} of {human_bytes(m['total'])}", mf, _level(mf * 100, 80, 92))
         d = s["disk"]
-        df = d["used"] / d["total"] if d["total"] else 0
-        c["disk"].update(f"{df * 100:.0f} %", f"{human_bytes(d['total'] - d['used'])} free", df, _level(df * 100, 85, 95))
+        free = d.get("free", d["total"] - d["used"])
+        df = d["used"] / max(1, d["used"] + free)
+        c["disk"].update(f"{df * 100:.0f} %", f"{human_bytes(free)} free", df, _level(df * 100, 85, 95))
         text = f"Running for {human_duration(s.get('uptime'))}"
         bat = self._battery()
         if bat and bat.get("percent") is not None:
@@ -250,7 +253,7 @@ class MonitorPage:
             cv.create_rectangle(x + 4, 10, x + bw - 4, h - 22, fill=p["tile2"], outline="")
             top = (h - 22) - (h - 32) * v / 100
             cv.create_rectangle(x + 4, top, x + bw - 4, h - 22, fill=_level(v, 70, 90), outline="")
-            cv.create_text(x + bw / 2, h - 10, text=f"core {i}  {v:.0f}%", fill=p["mut"], font=self.app.f_small)
+            cv.create_text(x + bw / 2, h - 10, text=f"core {i}  {v:.0f}%" if bw > 78 else f"{v:.0f}%" if bw > 34 else "", fill=p["mut"], font=self.app.f_small)
         if s.get("load"):
             self.adv["load"].configure(text="Load over 1, 5 and 15 min: " + "  ".join(f"{v:.2f}" for v in s["load"]))
         self.adv["net"].configure(text=f"down {human_bytes(s['rx'])}/s   ·   up {human_bytes(s['tx'])}/s")
@@ -455,8 +458,12 @@ class DisplayPage:
                 from .screen import METHOD_LABELS
                 app.toast(f"{dict(METHOD_LABELS)[m]} is not available here; using {st['mode'] or 'none'}")
             self.render()
+        before = self.bri["mode"]
+
         def look():
             st = scr.status(m)
+            if before in ("xrandr", "soft") and st["mode"] != before:      # what it darkened would stay dark
+                scr.set_level(before, 1.0)
             if st["mode"] != "own" and app.s["dim"] < 1:         # another way from now on: ours must not stay on top of it
                 scr.set_level("own", 1.0)
                 app.root.after(0, lambda: app.s.set("dim", 1.0))

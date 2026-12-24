@@ -14,8 +14,25 @@ def _read(path):
         return None
 
 
+_sensors = {}                    # which files are there -> those to ask, the best one first
+
+
+def _temp_files():
+    """The processor's own sensor first. (On a PC the first zone is often one on the mainboard, which stays cool.)"""
+    zones = tuple(sorted(glob.glob("/sys/class/thermal/thermal_zone*/temp")))
+    if zones not in _sensors:
+        def rank(z):
+            kind = (_read(os.path.join(os.path.dirname(z), "type")) or "").lower()
+            return 0 if kind == "x86_pkg_temp" or "cpu" in kind else 2
+        chips = [os.path.join(h, "temp1_input") for h in sorted(glob.glob("/sys/class/hwmon/hwmon*"))
+                 if _read(os.path.join(h, "name")) in ("coretemp", "k10temp", "zenpower")]
+        _sensors.clear()
+        _sensors[zones] = [f for _, _, f in sorted([(rank(z), i, z) for i, z in enumerate(zones)] + [(1, i, c) for i, c in enumerate(chips)])]
+    return _sensors[zones]
+
+
 def cpu_temp():
-    for zone in sorted(glob.glob("/sys/class/thermal/thermal_zone*/temp")):
+    for zone in _temp_files():
         v = _read(zone)
         if v and v.lstrip("-").isdigit():
             return int(v) / 1000.0

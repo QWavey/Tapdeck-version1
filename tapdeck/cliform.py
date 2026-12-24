@@ -428,6 +428,8 @@ def _kind(name, meta, help_, choices):
         return "text"
     if re.fullmatch(r"[\w-]+\.[a-z]{1,4}", meta):
         return "file"
+    if "host" in words or re.search(r"\w:\w", meta):
+        return "text"                            # host:port
     if last in _NUMBER or words[:1] in (["max"], ["integer"], ["float"]) or (len(words) == 1 and re.fullmatch(r"n\d?", last)):
         return "number"
     if last in ("string", "value", "arg", ""):
@@ -1063,7 +1065,8 @@ def _assemble(name, sub, ways, opts, subs, arghelp, examples, terms):
             a["choices"] = a["choices"] or _told_choices("", h)
             kind = _kind("", a["name"], h, a["choices"])
             a["kind"] = a["kind"] if kind == "text" else kind       # (text, or several words)
-            two = len(u.args) > 1 and re.fullmatch(r"(?:dest|destination|target|dst|link_name)s?", a["name"], re.I)
+            from_ = any(re.match(r"source|src|file|path|target|link|dir", b["name"], re.I) for b in u.args if b is not a)        # (ssh's destination is a computer)
+            two = from_ and re.fullmatch(r"(?:dest|destination|target|dst|link_name)s?", a["name"], re.I)
             if a["kind"] == "text" and (two or re.fullmatch(r"(?:source|src)s?", a["name"], re.I)):
                 a["kind"] = "file"
             if re.fullmatch(r"command|cmd|expression|remote.command", a["name"], re.I) and not a["choices"]:
@@ -1234,7 +1237,7 @@ def _option_argv(o, v):
             out.append(long or names[0])
         elif o["kind"] == "words":
             out += [names[0]] + _split(one, home=not o["secret"]) + o["tail"]
-        elif o["maybe"] or (one.startswith("-") and one != "-" and long and o["sep"] == "="):
+        elif o["maybe"] or (one.startswith("-") and one != "-" and long):
             # only glued on is it surely the value and not the next argument
             name = long or names[0]
             out.append(name + ("=" if name.startswith("--") or o["sep"] == "=" else "") + one)
@@ -1313,17 +1316,44 @@ def shown_command(tool, spec, values, hide=True, sub=()):
     if hide and spec:
         secret = [o["id"] for o in spec["opts"] if o["secret"]] + \
             [a["id"] for u in spec["usages"] for a in u["args"] if a.get("secret")]
-        vals.update({k: "•••" for k in secret if _filled(vals.get(k))})
-    extra = typed_line(vals.pop(EXTRA, None) or "")      # (always the last words)
-    line = shlex.join([tool] + list(spec["sub"] if spec else sub) + (build(spec, vals) if spec else [])).replace("'•••'", "•••")
+        vals.update({k: "•••" for k in secret if _filled(vals.get(k)) and vals[k] is not True})
+    extra = vals.pop(EXTRA, None) or ""                  # (always the last words)
+    extra = typed_line(typed_secrets(spec, extra, "•••")[0] if hide else extra)
+    # bash has its own kill, time, printf …: the form was made from the program
+    line = shlex.join([shutil.which(tool) or tool if tool in _BASH_TOO else tool] + list(spec["sub"] if spec else sub) + (build(spec, vals) if spec else [])).replace("'•••'", "•••")
     return f"{line} {extra}" if extra else line
+
+
+_BASH_TOO = {"kill", "time", "printf", "echo", "test", "pwd", "true", "false", "["}
+
+
+def typed_secrets(spec, text, instead=None):
+    """(the line typed under "More arguments" without its passwords, the passwords). instead: what stands in their place; None: the option goes, too."""
+    names = {n for o in spec["opts"] if o["secret"] for n in o["names"]} if spec else set()
+    out, found, words = [], [], re.findall(r"""(?:[^\s"']|"[^"]*"|'[^']*'|["'])+""", str(text))
+    bare = lambda w: w.strip("\"'")  # noqa: E731
+    while words:
+        w = words.pop(0)
+        name, eq, value = w.partition("=")
+        if name not in names or not (eq or words and not words[0].startswith("-")):
+            out.append(w)
+            continue
+        found.append(bare(value if eq else words.pop(0)))
+        if instead is not None:
+            out.append(name + (eq or " ") + instead)
+    return (" ".join(out), found) if found else (text, [])
 
 
 def without_secrets(spec, values):
     """What may be written to the settings file: everything but passwords and tokens."""
     secret = {o["id"] for o in spec["opts"] if o["secret"]} | \
         {a["id"] for u in spec["usages"] for a in u["args"] if a.get("secret")} if spec else set()
-    return {k: v for k, v in values.items() if k not in secret and _filled(v)}
+    kept = {k: v for k, v in values.items() if k not in secret and _filled(v)}
+    if kept.get(EXTRA):
+        kept[EXTRA] = typed_secrets(spec, kept[EXTRA])[0]
+        if not _filled(kept[EXTRA]):
+            del kept[EXTRA]
+    return kept
 
 
 # ---------------------------------------------------------------- programs, and remembering the result

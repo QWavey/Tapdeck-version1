@@ -37,7 +37,7 @@ class DiagPage:
         self.token = object()
         app._page_token = self.token
         body = app.body
-        self.keys = []
+        self.keys, self.count = [], 0
         tk.Label(body, text="If you have connected a keyboard, type on it now. Every key shows up here:"
                  if app.phone else "Type on the keyboard now. Every key Tapdeck receives shows up here:", bg=p["bg"],
                  fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", padx=12, pady=(4, 0))
@@ -87,6 +87,7 @@ class DiagPage:
             self.app.root.after_idle(self.app.back)      # (every key is shown here: twice Esc leads out)
             return "break"
         self.keys = (self.keys + [e.keysym])[-12:]
+        self.count += 1
         self._draw()
         return "break"
 
@@ -95,7 +96,10 @@ class DiagPage:
         c.delete("all")
         c.create_text(10, 24, anchor="w", text=" ".join(self.keys) or "(no keys yet)",
                       fill=self.app.pal["fg" if self.keys else "mut"],
-                      font=self.app.f_bold)
+                      font=self.app.f_bold, tags="keys")
+        if c.bbox("keys")[2] > c.winfo_width() - 10:        # the newest ones count
+            c.itemconfigure("keys", anchor="e")
+            c.coords("keys", c.winfo_width() - 10, 24)
 
     def _tick(self):
         app = self.app
@@ -105,7 +109,7 @@ class DiagPage:
             focus = app.root.focus_get()
         except (tk.TclError, KeyError):
             focus = "?"
-        lines = [f"Keys received: {len(self.keys)}" + ("  ← if this stays 0 while you type, the desktop has "
+        lines = [f"Keys received: {self.count}" + ("  ← if this stays 0 while you type, the desktop has "
                                                          "the keyboard, not Tapdeck" if not self.keys and not app.phone else ""),
                  "Keyboard goes to: " + ("this page" if focus is self.pad else "the desktop, not Tapdeck" if focus is None
                                          else "another part of Tapdeck"),
