@@ -571,6 +571,8 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
          ("forms",)),
         ("results output runs history finished", "Results", "what your command forms printed", "doc", "forms", ("results",)),
         ("scripts script own bash shell", "My scripts", "your own scripts, by touch", "code", "forms", ("scripts",)),
+        ("home page launcher theme wallpaper cards list folders dots tiles background", "Home page", "Look & feel: five to choose from", "home", "go",
+         ("sys_look",)),
         ("theme colour color dark light accent font text size tiles", "Look & feel", "theme, colours, tiles", "palette", "go", ("sys_look",)),
         ("terminal konsole xterm shell", "Terminal settings", "which terminal", "term", "go", ("sys_term",)),
         ("reboot restart shutdown power off lock logout log out", "Power", "reboot, shut down, lock", "power", "go", ("sys_power",)),

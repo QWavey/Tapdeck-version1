@@ -27,6 +27,8 @@ New users get a short **setup wizard**: look (theme, accent), tap sounds, the de
 - **Folders**: every group of apps is a folder on milky glass.
 - **Dots**: black, a clock made of dots, round grey keys, your accent colour only where it counts.
 
+![Cards, List, Folders and Dots on a phone](docs/launchers.png)
+
 On the four new ones, **swipe up** for all apps and **down** for the quick settings; **Wallpaper** (Look & feel) takes one of your pictures. They show your favourites first: hold an app, **First on the home page**. On an upright phone they have a dock instead of the bottom bar.
 
 ### Simple first, Advanced when you need it

@@ -310,7 +310,7 @@ class Launcher:
         a, m, gap = self.app, 16, 12
         cols = 2 if self.tall else 4
         cw = (self.w - 2 * m - (cols - 1) * gap) // cols
-        fill = (a.pal["tile"], .88)
+        fill = ("#1b1c1f", .88)                 # (dark in every theme: the letters on it are white)
         docked = self.tall
         bottom = self.dock_bar(20, fill=("#000000", .45)) - 14 if docked else self.h - 8
         row_h = 62 + 6 + 2 * a.root.tk.call("font", "metrics", a.f_small, "-linespace") + 8
@@ -354,7 +354,7 @@ class Launcher:
         self.text(16, 38, st.get("ip") or "not connected", 14, fill="#5fd38a" if on else self.soft, on=c)
         k = min(48, h - 68)
         if k > 16:
-            draw_icon(c, "wifi", 16, h - k - 12, k, self.app.pal["ink"] if on else self.soft)
+            draw_icon(c, "wifi", 16, h - k - 12, k, self.app.pal["acc"] if on else self.soft)
 
     def _p_heat(self, c, w, h, lit):
         temp, past = self.app.status.get("temp"), self.app.temps
@@ -374,7 +374,7 @@ class Launcher:
         job = a.update_job
         running = job and job.state == "running"
         self.text(16, 14, "Updates", 14, fill=self.soft, on=c)
-        self.text(16, 34, f"{int(job.progress * 100)} %" if running else str(n) if n else "?" if unknown else "None", 25, "bold", fill=a.pal["ink"] if n or running else self.white, on=c)
+        self.text(16, 34, f"{int(job.progress * 100)} %" if running else str(n) if n else "?" if unknown else "None", 25, "bold", fill=a.pal["acc"] if n or running else self.white, on=c)
         if h > 92:
             self.text(16, h - 14, "installing" if running else "ready to install" if n else "not checked yet" if unknown else "all up to date", 14, anchor="sw", fill=self.soft, on=c)
 
@@ -424,7 +424,7 @@ class Launcher:
             hit = [z for z in a.apps if (z.name[:1].upper() if z.name[:1].isalpha() else "#") == self.at]
             items = [Entry(a, z.name, z.icon, lambda z=z: a.open_app(z), z) for z in hit[:n]]
         self.bg.itemconfigure(self.big[0], text=self.at if self.at else time.strftime("%H\n%M" if self.tall else "%H:%M"),
-                              fill=a.pal["ink"] if self.at else self.white)
+                              fill=a.pal["acc"] if self.at else self.white)
         self.rows = [self._name(e, x, y + i * step, w, step - 6) for i, e in enumerate(items)]
 
     def _name(self, e, x, y, w, h):
@@ -444,7 +444,7 @@ class Launcher:
                 c.create_text(k / 2, ch / 2, text=e.label[:1].upper(), fill=self.white, font=self.font(18, "bold"))
             else:
                 draw_icon(c, e.icon, k / 2 - 11, ch / 2 - 11, 22, self.app.pal["on_acc"] if lit else self.white)
-            c.create_text(k + 16, ch / 2, text=clip_text(c, e.label, f, cw - k - 18), anchor="w", fill=self.app.pal["ink"] if lit else self.white, font=f)
+            c.create_text(k + 16, ch / 2, text=clip_text(c, e.label, f, cw - k - 18), anchor="w", fill=self.app.pal["acc"] if lit else self.white, font=f)
         g = Glass(self, round(x), round(y), round(w), round(h), paint, e.command, fill=("#ffffff", 0), title=e.label, on_long=e.held if e.item else None)
         if e.item:
             self.app.icons.show(g, e.icon, 26, lambda pic: (keep.update(app=pic), g.redraw()))
@@ -467,7 +467,7 @@ class Launcher:
                 rail.create_image(0, 0, image=self.keep["rail"], anchor="nw")
             for i, l in enumerate(self.letters):
                 on = l == self.at
-                rail.create_text(w / 2 + 4, top + (i + .5) * step, text=l, fill=self.app.pal["ink"] if on else self.white,
+                rail.create_text(w / 2 + 4, top + (i + .5) * step, text=l, fill=self.app.pal["acc"] if on else self.white,
                                  font=self.font(24 if on else min(15, step * .8), *(["bold"] if on else [])))
 
         def slide(e, new=False):
@@ -641,7 +641,7 @@ class Launcher:
         st = self.app.status
         bat, temp = st.get("battery"), st.get("temp")
         big, small = (f"{bat}", "battery %") if bat is not None else ("–" if temp is None else f"{temp:.0f}", "°C")
-        self.text(w / 2, h * .43, big, h * .27, "bold", anchor="center", fill=self.app.pal["ink"], on=c)
+        self.text(w / 2, h * .43, big, h * .27, "bold", anchor="center", fill=self.app.pal["acc"], on=c)
         self.text(w / 2, h * .68, small, 14, anchor="center", fill="#a6a9ae", on=c)
 
     def _p_wifi(self, c, w, h, lit):
@@ -669,7 +669,7 @@ class Launcher:
                 for i in range(35):
                     a, b = (n * 6 + i % 5) * (r + 3), i // 5 * (r + 3)
                     on = DOTS[ch][i] == "1"
-                    d.ellipse((a * q, b * q, (a + r) * q, (b + r) * q), fill=(p["ink"] if ch == ":" else "#ffffff") if on else "#202125")
+                    d.ellipse((a * q, b * q, (a + r) * q, (b + r) * q), fill=(p["acc"] if ch == ":" else "#ffffff") if on else "#202125")
             self.keep["dots"] = photo(self.app, img.resize((round(w * z), round(h * z)), Image.LANCZOS))
             c.create_image(x0, y0, image=self.keep["dots"], anchor="nw", tags="dots")
             return
@@ -677,7 +677,7 @@ class Launcher:
             for i in range(35):
                 a, b = x + i % 5 * (r + 3), y0 + i // 5 * (r + 3)
                 on = DOTS[ch][i] == "1"
-                c.create_oval(a, b, a + r, b + r, fill=(p["ink"] if ch == ":" else "#ffffff") if on else "#202125", outline="", tags="dots")
+                c.create_oval(a, b, a + r, b + r, fill=(p["acc"] if ch == ":" else "#ffffff") if on else "#202125", outline="", tags="dots")
             x += 6 * (r + 3)
 
     # ------------------------------------------------------------ what changes
