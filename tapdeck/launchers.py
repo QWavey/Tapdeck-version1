@@ -193,7 +193,18 @@ class Launcher:
     # ------------------------------------------------------------ the ground
     def _fit(self, e):
         if not self.frozen and e.widget is self.frame and e.width > 100 and e.height > 100 and (e.width, e.height) != self.size:
-            self._build(e.width, e.height)
+            # not right now: Tk is in the middle of laying out this very frame. Building the page lets waiting work run, that may be
+            # a change to another page, and then Tk went on with a frame that was gone (the whole program crashed)
+            if self._later:
+                self.app.root.after_cancel(self._later)
+            self._later = self.app.root.after(1, self._now, e.width, e.height)
+
+    _later = None
+
+    def _now(self, w, h):
+        self._later = None
+        if not self.frozen and self.frame.winfo_exists() and (w, h) != self.size:
+            self._build(w, h)
 
     def _build(self, w, h):
         self.size = w, h

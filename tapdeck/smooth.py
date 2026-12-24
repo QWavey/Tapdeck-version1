@@ -47,8 +47,9 @@ def part(widget, how="XCompositeRedirectSubwindows"):
     """The parts of this one keep their pictures too (the frame the pages lie in, what is scrolled)"""
     x, comp, d = widget._root()._smooth
     window = widget.winfo_id()
+    if not widget.winfo_ismapped():
+        known(widget._root())                    # (no "update idletasks": this also runs while Tk is laying out, see launchers._fit)
     x.XSync(ctypes.c_void_p(d.value), 0)
-    widget.tk.call("update", "idletasks") if not widget.winfo_ismapped() else None
     getattr(comp, how)(d, ctypes.c_ulong(window), AUTOMATIC)
     x.XFlush(d)
 

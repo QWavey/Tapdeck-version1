@@ -281,7 +281,7 @@ class Gestures:
             dt = max(1, e.time - self.t_last)
             self.vel = 0.7 * self.vel + 0.3 * (dy / dt)
             if self.sheeting:
-                if self.sheet is not None:
+                if self.sheet is not None and self.sheet.winfo_exists():           # (another page may have closed it under the finger)
                     self.sheet.sheet_drag(dy_total + DRAG_SLOP)
             elif self.area:
                 self.area.scroll_by(-dy)
