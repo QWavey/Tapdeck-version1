@@ -1,6 +1,8 @@
 """On a developer's Windows PC the tests stay out of the way: their windows open on a desktop of their own that
 nobody sees (they take no focus), and they make no sound. (TAPDECK_SHOW_TESTS=1 shows them.)"""
+import faulthandler
 import os
+import sys
 
 
 def _quiet():
@@ -43,3 +45,8 @@ def press(widget, *keys):
         widget.event_generate(f"<KeyPress-{key}>")
         if widget.winfo_exists():
             widget.event_generate(f"<KeyRelease-{key}>")
+
+
+# a part that is still at work after so long says where (it goes on: a slow computer is no error)
+if sys.__stderr__ is not None:
+    faulthandler.dump_traceback_later(float(os.environ.get("TAPDECK_TESTS_STUCK", 150)), file=sys.__stderr__)
