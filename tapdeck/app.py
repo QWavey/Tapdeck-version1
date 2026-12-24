@@ -563,6 +563,9 @@ class Tapdeck(MainPages):
 
     def _nav_again(self):
         if self.stack and self.nav.winfo_exists() and self.bare(self.stack[-1][0]) == bool(self.nav.winfo_manager()):
+            if self.overlay is not None or self.cover.open():
+                self.root.after(500, self._nav_again)      # (a question or the wizard is open: it must not close by itself)
+                return
             self.show_nav(not self.bare(self.stack[-1][0]))
             self.refresh()
 
@@ -587,7 +590,7 @@ class Tapdeck(MainPages):
             return
         here = {"home": "home", "search": "search", "terminal": "term", "system": "sys"}.get(self.stack[-1][0])
         if rim:
-            if self.overlay is not None or here != "home":           # (the vibration comes from the system there, with its arrow)
+            if self.overlay is not None or here != "home" or getattr(self.current_page, "at", None):           # (the vibration comes from the system there, with its arrow)
                 self.back()
             return
         if self.overlay is not None:
@@ -1184,9 +1187,16 @@ class Tapdeck(MainPages):
         self._keys_back()
         self.repaint()
 
+    def hands_free(self):
+        """Something opens over the page: an icon that is being carried goes back to its place."""
+        page = getattr(self, "current_page", None)
+        if hasattr(page, "let_go"):
+            page.let_go()
+
     def open_layer(self):
         """A floating window over the open quick panel (which stays visible) or over the page.
         A tap next to it closes it. Returns the empty frame; the caller fills and places it."""
+        self.hands_free()
         under = self.overlay if hasattr(self.overlay, "hide") else None
         if under is None:
             self.close_overlay(animate=False)

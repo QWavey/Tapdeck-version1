@@ -22,6 +22,9 @@ except ImportError:
     Image = None
 
 NAMES = [("tiles", "Tiles"), ("cards", "Cards"), ("thumb", "List"), ("glass", "Folders"), ("dots", "Dots")]
+WORDS = {"tiles": "Tapdeck's big square tiles", "cards": "Clock, Wi-Fi, terminal and heat at a glance, then your apps",
+         "thumb": "A big clock, large names, letters at the edge for the thumb", "glass": "Every group of apps is a folder on milky glass",
+         "dots": "Black, with a clock made of dots and round grey keys"}
 # background colour, then spots of light: x, y, width, height (parts of the screen), colour
 WALLS = {"cards": ("#101113", [(.85, .12, 1.5, .9, "#5a4712"), (.1, 1.0, 1.2, .6, "#23262d")]),
          "thumb": ("#081418", [(.95, .08, 1.9, 1.1, "#1f6f6b"), (.0, 1.0, 1.4, .8, "#0f2f3a")]),
@@ -309,8 +312,26 @@ class Launcher:
         """Hold it, then drag it to its place. Held without moving: its menu."""
         self.spots.append((entry.key, cell))
         cell.on_long = lambda: self.lift(cell, entry)
+        cell.bind("<ButtonPress-1>", self.let_go, add="+")
         cell.bind("<B1-Motion>", lambda e: self.carry(cell, e), add="+")
         cell.bind("<ButtonRelease-1>", lambda e: self.drop(cell, entry, e), add="+")
+
+    def let_go(self, e=None):
+        """Something else took the finger while an icon was in it (the power button's window): back to its place."""
+        up, self.lifted = self.lifted, None
+        if up and up["cell"].winfo_exists():
+            up["cell"].kb_focus = False
+            up["cell"].place_configure(x=up["cell"].box[0], y=up["cell"].box[1])
+            up["cell"].redraw()
+
+    def on_back(self):
+        """Back, a swipe from the edge, Esc: from a letter to the favourites."""
+        if self.kind != "thumb" or self.folder is not None or self.at is None:
+            return False
+        self.at = None
+        self._names()
+        self.show_rail()
+        return True
 
     def lift(self, cell, entry):
         g = Pressable.gestures
@@ -333,9 +354,11 @@ class Launcher:
         up["moved"] = up["moved"] or abs(dx) + abs(dy) > 14
         if up["moved"]:
             x, y, w, h = cell.box
-            cell.place_configure(x=max(0, min(self.w - w, x + dx)), y=max(0, min(self.h - h, y + dy)))
+            up["at"] = max(0, min(self.w - w, x + dx)), max(0, min(self.h - h, y + dy))
+            cell.place_configure(x=up["at"][0], y=up["at"][1])
 
     def drop(self, cell, entry, e):
+        self.carry(cell, e)                      # (the last step of the finger)
         up, self.lifted = self.lifted, None
         if not up or up["cell"] is not cell:
             return
@@ -344,7 +367,7 @@ class Launcher:
         if not up["moved"]:
             self.app.root.after_idle(entry.held)
             return
-        x, y = cell.winfo_x() + cell.box[2] / 2, cell.winfo_y() + cell.box[3] / 2
+        x, y = up["at"][0] + cell.box[2] / 2, up["at"][1] + cell.box[3] / 2
         keys = [k for k, _ in self.spots]
         far = [(c.box[0] + c.box[2] / 2 - x) ** 2 + (c.box[1] + c.box[3] / 2 - y) ** 2 for _, c in self.spots]
         old, new = keys.index(entry.key), far.index(min(far))
@@ -467,7 +490,7 @@ class Launcher:
         px = min(self.w * .23, self.h * .12) if self.tall else self.h * .24
         self.big = [self.text(28, 34 if self.tall else 26, "", px, tags="time"),
                     self.text(30, 0, "", 16, fill=self.soft)]
-        self.letters = sorted({(x.name[:1].upper() if x.name[:1].isalpha() else "#") for x in a.apps})
+        self.letters = sorted({a.letter_of(x) for x in a.apps})
         # the letter under the thumb, None: the favourites. (Back from an app: the one you left it at)
         self.at = a.thumb_at if a.came_from and a.thumb_at in self.letters else None
         self.names = tk.Frame(self.frame, width=1, height=1, bg=self.mean)
@@ -491,10 +514,10 @@ class Launcher:
         if self.at is None:
             items = self.entries(min(n, 9))
         else:
-            hit = [z for z in a.apps if (z.name[:1].upper() if z.name[:1].isalpha() else "#") == self.at]
+            hit = [z for z in a.apps if a.letter_of(z) == self.at]
             items = [Entry(a, z.name, z.icon, lambda z=z: a.open_app(z), z) for z in hit[:n if len(hit) <= n else n - 1]]
             if len(hit) > n:
-                items.append(Entry(a, f"{len(hit) - n + 1} more", "az", lambda: a.go("all")))
+                items.append(Entry(a, f"{len(hit) - n + 1} more", "az", lambda l=self.at: a.go("all", letter=l)))
         a.thumb_at = self.at
         self.bg.itemconfigure(self.big[0], text=self.at if self.at else time.strftime("%H\n%M" if self.tall else "%H:%M"),
                               fill=a.pal["acc"] if self.at else self.white)
@@ -826,10 +849,14 @@ class AppCell(Pressable):
                          fill=p["fg"], font=self.app.f_small)
 
 
+def wide_enough(app):
+    return app.stage.winfo_width() >= 380
+
+
 def all_apps(app, kind):
     """All apps of the launcher themes: icons side by side; in "cards" every group on a card of its own."""
     p = app.pal
-    app.header("All apps", f"{len(app.apps)}")
+    app.header("All apps", "hold one: home page" if wide_enough(app) else str(len(app.apps)))
     f = app.scroll().inner
     wide = app.stage.winfo_width()
     cols = max(3, (wide - 24) // 98)
@@ -925,20 +952,32 @@ class LauncherMixin:
     def home_acts(self, key):
         """What the menus offer for an icon of the launcher themes' home pages."""
         on = self.stack and self.stack[-1][0] == "home"
-        acts = [("First on the home page", "normal", lambda: self._first(key))]
+        acts = [("First in Favourites" if self.launcher() == "glass" else "First on the home page", "normal", lambda: self._first(key))]
         if on:
             acts.append(("Not on the home page", "normal", lambda: self._off(key)))
-            if self.s["home_icons"] or self.s["home_off"]:
-                acts.append(("Usual order", "normal", lambda: (self.s.set("home_icons", []), self.s.set("home_off", []), self.refresh())))
+            if self.launcher() == "glass":
+                acts.pop()
+            elif self.s["home_icons"] or self.s["home_off"]:
+                acts.append(("Usual icons and order", "normal", lambda: (self.s.set("home_icons", []), self.s.set("home_off", []), self.refresh())))
         return acts
 
     def _first(self, key):
         self.s.set("home_off", [k for k in self.s["home_off"] if k != key])
-        if key.startswith("app:") and key[4:] not in self.s["favourites"]:
-            self.s.set("favourites", self.s["favourites"] + [key[4:]])
+        if key.startswith("app:"):
+            self.s.set("favourites", [key[4:]] + [i for i in self.s["favourites"] if i != key[4:]])
         self.s.set("home_icons", [key] + [k for k in self.s["home_icons"] if k != key])
         self.toast("It comes first now")
         self.refresh()
+
+    def _to_home(self, key):
+        """A new favourite: there is a place for it on the home page, also when you arranged the icons."""
+        self.s.set("home_off", [k for k in self.s["home_off"] if k != key])
+        if self.s["home_icons"]:
+            self.s.set("home_icons", [key] + [k for k in self.s["home_icons"] if k != key])
+
+    @staticmethod
+    def letter_of(app):
+        return app.name[:1].upper() if app.name[:1].isalpha() else "#"
 
     def _off(self, key):
         self.s.set("home_icons", [k for k in self.s["home_icons"] if k != key])
@@ -960,7 +999,7 @@ class LauncherMixin:
                 self.go(page, push=False, direction=-1, **kw)
                 if path and os.path.isfile(path):
                     self.set_wallpaper(path)
-            self.go("files", path=self._pictures(), pick={"title": "Wallpaper", "want": "file", "done": done, "type": False})
+            self.go("files", path=self._pictures(), pick={"title": "Wallpaper", "want": "picture", "done": done, "type": False})
         self.sheet("Wallpaper", "your picture" if self.s["wallpaper"] else "the theme's own",
                    [("Choose a picture", "primary", pick)] + ([("The theme's own", "normal", own)] if self.s["wallpaper"] else []))
 

@@ -186,6 +186,7 @@ class Cover:
             app.bg(lambda: app.windows.activate(there))
 
     def _frame(self, bg):
+        self.app.hands_free()
         f = tk.Frame(self.root, bg=bg)
         f.place(relx=0, rely=0, relwidth=1, relheight=1)
         tk.Misc.tkraise(f)

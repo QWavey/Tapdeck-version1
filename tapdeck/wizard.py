@@ -32,7 +32,7 @@ def run(app, i=0):
                                                   "over Tapdeck: keep it or turn it off?"),
         "startup": ("power", "Startup", "You still log in with user and password."),
         "done": ("star", "All set", "Drag down from the top" + ("" if app.phone else " (or press ↑ on the top row)") +
-                 " for quick settings. Hold an app to favourite it." + (
+                 " for quick settings. " + ("Swipe up for all apps. " if app.launcher() else "") + "Hold an app to favourite it." + (
                      " In other programs, the small button at the right edge " + (
                          "opens the keyboard. The house on it leads back here." if app.float_keys.wanted() and
                          app.float_keys.available() else "leads back here.") if app.ptos else
@@ -65,6 +65,8 @@ def run(app, i=0):
             run(app, i)
         tk.Label(body, text="Home page", bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w").pack(fill="x", pady=(8, 3))
         Segmented(body, p, launchers.NAMES, app.s["launcher"], home, font=app.f_small, height=46).pack(fill="x")
+        tk.Label(body, text=launchers.WORDS[app.s["launcher"]], bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
+                 wraplength=app.wrap(540)).pack(fill="x", pady=(4, 0))
     elif key == "sound":
         def pick(v):
             app.s.set("tap_sound", v)

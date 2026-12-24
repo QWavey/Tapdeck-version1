@@ -125,6 +125,7 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         added = app.id not in self.s["favourites"]
         if added:
             favs.append(app.id)
+            self._to_home("app:" + app.id)
         self.s.set("favourites", favs)
         if not quiet:
             self.toast(f"{app.name} {'added to' if added else 'removed from'} favourites")
@@ -457,10 +458,15 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
             for a in recent:
                 self.app_row(f, a)
 
-    def page_all(self):
-        if self.launcher() and self.launcher() != "thumb":
+    def page_all(self, letter=None):
+        if self.launcher() and self.launcher() != "thumb" and not letter:
             from .launchers import all_apps
             all_apps(self, self.launcher())
+            return
+        if letter:                               # from the letters of the thumb list, which had no room for all
+            some = [a for a in self.apps if self.letter_of(a) == letter]
+            self.header(f"Apps with {letter}", str(len(some)))
+            self.letter_rows(self.scroll().inner, some)
             return
         self.header("All apps", f"{len(self.apps)} · A–Z")
         self.letter_rows(self.scroll().inner, self.apps)
@@ -1166,8 +1172,9 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
     def _set_launcher(self, kind):
         self.s.set("launcher", kind)
         self.home()                              # (seen at once; Look & feel is one tap away)
-        self.toast({"tiles": "Tapdeck's big tiles", "cards": "Swipe up: all apps · down: quick settings", "thumb": "Slide along the letters at the edge",
-                    "glass": "Tap a folder to open it", "dots": "Swipe up: all apps · down: quick settings"}[kind])
+        self.toast({"tiles": "Tapdeck's big tiles", "cards": "Swipe up: all apps · down: quick settings · hold an icon to move it",
+                    "thumb": "Slide along the letters · up: all apps · down: quick settings", "glass": "Tap a folder · up: all apps · down: quick settings",
+                    "dots": "Swipe up: all apps · down: quick settings · hold an icon to move it"}[kind])
 
     def page_sys_look(self):
         self.header("Look & feel")
@@ -1184,10 +1191,9 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         from .launchers import NAMES
         self._section(f, "Home page")
         Segmented(f, p, NAMES, self.s["launcher"], self._set_launcher, font=self.f_bold).pack(fill="x")
-        if self.launcher():
-            Row(f, p, "Wallpaper", "one of your pictures, or the theme's own", icon="image", font=self.f_bold, small=self.f_small,
-                command=self.pick_wallpaper, height=60, width=500).pack(fill="x", pady=(6, 0))
-        else:
+        Row(f, p, "Wallpaper", "one of your pictures, or the theme's own" if self.launcher() else "for Cards, List, Folders and Dots", icon="image",
+            font=self.f_bold, small=self.f_small, command=self.pick_wallpaper, height=60, width=500).pack(fill="x", pady=(6, 0))
+        if not self.launcher():
             self._section(f, "Home tiles per row")
             Segmented(f, p, [(2, "2 · huge"), (3, "3 · big"), (4, "4 · more")], self.s["columns"],
                       lambda v: self._set("columns", v), font=self.f_bold).pack(fill="x")

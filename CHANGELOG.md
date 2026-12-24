@@ -1,7 +1,7 @@
 # Changelog
 
 ## 1.16.1
-- Added: move the icons of the new home pages: hold one and drag it to its place. Held without moving, it opens its menu (first, away, usual order).
+- Added: move the icons of Cards, List and Dots: hold one and drag it to its place. Held without moving, it opens its menu (first, away, usual icons and order).
 - Improved: on the new home pages the quick settings follow your finger wherever you pull down. On phones all apps rise from below and go down there again.
 
 ## 1.16.0

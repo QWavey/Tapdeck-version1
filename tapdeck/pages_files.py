@@ -102,12 +102,14 @@ class FilesPage:
         acts = [("This folder", lambda: pick["done"](self.path), pick["want"] == "folder"), ("New name…", self._pick_new, False)]
         if pick["type"]:
             acts.append(("Type it…", lambda: pick["done"](None, True), False))
+        if pick["want"] == "picture":
+            acts = []                            # a folder or a new file is no picture
         acts.append(("Cancel", lambda: pick["done"](None), False))
         for i, (label, fn, main) in enumerate(acts):
             Button(bar, p, label, command=fn, kind="primary" if main else "normal", font=app.f_small, height=44,
                    width=100).pack(side="left", expand=True, fill="x", padx=(0 if i == 0 else 4, 0))
         tk.Label(app.body, text=f"Choose for “{pick['title']}”" + (": open a folder, then tap This folder" if
-                 pick["want"] == "folder" else ": tap a file, or This folder"), bg=p["bg"], fg=p["ink"], font=app.f_small,
+                 pick["want"] == "folder" else ": tap a picture" if pick["want"] == "picture" else ": tap a file, or This folder"), bg=p["bg"], fg=p["ink"], font=app.f_small,
                  anchor="w").pack(fill="x", padx=14)
 
     def _take(self, e):

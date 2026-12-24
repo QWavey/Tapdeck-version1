@@ -663,6 +663,8 @@ def panel(app):
     try:
         if q is not None and q.winfo_exists() and q.pal is app.pal and q.shape == (app.launcher(), app.tall()):
             return q
+        if q is not None and q.winfo_exists():
+            q.destroy()                 # (or the arrow keys still find its buttons, out of sight above the window)
     except tk.TclError:
         pass
     app._quick = QuickPanel(app)

@@ -225,6 +225,64 @@ class LauncherTests(unittest.TestCase):
         self.assertIsNotNone(a.overlay, "held and let go: its menu")
         a.close_overlay(animate=False)
 
+    def test_an_icon_in_the_hand_goes_back(self):
+        """The power button's window opens while it is carried: the finger's release never arrives."""
+        a = self.app
+        page = self.home("cards")
+        a.close_overlay(animate=False)
+        key, cell = page.spots[0]
+        page.lift(cell, None)
+        page.carry(cell, type("E", (), {"x_root": 0, "y_root": 0})())
+        page.carry(cell, type("E", (), {"x_root": 150, "y_root": 40})())
+        self.pump(0.1)
+        self.assertNotEqual((cell.winfo_x(), cell.winfo_y()), cell.box[:2])
+        a.cover.show_prompt()
+        a.cover.close_prompt()
+        self.pump(0.1)
+        self.assertEqual((cell.winfo_x(), cell.winfo_y(), cell.kb_focus, page.lifted), (*cell.box[:2], False, None))
+
+    def test_back_from_a_letter(self):
+        a = self.app
+        page = self.home("thumb")
+        a.close_overlay(animate=False)
+        page.at = page.letters[0]
+        page._names()
+        a.turn_page(1, True)
+        self.assertIsNone(page.at)
+        self.assertIs(a.current_page, page)
+        self.assertIn("Files", [r.title for r in page.rows])
+
+    def test_new_favourite_after_arranging(self):
+        a = self.app
+        self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))
+        page = self.home("cards")
+        item = a.apps[-1]
+        a.s.set("home_icons", [e.key for e in page.entries(20) if e.key != "app:" + item.id])
+        a.s.set("home_off", ["app:" + item.id])
+        a.toggle_fav(item, quiet=True)
+        self.pump(0.2)
+        self.assertIn(item.name, [e.label for e in a.current_page.entries(8)])
+
+    def test_the_old_panel_is_gone(self):
+        """Its buttons were still found by the arrow keys."""
+        from tapdeck.quick import QuickPanel, panel
+        self.home("cards")
+        old = panel(self.app)
+        self.home("dots")
+        self.assertIsNot(panel(self.app), old)
+        self.assertEqual(len([w for w in self.root.winfo_children() if isinstance(w, QuickPanel)]), 1)
+
+    def test_picker_for_a_picture(self):
+        from tapdeck.ui import Button
+        a, got = self.app, []
+        a.go("files", direction=0, pick={"title": "Wallpaper", "want": "picture", "done": got.append, "type": False})
+        self.pump(0.3)
+
+        def words(w):
+            return sum(([c.text] if isinstance(c, Button) else words(c) for c in w.winfo_children()), [])
+        self.assertNotIn("This folder", words(a.body))
+        self.assertIn("Cancel", words(a.body))
+
     def test_first_and_away(self):
         a = self.app
         self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))
@@ -301,6 +359,8 @@ class LauncherTests(unittest.TestCase):
         page.at = letter
         page._names()
         self.assertTrue(page.rows[-1].title.endswith("more"), [r.title for r in page.rows])
+        page.rows[-1].command()
+        self.assertEqual(self.app.stack[-1], ("all", {"letter": letter}))
 
     def test_a_menu_that_opened_meanwhile_stays(self):
         a = self.app

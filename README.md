@@ -29,7 +29,7 @@ New users get a short **setup wizard**: look (theme, accent), tap sounds, the de
 
 ![Cards, List, Folders and Dots on a phone](docs/launchers.png)
 
-On the four new ones, **swipe up** for all apps and **down** for the quick settings; **Wallpaper** (Look & feel) takes one of your pictures. They show your favourites first. **Hold an icon and drag it** to its place; held without moving, it opens its menu. On an upright phone they have a dock instead of the bottom bar.
+On the four new ones, **swipe up** for all apps and **down** for the quick settings (on a phone, up from the lowest edge: what is running); **Wallpaper** (Look & feel) takes one of your pictures. They show your favourites first. In Cards, List and Dots, **hold an icon and drag it** to its place; held without moving, it opens its menu. On an upright phone they have a dock instead of the bottom bar.
 
 ### Simple first, Advanced when you need it
 Every page shows the one or two things you usually want, as big buttons and switches. The deeper options sit in a collapsed **Advanced** drawer at the bottom of the page (tap it to slide it open). **Hold** a tile or an app for extra actions.
