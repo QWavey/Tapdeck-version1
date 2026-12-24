@@ -263,6 +263,7 @@ class FilesPageTests(unittest.TestCase):
         a, got = self.app, []
         a.ask_text("Rename", "", initial="caf\udce9.txt", ok_label="Save me", on_submit=lambda t, d: (got.append(t), d.close()))
         dlg = a.overlay
+        self.pump(0.6)                           # (a tap right away is not for it)
         entry = next(w for w in self._all(dlg) if w.winfo_class() == "Entry")
         entry.insert(0, "my ")
         self.tap(next(w for w in self._all(dlg) if getattr(w, "text", "") == "Save me"))
