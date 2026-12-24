@@ -13,6 +13,8 @@ DEFAULTS = {
     "text_size": "M",          # S | M | L
     "launcher": "tiles",      # home page: tiles | cards | thumb | glass | dots (launchers.py)
     "wallpaper": "",          # a picture behind the launcher themes; "" = the theme's own
+    "home_icons": [],         # icons of the launcher themes that you moved, in your order ("app:id", "own:page")
+    "home_off": [],           # ... and those you took away
     "columns": 3,              # home tiles per row: 2 | 3 | 4
     "fullscreen": "auto",      # auto | on | off
     "terminal": "auto",

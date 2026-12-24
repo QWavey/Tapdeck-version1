@@ -107,15 +107,16 @@ class Glass(Pressable):
 class Entry:
     """Something on a home page: an app, or a part of Tapdeck."""
 
-    def __init__(self, app, label, icon, command, item=None):
+    def __init__(self, app, label, icon, command, item=None, page=None):
         self.app, self.label, self.icon, self.command, self.item = app, label, icon, command, item
+        self.key = "app:" + item.id if item else "own:" + page if page else None        # its name in "home_icons"
 
     @property
     def colours(self):
         return COLOURS.get(self.icon, ("#33363c", "#f2f0ea"))
 
     def held(self):
-        return self.app.app_menu(self.item) if self.item else None
+        self.app.app_menu(self.item) if self.item else self.app.own_menu(self)
 
 
 class Launcher:
@@ -125,7 +126,7 @@ class Launcher:
 
     def __init__(self, app, kind, frame, folder=None):
         self.app, self.kind, self.frame, self.folder = app, kind, frame, folder
-        self.stores = []
+        self.stores, self.spots = [], []
         self.live, self.keep, self._seen = [], self.store(), None
         frame.bind("<Destroy>", lambda e: e.widget is frame and self.free(), add="+")
         self.wall, self.mean = None, WALLS[kind][0]
@@ -144,7 +145,10 @@ class Launcher:
         self.stores.append({})
         return self.stores[-1]
 
+    lifted = None
+
     def free(self):
+        self.spots = []                          # (key, cell) of the icons that can be moved
         for d in self.stores:
             d.clear()
         del self.stores[1:]
@@ -231,13 +235,17 @@ class Launcher:
         a = self.app
         by = {x.id: x for x in a.apps}
         apps = lambda ids: [Entry(a, by[i].name, by[i].icon, lambda x=by[i]: a.open_app(x), by[i]) for i in ids if i in by]  # noqa: E731
-        own = [Entry(a, t, i, lambda p=p: a.go(p)) for i, t, p in (
+        own = [Entry(a, t, i, lambda p=p: a.go(p), page=p) for i, t, p in (
             ("folder", "Files", "files"), ("wifi", "Wi-Fi", "wifi"), ("bt", "Bluetooth", "bluetooth"), ("chart", "Monitor", "monitor"),
             ("update", "Update", "update"), ("form", "Forms", "forms"))]
         fav = apps(a.s["favourites"])
         got = fav[:max(1, n - 3)] + own[:3] + apps([i for i in a.s["recent"] if i not in a.s["favourites"]]) + own[3:]
         got += apps([x.id for x in a.apps if x.id not in a.s["favourites"] and x.id not in a.s["recent"]])
-        return got[:n]
+        # what you put somewhere yourself comes first, in your order; what you took away stays away
+        there = {e.key: e for e in got + fav}
+        mine = [there[k] for k in dict.fromkeys(a.s["home_icons"]) if k in there]
+        off = set(a.s["home_off"]) | {e.key for e in mine}
+        return (mine + [e for e in got if e.key not in off])[:n]
 
     def dock(self):
         a = self.app
@@ -289,10 +297,64 @@ class Launcher:
         x, y, w, h = box
         return self.surface((round(x), round(y), w, h), r, colour, 1)
 
-    def icons(self, entries, x, y, w, cols, size, row_h, **kw):
+    def icons(self, entries, x, y, w, cols, size, row_h, mine=False, **kw):
         cell = w / cols
         for i, e in enumerate(entries):
-            self.icon(e, x + (i % cols) * cell, y + i // cols * row_h, cell, size, **kw)
+            c = self.icon(e, x + (i % cols) * cell, y + i // cols * row_h, cell, size, **kw)
+            if mine:
+                self.movable(c, e)
+
+    # ------------------------------------------------------------ moving icons
+    def movable(self, cell, entry):
+        """Hold it, then drag it to its place. Held without moving: its menu."""
+        self.spots.append((entry.key, cell))
+        cell.on_long = lambda: self.lift(cell, entry)
+        cell.bind("<B1-Motion>", lambda e: self.carry(cell, e), add="+")
+        cell.bind("<ButtonRelease-1>", lambda e: self.drop(cell, entry, e), add="+")
+
+    def lift(self, cell, entry):
+        g = Pressable.gestures
+        if g:
+            g.start = None                       # no swipe any more, whatever this finger does now
+        if Pressable.tap_hook:
+            Pressable.tap_hook("mod")
+        self.lifted = {"cell": cell, "from": None, "moved": False}
+        tk.Misc.tkraise(cell)
+        cell.kb_focus = True                     # (a ring: it is in your hand)
+        cell.redraw()
+
+    def carry(self, cell, e):
+        up = self.lifted
+        if not up or up["cell"] is not cell:
+            return
+        if up["from"] is None:
+            up["from"] = e.x_root, e.y_root
+        dx, dy = e.x_root - up["from"][0], e.y_root - up["from"][1]
+        up["moved"] = up["moved"] or abs(dx) + abs(dy) > 14
+        if up["moved"]:
+            x, y, w, h = cell.box
+            cell.place_configure(x=max(0, min(self.w - w, x + dx)), y=max(0, min(self.h - h, y + dy)))
+
+    def drop(self, cell, entry, e):
+        up, self.lifted = self.lifted, None
+        if not up or up["cell"] is not cell:
+            return
+        cell.kb_focus = False
+        cell.redraw()
+        if not up["moved"]:
+            self.app.root.after_idle(entry.held)
+            return
+        x, y = cell.winfo_x() + cell.box[2] / 2, cell.winfo_y() + cell.box[3] / 2
+        keys = [k for k, _ in self.spots]
+        far = [(c.box[0] + c.box[2] / 2 - x) ** 2 + (c.box[1] + c.box[3] / 2 - y) ** 2 for _, c in self.spots]
+        old, new = keys.index(entry.key), far.index(min(far))
+        if old == new:
+            cell.place_configure(x=cell.box[0], y=cell.box[1])
+            return
+        keys.insert(new, keys.pop(old))
+        # (what does not fit on this screen keeps its place behind)
+        self.app.s.set("home_icons", keys + [k for k in self.app.s["home_icons"] if k not in keys])
+        self.app.root.after_idle(self.app.refresh)
 
     def dock_bar(self, r_icon, size=58, fill=("#ffffff", .16), **kw):
         """The four that are always there, at the lower edge."""
@@ -343,7 +405,7 @@ class Launcher:
             card(0, 1, self._p_term, a.open_terminal, "Terminal", 4)
         y = at(0, n)[1] + 2
         per = 4 if self.tall else 8
-        self.icons(self.entries(per * rows), m - 4, y, self.w - 2 * m + 8, per, 58, row_h, r=20)
+        self.icons(self.entries(per * rows), m - 4, y, self.w - 2 * m + 8, per, 58, row_h, r=20, mine=True)
 
     def _p_clock(self, c, w, h, lit):
         px = min(h * .36, w * .27)
@@ -437,6 +499,10 @@ class Launcher:
         self.bg.itemconfigure(self.big[0], text=self.at if self.at else time.strftime("%H\n%M" if self.tall else "%H:%M"),
                               fill=a.pal["acc"] if self.at else self.white)
         self.rows = [self._name(e, x, y + i * step, w, step - 6) for i, e in enumerate(items)]
+        self.spots = []
+        if self.at is None:
+            for e, cell in zip(items, self.rows):
+                self.movable(cell, e)
 
     def _name(self, e, x, y, w, h):
         from .quick import clip_text
@@ -630,7 +696,7 @@ class Launcher:
                 self.live.append(Glass(self, round(18 + i * half + (half - k) / 2), y, k, k, paint, cmd, r=k / 2 if i == 0 else 38, fill=(grey, 1), title=title))
             y += k + 22
             rows = max(0, min(4, int((bottom - y) // row_h)))
-            self.icons(self.entries(4 * rows), 12, y, self.w - 24, 4, 64, row_h, **kw)
+            self.icons(self.entries(4 * rows), 12, y, self.w - 24, 4, 64, row_h, mine=True, **kw)
             for i, e in enumerate(self.dock()):
                 cell = (self.w - 24) / 4
                 self.icon(e, 12 + i * cell, bottom + 6, cell, 64, label=False, fill=a.pal["acc"] if i == 0 else grey,
@@ -650,7 +716,7 @@ class Launcher:
         row_h = 58 + 6 + line + 4
         cols = max(2, int((self.w - x - 8) // 88))
         rows = max(1, int((self.h - 14) // row_h))
-        self.icons(self.entries(cols * rows), x, 14, self.w - x - 8, cols, 58, row_h, **kw)
+        self.icons(self.entries(cols * rows), x, 14, self.w - x - 8, cols, 58, row_h, mine=True, **kw)
 
     def _p_round(self, c, w, h, lit):
         st = self.app.status
@@ -851,6 +917,33 @@ class LauncherMixin:
                 return                           # (a menu opened under the resting finger)
             self.open_windows() if low else self.go("all")
         return act
+
+    def own_menu(self, entry):
+        """A part of Tapdeck on the home page was held."""
+        self.sheet(entry.label, "On the home page. Hold and drag to move it.", [("Open", "primary", entry.command)] + self.home_acts(entry.key))
+
+    def home_acts(self, key):
+        """What the menus offer for an icon of the launcher themes' home pages."""
+        on = self.stack and self.stack[-1][0] == "home"
+        acts = [("First on the home page", "normal", lambda: self._first(key))]
+        if on:
+            acts.append(("Not on the home page", "normal", lambda: self._off(key)))
+            if self.s["home_icons"] or self.s["home_off"]:
+                acts.append(("Usual order", "normal", lambda: (self.s.set("home_icons", []), self.s.set("home_off", []), self.refresh())))
+        return acts
+
+    def _first(self, key):
+        self.s.set("home_off", [k for k in self.s["home_off"] if k != key])
+        if key.startswith("app:") and key[4:] not in self.s["favourites"]:
+            self.s.set("favourites", self.s["favourites"] + [key[4:]])
+        self.s.set("home_icons", [key] + [k for k in self.s["home_icons"] if k != key])
+        self.toast("It comes first now")
+        self.refresh()
+
+    def _off(self, key):
+        self.s.set("home_icons", [k for k in self.s["home_icons"] if k != key])
+        self.s.set("home_off", [k for k in self.s["home_off"] if k != key] + [key])
+        self.refresh()
 
     def pick_wallpaper(self):
         """Look & feel: the theme's own, or one of your pictures."""

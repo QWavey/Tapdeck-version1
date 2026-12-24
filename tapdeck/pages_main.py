@@ -116,15 +116,9 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
             ("Open", "primary", lambda: self.launch(app)),
             ("Remove from favourites" if fav else "Add to favourites", "normal", lambda: self.toggle_fav(app)),
             ("Details", "normal", lambda: self.go("app", app_id=app.id))]
-            + ([("First on the home page", "normal", lambda: self._first(app))] if self.launcher() and self.s["favourites"][:1] != [app.id] else [])
+            + (self.home_acts("app:" + app.id) if self.launcher() else [])
             + ([("Open as form", "normal", lambda: self.open_form(app.program()))] if app.terminal and app.program() else []),
             picture=self.icons.get(app.icon, Row.PICTURE))
-
-    def _first(self, app):
-        """The home pages of the launcher themes show the favourites in their order."""
-        self.s.set("favourites", [app.id] + [x for x in self.s["favourites"] if x != app.id])
-        self.toast(f"{app.name} comes first now")
-        self.refresh()
 
     def toggle_fav(self, app, quiet=False):
         favs = [x for x in self.s["favourites"] if x != app.id]

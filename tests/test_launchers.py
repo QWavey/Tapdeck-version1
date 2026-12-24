@@ -157,7 +157,7 @@ class LauncherTests(unittest.TestCase):
                 self.pump(0.02)
             self.assertGreater(ys[0], 100)
             self.assertEqual(ys, sorted(ys, reverse=True))
-            self.assertEqual((new.master.winfo_x(), new.master.winfo_y()), (0, 0))
+            self.wait(lambda: (new.master.winfo_x(), new.master.winfo_y()) == (0, 0))
             self.pump(0.2)
             old, ys = a.body, []
             a.back()
@@ -166,7 +166,7 @@ class LauncherTests(unittest.TestCase):
                 self.pump(0.02)
             self.assertGreater(ys[-1], 100, "and go down there again")
             self.assertEqual(ys, sorted(ys))
-            self.assertEqual((a.stack[-1][0], a.body.master.winfo_y()), ("home", 0))
+            self.wait(lambda: (a.stack[-1][0], a.body.master.winfo_y()) == ("home", 0))
 
     def test_folder_opens_and_a_tap_beside_closes_it(self):
         page = self.home("glass")
@@ -194,14 +194,50 @@ class LauncherTests(unittest.TestCase):
         page._names()
         self.assertIn("Files", [r.title for r in page.rows])
 
-    def test_arrange(self):
+    def drag(self, cell, dx, dy, hold=0.7):
+        x, y, t = 20, 20, 9000
+        ox, oy = cell.winfo_rootx() + x, cell.winfo_rooty() + y
+        cell.event_generate("<ButtonPress-1>", x=x, y=y, rootx=ox, rooty=oy, time=t)
+        self.pump(hold)
+        for i in range(5):                       # (x, y count from the cell, and that moves along)
+            cell.event_generate("<B1-Motion>", x=x, y=y, rootx=ox + dx * i // 4, rooty=oy + dy * i // 4, time=t + 800 + 30 * i)
+            self.pump(0.02)
+        cell.event_generate("<ButtonRelease-1>", x=x, y=y, rootx=ox + dx, rooty=oy + dy, time=t + 1000)
+        self.pump(0.4)
+
+    def test_move_icons(self):
         a = self.app
-        item = a.apps[-1]
-        self.addCleanup(a.s.set, "favourites", [])
+        self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))
+        for kind in ("cards", "dots", "thumb"):
+            with self.subTest(kind):
+                a.s.set("home_icons", [])
+                page = self.home(kind)
+                a.close_overlay(animate=False)
+                keys = [k for k, _ in page.spots]
+                one, three = page.spots[0][1], page.spots[2][1]
+                self.drag(one, three.box[0] - one.box[0], three.box[1] - one.box[1])
+                self.assertEqual(a.stack[-1][0], "home")
+                self.assertIsNone(a.overlay)
+                now = [k for k, _ in a.current_page.spots]
+                self.assertEqual(now[:3], [keys[1], keys[2], keys[0]])
+                self.assertEqual(sorted(now), sorted(keys))
+        self.drag(a.current_page.spots[0][1], 0, 0)
+        self.assertIsNotNone(a.overlay, "held and let go: its menu")
+        a.close_overlay(animate=False)
+
+    def test_first_and_away(self):
+        a = self.app
+        self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))
+        key = "app:" + a.apps[-1].id
         self.home("cards")
-        a._first(item)
-        self.pump(0.3)
-        self.assertEqual(a.current_page.entries(4)[0].label, item.name)
+        labels = lambda: [e.key for e in a.current_page.entries(8)]  # noqa: E731
+        a._first(key)
+        self.pump(0.2)
+        self.assertEqual(labels()[0], key)
+        a._off("own:wifi")
+        self.pump(0.2)
+        self.assertNotIn("own:wifi", labels())
+        self.assertEqual(len(labels()), 8, "others move up")
 
     def test_all_apps_are_all_there(self):
         for kind in ("cards", "glass", "dots"):
