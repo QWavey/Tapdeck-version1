@@ -1253,7 +1253,7 @@ class MainPages(FormMixin, MissingMixin):
         Segmented(f, p, [("tapdeck", "Tapdeck terminal"), ("desktop", "Desktop terminal")], self.s["apps_in"],
                   lambda v: self._set("apps_in", v, rebuild=False), font=self.f_bold).pack(fill="x")
         if not self.term_usable():
-            tk.Label(f, text="The Tapdeck terminal needs python3-pyte (the installer adds it).", bg=p["bg"],
+            tk.Label(f, text="A part of the Tapdeck terminal is missing: install Tapdeck again.", bg=p["bg"],
                      fg="#f2a200", font=self.f_small, anchor="w").pack(fill="x", padx=4, pady=(2, 0))
         SwitchRow(f, p, "Keep the screen on while an app runs", "e.g. during a long scan in a terminal tab",
                   self.s["awake_apps"], lambda v: (self.s.set("awake_apps", v), self.update_awake()),

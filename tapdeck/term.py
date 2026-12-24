@@ -1,36 +1,35 @@
 """Tapdeck's built-in terminal: a pty per session, interpreted by pyte (VT100/xterm emulation,
 colours, full-screen apps like htop or nano). Closing a session hangs up its program, like
-closing a terminal window. Needs python3-pyte and a POSIX system; otherwise Tapdeck falls back
+closing a terminal window. Needs a POSIX system; otherwise Tapdeck falls back
 to the desktop's terminal."""
 import collections
 import copy
 import functools
+import importlib.util
 import itertools
 import os
 import re
 import signal
+import sys
 import threading
 import time
 import unicodedata
 
 from .terminal import home_folder
 
+# Always the copy that Tapdeck ships (tapdeck/_vendor): Stream below works with its inner parts, and Kali's
+# python3-pyte 0.8.0 lacks one of them (every window title was printed as text after the prompt). A stand-in
+# for wcwidth when that is missing, so the terminal works right after an update without apt.
+_vendor = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_vendor")
+if importlib.util.find_spec("wcwidth") is None:
+    sys.path.append(os.path.join(_vendor, "wcwidth_shim"))
+sys.path.insert(0, _vendor)
 try:
     import pyte
 except ImportError:
-    # Not installed system-wide: use the copy Tapdeck ships (tapdeck/_vendor), so the terminal works
-    # right after an update without apt. wcwidth gets a small stand-in when it is missing too.
-    import sys as _sys
-    _vendor = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_vendor")
-    try:
-        import wcwidth  # noqa: F401
-    except ImportError:
-        _sys.path.append(os.path.join(_vendor, "wcwidth_shim"))
-    _sys.path.append(_vendor)                    # appended: a system copy always wins
-    try:
-        import pyte
-    except ImportError:
-        pyte = None
+    pyte = None
+finally:
+    sys.path.remove(_vendor)
 mo = pyte.modes if pyte else None
 
 HISTORY = 2000

@@ -153,7 +153,7 @@ if command -v apt-get >/dev/null; then
   installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep "install ok installed" >/dev/null; }
   need_pkg() { installed "$1" || WANT="$WANT $1"; }
   # app itself: Tk, the intended font, the built-in terminal
-  for p in python3-tk fonts-dejavu-core python3-pyte; do need_pkg "$p"; done
+  for p in python3-tk fonts-dejavu-core python3-wcwidth; do need_pkg "$p"; done
   # the terminal shows recognized commands blue / unknown red as you type: zsh's syntax highlighting
   command -v zsh >/dev/null && need_pkg zsh-syntax-highlighting
   # helpers for Wi-Fi, Bluetooth, brightness, USB eject, tap sounds, performance modes, screenshots
@@ -222,12 +222,11 @@ if command -v apt-get >/dev/null; then
     ok "all system packages already installed"
   fi
 elif [ "$DEPS" = 1 ]; then
-  info "no apt-get here; install python3-tk and python3-pyte yourself"
+  info "no apt-get here; install python3-tk yourself"
 fi
 
 python3 -c 'import tkinter' 2>/dev/null && ok "Tk (python3-tk)" || fail "Tk is missing: sudo apt install python3-tk"
-if python3 -c 'import pyte' 2>/dev/null; then ok "terminal emulator (python3-pyte)"
-elif (cd "$SRC" && python3 -c 'from tapdeck import term; assert term.pyte') 2>/dev/null; then ok "terminal emulator (bundled pyte)"
+if (cd "$SRC" && python3 -c 'from tapdeck import term; assert term.pyte') 2>/dev/null; then ok "terminal emulator"
 else fail "terminal emulator missing: the built-in terminal falls back to the desktop's terminal"; fi
 fc-list 2>/dev/null | grep -i "DejaVu Sans" >/dev/null && ok "font DejaVu Sans" || fail "font DejaVu Sans missing: sudo apt install fonts-dejavu-core"
 

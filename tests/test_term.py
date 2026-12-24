@@ -56,6 +56,21 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual([x.rstrip() for x in s.display][:2], ["ab", "cd status"])
         self.assertEqual((s.buffer[0][0].reverse, s.buffer[1][3].reverse), (False, True))
 
+    def test_an_older_pyte_on_the_system_is_not_used(self):
+        """Kali's python3-pyte 0.8.0: window titles were printed as text after every prompt."""
+        import subprocess
+        import tempfile
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, "pyte"))
+            open(os.path.join(d, "pyte", "__init__.py"), "w").close()
+            code = ("import sys; from tapdeck import term; s = term._screen(40, 3); st = term._stream(s); "
+                    "st.feed(b'\\x1b]0;kali@pocketterm: ~\\x07$ '); print(repr(s.display[0].rstrip()), st.failed, '_vendor' in term.pyte.__file__, "
+                    "any('_vendor' in x and 'shim' not in x for x in sys.path))")
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=root,
+                               env=dict(os.environ, PYTHONPATH=os.pathsep.join([d, root])))
+        self.assertEqual(r.stdout.split(), ["'$'", "None", "True", "False"], r.stderr)
+
     def test_shrink_keeps_top_and_cursor(self):
         s = term._screen(30, 10)
         st = term._stream(s)

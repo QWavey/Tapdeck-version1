@@ -4,6 +4,7 @@
 - Added: everything that runs at a glance: swipe up from the bottom bar or press Shift+Enter, then tap to go there or X to close. On GNOME also from inside other apps (after the next login).
 - Improved: Tapdeck starts faster, taps answer at once, and big folders, long lists and photos no longer hold up the screen.
 - Fixed: GNOME's dock no longer lies over Tapdeck, at once and also without "Stay on top".
+- Fixed: the terminal no longer prints the window title as text (`]0;kali@…`) after every prompt.
 - Added: Command forms ask one question at a time, with the answer already filled in. What you used before needs only one tap on Run.
 - Added: a coloured bar shows whether a program is running, done, failed or stopped, with a big Stop button. A banner and a sound tell you when it ends.
 - Added: Results keeps the output of your last 30 runs, without the passwords you filled in.

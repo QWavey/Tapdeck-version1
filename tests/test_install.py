@@ -131,7 +131,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(self.install(), 0, self.out)
         self.assertIn("SUCCESS", self.out)
         self.assertFalse(os.path.exists(self.home + "/apt-ran"))
-        self.assertIn("needs python3-tk, fonts-dejavu-core, python3-pyte", "\n".join(problems(self.out)))
+        self.assertIn("needs python3-tk, fonts-dejavu-core, python3-wcwidth", "\n".join(problems(self.out)))
 
     def test_uninstall_keeps_own_scripts_and_results(self):
         self.write(self.app + "/scripts/mine.sh", "echo mine")

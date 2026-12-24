@@ -199,7 +199,7 @@ cd ~/Tapdeck-version1
 
 Test it in a window first: `~/.local/bin/tapdeck --windowed`. If something is off, `~/.local/bin/tapdeck --doctor` prints what it detected.
 
-It needs `python3-tk`. The installer asks for sudo to add that and the helpers that are missing (`python3-pyte`, NetworkManager, `iw`, `bluez`, `brightnessctl`, `udisks2`, a screenshot tool, …) and a small udev rule for the power button. Tapdeck itself goes into your home folder:
+It needs `python3-tk`. The installer asks for sudo to add that and the helpers that are missing (`python3-wcwidth`, NetworkManager, `iw`, `bluez`, `brightnessctl`, `udisks2`, a screenshot tool, …) and a small udev rule for the power button. Tapdeck itself goes into your home folder:
 
 | Path | What |
 |---|---|

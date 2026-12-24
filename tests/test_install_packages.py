@@ -30,7 +30,7 @@ esac
 '''
 DPKG = r'''#!/bin/bash
 for p in "$@"; do :; done
-case "$p" in python3-tk|fonts-dejavu-core|python3-pyte) echo "install ok installed";;
+case "$p" in python3-tk|fonts-dejavu-core|python3-wcwidth) echo "install ok installed";;
 *) [ -e "$T/pkg-$p" ] && echo "install ok installed" || exit 1;; esac
 '''
 
