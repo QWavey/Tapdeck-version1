@@ -171,20 +171,71 @@ class LauncherTests(unittest.TestCase):
 
     @unittest.skipUnless(launchers.Image, "needs Pillow")
     def test_wallpaper(self):
+        a = self.app
         path = os.path.join(self.cfg.name, "w.png")
-        launchers.Image.new("RGB", (900, 300), "#ff0000").save(path)
-        self.app.set_wallpaper(path)
+        launchers.Image.new("RGB", (5000, 1500), "#ff0000").save(path)
+        self.home("glass")
+        a.set_wallpaper(path)
+        self.wait(lambda: a.s["wallpaper"])
+        os.remove(path)                          # Tapdeck has a copy of its own, not larger than needed
+        with launchers.Image.open(a.s["wallpaper"]) as img:
+            self.assertLessEqual(max(img.size), 2 * 1.2 * 800)
         page = self.home("glass")
         r, g, b = page.wall.getpixel((5, page.wall.height - 5))
         self.assertTrue(r > 100 and g < 40 and b < 40, (r, g, b))
-        os.remove(path)
-        self.app.wall_cache = {}
-        self.home("glass")                       # the file is gone: the theme's own, no error
-        with open(path, "w") as fh:
+        with open(a.s["wallpaper"], "w") as fh:  # broken later: the theme's own, no error
             fh.write("no picture")
-        self.app.s.set("wallpaper", "")
-        self.app.set_wallpaper(path)
-        self.assertEqual(self.app.s["wallpaper"], "")
+        a.wall_cache = {}
+        self.home("glass")
+        said = []
+        with mock.patch.object(a, "toast", said.append):
+            before = a.s["wallpaper"]
+            a.set_wallpaper(before)
+            self.wait(lambda: said)
+        self.assertEqual((a.s["wallpaper"], said), (before, ["This is no picture that can be a wallpaper"]))
+
+    def test_pictures_go_with_their_page(self):
+        """Not some day in another thread: that one would wait for Tk."""
+        import gc
+        import weakref
+        page = self.home("glass")
+        list(self.cells(page).values())[0].hold_pressed()
+        pics = [weakref.ref(v) for d in page.stores for v in d.values()]
+        self.assertGreater(len(pics), 3)
+        own = {id(p) for p in self.app.icons.pics.values()}
+        gc.disable()
+        try:
+            self.app.go("wifi", direction=0)
+            self.pump(0.2)
+            left = [r() for r in pics if r() is not None and id(r()) not in own]
+            self.assertEqual(left, [])
+        finally:
+            gc.enable()
+
+    def test_many_apps_under_one_letter(self):
+        a = self.app
+        page = self.home("thumb")
+        letter = max(page.letters, key=lambda x: sum(p.name[:1].upper() == x for p in a.apps))
+        many = sum(p.name[:1].upper() == letter for p in a.apps)
+        page.area_ = (*page.area_[:3], 52 * (many - 1) + 5)
+        page.at = letter
+        page._names()
+        self.assertTrue(page.rows[-1].title.endswith("more"), [r.title for r in page.rows])
+
+    def test_a_menu_that_opened_meanwhile_stays(self):
+        a = self.app
+        page = self.home("cards")
+        a.close_overlay(animate=False)
+        act = a.flick(type("E", (), {"widget": page.bg, "y_root": self.root.winfo_rooty() + 100})())
+        a.app_menu(a.apps[0])
+        act(True)
+        self.assertEqual(a.stack[-1][0], "home")
+        self.assertIsNotNone(a.overlay)
+
+    def test_turned(self):
+        self.home("cards", "411x700")
+        self.root.geometry("700x411+0+0")
+        self.wait(lambda: self.app.nav.winfo_ismapped() and self.app.current_page.w > 600)
 
     def test_without_pillow(self):
         with mock.patch.object(launchers, "Image", None):

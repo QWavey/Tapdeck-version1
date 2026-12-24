@@ -84,7 +84,7 @@ class KeyNav:
         def walk(w, area):
             """area: None outside a scroll area, else whether that is shown."""
             for c in list(w.children.values()):
-                if c is parked:
+                if c is parked or c is self.app.nav and not c.winfo_ismapped():
                     continue
                 if isinstance(c, Pressable) and c.command and area is not False and c.winfo_ismapped():
                     x, y, cw, ch = c.winfo_rootx(), c.winfo_rooty(), c.winfo_width(), c.winfo_height()

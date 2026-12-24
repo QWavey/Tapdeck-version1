@@ -7,6 +7,7 @@
 
 Every surface is a picture of the wallpaper behind it (Tk knows no transparency), made with Pillow. Without
 Pillow they are plain."""
+import glob
 import os
 import time
 import tkinter as tk
@@ -56,12 +57,11 @@ def paint_wall(kind, w, h, path=""):
     if path:
         try:
             with Image.open(path) as img:
-                img.draft("RGB", (w, h))
-                img = ImageOps.exif_transpose(img).convert("RGB")
+                img = img.convert("RGB")
             # (a little darker: the letters on it are white)
             return ImageEnhance.Brightness(ImageOps.fit(img, (w, h), Image.LANCZOS)).enhance(0.72)
-        except (OSError, ValueError, Image.DecompressionBombError):
-            pass                                 # the file is gone: the theme's own
+        except Exception:                        # the file is gone or broken (Pillow raises all sorts): the theme's own
+            pass
     base, spots = WALLS[kind]
     sw, sh = max(8, w // 4), max(8, h // 4)      # soft light needs no detail
     img = Image.new("RGB", (sw, sh), base)
@@ -78,9 +78,9 @@ class Glass(Pressable):
     """A rounded surface over the wallpaper. paint(canvas, w, h, lit) draws what stands on it."""
 
     def __init__(self, page, x, y, w, h, paint, command=None, r=28, fill=("#ffffff", .16), title=None, on_long=None):
-        self.page, self.pal, self.title = page, page.app.pal, title
+        self.page, self.pal, self.title = page, dict(page.app.pal, fg=page.white), title      # (the keyboard's ring is white here)
         self.box, self.r, self.fill, self.paint = (x, y, w, h), r, fill, paint
-        self._pics = {}
+        self._pics = page.store()
         super().__init__(page.frame, command=command, width=w, height=h, bg=page.mean, on_long=on_long)
         self.place(x=x, y=y, width=w, height=h)
 
@@ -125,7 +125,9 @@ class Launcher:
 
     def __init__(self, app, kind, frame, folder=None):
         self.app, self.kind, self.frame, self.folder = app, kind, frame, folder
-        self.live, self.keep, self._seen = [], {}, None
+        self.stores = []
+        self.live, self.keep, self._seen = [], self.store(), None
+        frame.bind("<Destroy>", lambda e: e.widget is frame and self.free(), add="+")
         self.wall, self.mean = None, WALLS[kind][0]
         self.size = None
         self.bg = tk.Canvas(frame, highlightthickness=0, bd=0, bg=self.mean)
@@ -135,6 +137,18 @@ class Launcher:
         w, h = app.stage.winfo_width(), app.stage.winfo_height()
         if w > 100 and h > 100:
             self._build(w, h)
+
+    def store(self):
+        """A dict for pictures. All of them are freed together when the page goes, here on Tk's thread: Python's own
+        clean-up may run in any thread, and a picture that goes there waits for Tk (which may wait for that thread)."""
+        self.stores.append({})
+        return self.stores[-1]
+
+    def free(self):
+        for d in self.stores:
+            d.clear()
+        del self.stores[1:]
+        self.live, self.rows, self.wall = [], [], None
 
     # ------------------------------------------------------------ the ground
     def _fit(self, e):
@@ -147,7 +161,8 @@ class Launcher:
             if c is not self.bg:
                 c.destroy()
         self.bg.delete("all")
-        self.live, self.w, self.h = [], w, h
+        self.free()
+        self.w, self.h = w, h
         app, bar = self.app, self.app.bar_h() if self.app.status_bar.winfo_ismapped() else 0
         path = app.s["wallpaper"]
         if Image:
@@ -238,7 +253,7 @@ class Launcher:
         h = box_h or size + (6 + 2 * app.root.tk.call("font", "metrics", text, "-linespace") if label else 0)
         r = size / 2 if r is None else r
         left = (w - size) / 2
-        keep = {}
+        keep = self.store()
 
         def paint(c, cw, _h, lit):
             key = "lit" if lit else "plain"
@@ -265,19 +280,10 @@ class Launcher:
                      on_long=entry.held if entry.item else None)
         if entry.item:
             def ready(pic):
-                if grey:
-                    pic = self.grey(pic)
                 keep["app"] = pic
                 cell.redraw()
-            app.icons.show(cell, entry.icon, round(size * .62), ready)
+            app.icons.show(cell, entry.icon and ("grey:" if grey else "") + entry.icon, round(size * .62), ready)
         return cell
-
-    def grey(self, pic):
-        """The picture in shades of grey."""
-        try:
-            return photo(self.app, ImageTk.getimage(pic).convert("LA").convert("RGBA"))
-        except Exception:                        # (no Pillow, or one that cannot read it back)
-            return pic
 
     def badge(self, box, r, colour):
         x, y, w, h = box
@@ -400,7 +406,8 @@ class Launcher:
         self.big = [self.text(28, 34 if self.tall else 26, "", px, tags="time"),
                     self.text(30, 0, "", 16, fill=self.soft)]
         self.letters = sorted({(x.name[:1].upper() if x.name[:1].isalpha() else "#") for x in a.apps})
-        self.at = None                           # the letter under the thumb, None: the favourites
+        # the letter under the thumb, None: the favourites. (Back from an app: the one you left it at)
+        self.at = a.thumb_at if a.came_from and a.thumb_at in self.letters else None
         self.names = tk.Frame(self.frame, width=1, height=1, bg=self.mean)
         top = 34 + px * 2.55 + 44 if self.tall else 12
         self.area_ = (22 if self.tall else self.w * .42, top, self.w - (66 if self.tall else self.w * .42 + 44), self.h - top - (self.dock_h() if self.tall else 6))
@@ -423,14 +430,17 @@ class Launcher:
             items = self.entries(min(n, 9))
         else:
             hit = [z for z in a.apps if (z.name[:1].upper() if z.name[:1].isalpha() else "#") == self.at]
-            items = [Entry(a, z.name, z.icon, lambda z=z: a.open_app(z), z) for z in hit[:n]]
+            items = [Entry(a, z.name, z.icon, lambda z=z: a.open_app(z), z) for z in hit[:n if len(hit) <= n else n - 1]]
+            if len(hit) > n:
+                items.append(Entry(a, f"{len(hit) - n + 1} more", "az", lambda: a.go("all")))
+        a.thumb_at = self.at
         self.bg.itemconfigure(self.big[0], text=self.at if self.at else time.strftime("%H\n%M" if self.tall else "%H:%M"),
                               fill=a.pal["acc"] if self.at else self.white)
         self.rows = [self._name(e, x, y + i * step, w, step - 6) for i, e in enumerate(items)]
 
     def _name(self, e, x, y, w, h):
         from .quick import clip_text
-        keep, k = {}, 40
+        keep, k = self.store(), 40
         f = self.font(23 if self.tall else 20)
 
         def paint(c, cw, ch, lit):
@@ -473,6 +483,9 @@ class Launcher:
 
         def slide(e, new=False):
             i = max(0, min(len(self.letters) - 1, int((e.y - top) // step)))
+            if not new and i == self.row:
+                return                           # (a finger is never perfectly still)
+            self.row = i
             l = self.letters[i] if self.letters else None
             if new and l == self.at:
                 l = None                         # the same letter again: back to the favourites
@@ -495,7 +508,8 @@ class Launcher:
             ("wifi", "Wi-Fi", "wifi"), ("bt", "Bluetooth", "bluetooth"), ("chart", "Monitor", "monitor"), ("update", "Update", "update"),
             ("folder", "Files", "files"), ("form", "Command forms", "forms"), ("sliders", "System", "system"), ("search", "Search", "search"))]
         out = [("Tapdeck", own)]
-        fav = [x for x in a.apps if x.id in a.s["favourites"]]
+        by = {x.id: x for x in a.apps}
+        fav = [by[i] for i in a.s["favourites"] if i in by]
         if fav:
             out.append(("Favourites", [Entry(a, x.name, x.icon, lambda x=x: a.open_app(x), x) for x in fav]))
         for c in a.cats:
@@ -528,7 +542,7 @@ class Launcher:
 
     def _one_folder(self, name, items, x, y, cell, size, line, last):
         from .quick import clip_text
-        a, keep = self.app, {}
+        a, keep = self.app, self.store()
         r = size * .28
         pad, gap = size * .1, size * .06
         k = (size - 2 * pad - gap) / 2
@@ -593,7 +607,7 @@ class Launcher:
         if more:
             cat = next((c for c in self.app.cats if c.label == self.folder), None)
             shown.append(Entry(self.app, f"{len(items) - len(shown)} more", "az", lambda: self.app.go("category", key=cat.key) if cat else
-                               self.app.go("favourites")))
+                               self.app.go("system" if self.folder == "Tapdeck" else "favourites")))
         self.icons(shown, x + 8, y + 22, w - 16, cols, size, row_h, r=20)
 
     # ------------------------------------------------------------ dots
@@ -608,14 +622,14 @@ class Launcher:
             y = 26 + 7 * (r + 3) + 16
             self.sub = self.text(24, y, "", 14, fill="#a6a9ae")
             y += 38
-            k = min(158, (self.w - 60) // 2)
+            bottom = self.h - 64 - 22 - 24 - a.edge() // 2
+            row_h = 64 + 6 + line + 8
+            k = min(158, (self.w - 60) // 2, max(70, bottom - y - 22 - row_h))
             for i, (paint, cmd, title) in enumerate(((self._p_round, lambda: a.go("monitor"), "Monitor"), (self._p_wifi, lambda: a.go("wifi"), "Wi-Fi"))):
                 half = (self.w - 36) / 2
                 self.live.append(Glass(self, round(18 + i * half + (half - k) / 2), y, k, k, paint, cmd, r=k / 2 if i == 0 else 38, fill=(grey, 1), title=title))
             y += k + 22
-            bottom = self.dock_y = self.h - 64 - 22 - 24 - a.edge() // 2
-            row_h = 64 + 6 + line + 8
-            rows = max(1, min(4, int((bottom - y) // row_h)))
+            rows = max(0, min(4, int((bottom - y) // row_h)))
             self.icons(self.entries(4 * rows), 12, y, self.w - 24, 4, 64, row_h, **kw)
             for i, e in enumerate(self.dock()):
                 cell = (self.w - 24) / 4
@@ -703,8 +717,9 @@ class Launcher:
         if clock and self.kind == "thumb":
             if self.at is None:
                 self.bg.itemconfigure(self.big[0], text=time.strftime("%H\n%M" if self.tall else "%H:%M"))
-            box = self.bg.bbox(self.big[0])
-            self.bg.coords(self.big[1], 30, box[3] + 4)
+                self.bg.coords(self.big[1], 30, self.bg.bbox(self.big[0])[3] + 4)
+            elif first:                          # (a letter is not as high as the clock)
+                self.bg.coords(self.big[1], 30, self.area_[1] - 34 if self.tall else self.bg.bbox(self.big[0])[3] + 4)
         if self.kind == "thumb":
             self.bg.itemconfigure(self.big[1], text=(self.date() if self.tall else time.strftime("%a, %d %b")) + (f" · {st['temp']:.0f} °C" if st.get("temp") is not None else ""))
         if clock and self.kind == "dots":
@@ -722,10 +737,10 @@ class AppCell(Pressable):
         self.pic = None
         line = app.root.tk.call("font", "metrics", app.f_small, "-linespace")
         super().__init__(master, command=lambda: app.open_app(item), on_long=lambda: app.app_menu(item), width=80, height=self.SIZE + 2 * line + 14, bg=bg)
-        app.icons.show(self, item.icon, 38, self._ready)
+        app.icons.show(self, item.icon and ("grey:" if kind == "dots" else "") + item.icon, 38, self._ready)
 
     def _ready(self, pic):
-        self.pic = Launcher.grey(self, pic) if self.kind == "dots" and Image else pic
+        self.pic = pic
         self.redraw()
 
     def draw(self, pressed):
@@ -797,6 +812,7 @@ class LauncherMixin:
     wall_cache = {}
     bar_pic = None
     temps = ()
+    thumb_at = None              # the letter chosen last in the thumb list
 
     def launcher(self):
         kind = self.s["launcher"]
@@ -831,6 +847,8 @@ class LauncherMixin:
         low = not self.nav.winfo_ismapped() and e.y_root - self.root.winfo_rooty() > self.root.winfo_height() - 40
 
         def act(up):
+            if self.overlay is not None or self.cover.open() or not self.stack or self.stack[-1][0] != "home":
+                return                           # (a menu opened under the resting finger)
             self.open_windows() if up and low else self.go("all") if up else self.open_quick()
         return act
 
@@ -841,23 +859,56 @@ class LauncherMixin:
             self.toast("The theme's own wallpaper")
 
         def pick():
+            depth = len(self.stack)
+
             def done(path, typed=False):
-                self.go("sys_look")
+                del self.stack[depth:]
+                page, kw = self.stack[-1]
+                self.go(page, push=False, direction=-1, **kw)
                 if path and os.path.isfile(path):
                     self.set_wallpaper(path)
             self.go("files", path=self._pictures(), pick={"title": "Wallpaper", "want": "file", "done": done, "type": False})
-        self.sheet("Wallpaper", os.path.basename(self.s["wallpaper"]) or "the theme's own",
+        self.sheet("Wallpaper", "your picture" if self.s["wallpaper"] else "the theme's own",
                    [("Choose a picture", "primary", pick)] + ([("The theme's own", "normal", own)] if self.s["wallpaper"] else []))
 
     def _pictures(self):
         return next((path for label, path in self.files_backend.places() if label == "Pictures"), None)
 
     def set_wallpaper(self, path):
-        try:
+        """Keeps a copy that is turned the right way and no larger than the screen needs: a photo of 50 megapixels would
+        have to be read again and again."""
+        folder = os.path.dirname(self.s.path)
+        need = round(1.2 * scale() * max(self.root.winfo_width(), self.root.winfo_height(), 800))
+
+        def work():
             with Image.open(path) as img:
-                img.verify()
-        except Exception:                        # (no picture, or Pillow is missing)
-            self.toast("This is no picture that can be a wallpaper")
+                img.draft("RGB", (2 * need, 2 * need))
+                try:
+                    img = ImageOps.exif_transpose(img)
+                except Exception:                # (broken notes in the photo: then as it lies)
+                    pass
+                img = img.convert("RGB")
+            img.thumbnail((2 * need, 2 * need), Image.LANCZOS)
+            os.makedirs(folder, exist_ok=True)
+            new = os.path.join(folder, f"wallpaper-{int(time.time() * 1000)}.jpg")
+            img.save(new, quality=90)
+            return new
+
+        def done(new):
+            if not isinstance(new, str):
+                self.toast("This is no picture that can be a wallpaper")
+                return
+            self.s.set("wallpaper", new)
+            for old in glob.glob(os.path.join(glob.escape(folder), "wallpaper-*.jpg")):
+                if old != new:
+                    try:
+                        os.remove(old)
+                    except OSError:
+                        pass
+            self.toast("Wallpaper set")
+            if self.stack and self.stack[-1][0] in ("home", "folder") and self.launcher():
+                self.refresh()
+        if Image is None:
+            self.toast("Wallpapers need Pillow: sudo apt install python3-pil.imagetk")
             return
-        self.s.set("wallpaper", path)
-        self.toast("Wallpaper set")
+        self.bg(work, done)

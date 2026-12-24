@@ -127,6 +127,7 @@ class QuickPanel(tk.Frame):
         self.box = tk.Frame(self, bg=p["tile"], padx=12)
         self.shade = None               # covers the page under the open panel
         self.app, self.pal = app, p
+        self.shape = app.launcher(), app.tall()
         self.state = "hidden"           # hidden | moving | open
         self.y = 0
         self.known = getattr(app, "quick_state", None) or {}
@@ -212,7 +213,6 @@ class QuickPanel(tk.Frame):
                     w.round = 30 if app.launcher() == "dots" else 24
         self.news = tk.Frame(self.box, bg=bg)
         self.news.pack(fill="x")
-        self._show_news()
 
     def _show_news(self):
         """The last notices, on a screen with room for them."""
@@ -304,6 +304,7 @@ class QuickPanel(tk.Frame):
         if self._an:
             self._an.cancel()
         self._show_clock()
+        self._show_news()
         self.update_idletasks()         # a panel built just now does not know its height yet
         self.h = self._height()
         self.state = "moving"
@@ -660,7 +661,7 @@ def panel(app):
     """The app's panel, built when needed (again after a theme or text size change)."""
     q = getattr(app, "_quick", None)
     try:
-        if q is not None and q.winfo_exists() and q.pal is app.pal:
+        if q is not None and q.winfo_exists() and q.pal is app.pal and q.shape == (app.launcher(), app.tall()):
             return q
     except tk.TclError:
         pass

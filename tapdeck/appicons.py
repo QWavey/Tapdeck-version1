@@ -323,6 +323,22 @@ def _store(path, data):
         pass                                          # disk full or read-only: works without
 
 
+def grey(data):
+    """A PNG in shades of grey (as it is without Pillow). For names that start with "grey:"."""
+    if not data:
+        return data
+    try:
+        import base64
+        import io
+        from PIL import Image
+        raw = data if isinstance(data, bytes) and data[:4] == b"\x89PNG" else base64.b64decode(data)
+        out = io.BytesIO()
+        Image.open(io.BytesIO(raw)).convert("RGBA").convert("LA").save(out, "PNG")
+        return out.getvalue() if raw is data else base64.b64encode(out.getvalue())
+    except Exception:
+        return data
+
+
 # ---------------------------------------------------------------- pictures in memory (Tk thread)
 class Icons:
     """Keeps every picture once, independent of the widgets: rebuilding a page (or the whole window after
@@ -381,11 +397,11 @@ class Icons:
         self._busy = True
         # (a screen with very small pixels, PocketTerm OS: Tk is told sizes for 411 pixels, a picture named "hd..." has all the real ones)
         z = getattr(tk, "PTOS_SCALE", 1)
-        big = {key: (key[0], round(key[1] * z)) for key in batch}
+        big = {key: (key[0].removeprefix("grey:"), round(key[1] * z)) for key in batch}
 
         def load():
             res = loader.load(list(big.values()))
-            return {key: res.get(b) for key, b in big.items()} if isinstance(res, dict) else None
+            return {key: (grey(res.get(b)) if key[0].startswith("grey:") else res.get(b)) for key, b in big.items()} if isinstance(res, dict) else None
         self.app.bg(load, lambda res: self._done(loader, batch, res))
 
     def _done(self, loader, batch, res):

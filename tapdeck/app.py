@@ -551,12 +551,19 @@ class Tapdeck(MainPages):
         return 96 + self.edge() if self.tall() else 74
 
     def _nav_fit(self, e):
-        """The window became upright, or wide again: the bottom bar has another height there."""
+        """The window became upright, or wide again: the bottom bar has another height there, or is not there."""
+        if e.widget is self.root and self.stack and self.launcher() and self.bare(self.stack[-1][0]) == bool(self.nav.winfo_manager()):
+            self.root.after_idle(self._nav_again)
         if e.widget is self.root and getattr(self, "_nav_btns", None) and self.nav.winfo_exists() and \
                 int(str(self.nav.cget("height"))) != self.nav_h():
             self.nav.configure(height=self.nav_h())
             self._nav_btns = None
             self._build_nav(self._nav_active)
+
+    def _nav_again(self):
+        if self.stack and self.nav.winfo_exists() and self.bare(self.stack[-1][0]) == bool(self.nav.winfo_manager()):
+            self.show_nav(not self.bare(self.stack[-1][0]))
+            self.refresh()
 
     def _nav_to(self, key, cmd):
         """Nav bar tap: the new page slides in from the side of the button (right of the current one:
