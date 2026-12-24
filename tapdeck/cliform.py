@@ -515,7 +515,9 @@ class _Usage:
         self.again = False
         self.opts, self.args, self.fixed, self.words, self.new = [], [], {}, [], []
         # one word written in pieces: [USER@]HOST[:PORT]/DIR
-        line = re.sub(r"(?<=\w)\[(:\w+)\](?=/)", r"\1", re.sub(r"\[(\w+@)\](?=\w)", r"\1", line))
+        line = re.sub(r"(?<=\w)\[(:\w+)\](?=/)", r"\1", re.sub(r"\[(\w+[@:])\](?=\w)", r"\1", line))
+        line = re.sub(r"(?<=[a-z])\[(:[a-z]\w*)\](?=\])", r"\1", line)              # [-w local_tun[:remote_tun]]
+        line = re.sub(r"\[(\w+)\]\[:\[(\w+)\]\]", r"\1:\2", line)                  # chown [OWNER][:[GROUP]]
         line = re.sub(r"(?<=\w)\((?:s|es)\)", "...", line)          # file(s): one or more
         tree = _tree(_tokens(line))
         if tree and isinstance(tree[0], str) and not tree[0].startswith("-"):
@@ -747,7 +749,7 @@ def _usage_lines(lines, name):
             elif not ways or _starts(raw, name) or (m[1] == "" and base == ind and not s.startswith(("[", "-", "<"))):
                 ways.append(s)
                 base = ind if base is None else base
-            elif re.match(r"-{1,2}\w[^\[\]|]*\s{2,}\S", s) or re.match(r"(?:where\s+)?[A-Z][A-Z-]*\s*:=", s) or \
+            elif re.match(r"-{1,2}\w[^\[\]|]*\s{2,}\S", s) or re.match(r"-\w(?:\[[^\]\s]*\])? [a-z]+ [a-z]+ [a-z]+ ", s) or re.match(r"(?:where\s+)?[A-Z][A-Z-]*\s*:=", s) or \
                     (re.fullmatch(r"[A-Z][\w /()-]*:", s)):
                 break                               # the options start without a blank line
             elif base is not None and ind < min(base, 4) and not s.startswith(("[", "<", "-", "{")):
@@ -755,7 +757,8 @@ def _usage_lines(lines, name):
             else:
                 ways[-1] += " " + s
             j += 1
-        ways = [re.sub(r"\s+#.*$", "", w).strip() for w in ways if w.strip()]
+        # what is said about a line stands far to the right of it: vim [arguments] [file ..]       edit specified file(s)
+        ways = [re.sub(r"(?<=[\]>.\w-])\s{3,}[a-z]+ [a-z].*$", "", re.sub(r"\s+#.*$", "", w)).strip() for w in ways if w.strip()]
         if ways:
             return ways, i, j
     return [], 0, 0
@@ -906,8 +909,26 @@ def parse_help(text, name="", sub=()):
     return spec
 
 
+def _slashed(row):
+    """nmap: "-sS/sT/sA: …", "-oN/-oX <file>: …" and "-f; --mtu <val>: …" are several options in one row. Each gets a row of its own, [] when
+    it is not like that. (-g/--source-port is one with two names.)"""
+    m = re.match(r"(\s*)(-\w); (--[\w-]+ <[^>\n]+>)(: .*)$", row, re.S)
+    if m:
+        return [m[1] + m[2] + m[4], m[1] + m[3] + m[4]]
+    m = re.match(r"(\s*)(--?)([\w-]{2,})((?:/-{0,2}[\w-]{2,})+)(\s+<[^>\n]+>)?(: .*)$", row, re.S)
+    if not m:
+        return []
+    more = [re.match(r"(-*)(.*)", x).groups() for x in m[4][1:].split("/")]
+    if any(d not in ("", m[2]) for d, _ in more):
+        return []
+    return [m[1] + m[2] + n + (m[5] or "") + m[6] for n in (m[3], *(n for _, n in more))]
+
+
 def _option_line(s):
     """Options on one line of the list: normally one, on find-style lines ("-depth -maxdepth N") several."""
+    rows = _slashed(s)
+    if rows:
+        return [o for row in rows for o in _option_line(row)]
     out, rest = [], s
     while True:
         o, after = _read_head(rest)

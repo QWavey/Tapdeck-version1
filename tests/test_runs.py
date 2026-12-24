@@ -25,6 +25,36 @@ def request(spec=None, values=None, **kw):
                  "root": False, "cwd": ""}, **kw)
 
 
+class UsageLineTests(unittest.TestCase):
+    """Help texts that were read wrongly: the command was another one than the form showed."""
+
+    def read(self, name, text):
+        from tapdeck import cliform
+        spec = cliform.parse_help(text, name)
+        return {n: o for o in spec["opts"] for n in o["names"]}, [a["name"] for a in spec["usages"][0]["args"] if a["required"]], spec
+
+    def test_pieces_of_one_word(self):
+        opts, need, spec = self.read("ssh", "usage: ssh [-46AaCf] [-c cipher_spec] [-D [bind_address:]port] [-p port]\n           [-w local_tun[:remote_tun]] destination [command [argument ...]]\n")
+        self.assertEqual((opts["-D"]["kind"], opts["-w"]["meta"], need), ("text", "local_tun:remote_tun", ["destination"]))
+        self.assertEqual([a["name"] for a in spec["usages"][0]["args"]], ["destination", "command", "argument"])
+        self.assertEqual(self.read("chown", "Usage: chown [OPTION]... [OWNER][:[GROUP]] FILE...\n")[1], ["OWNER:GROUP", "FILE"])
+
+    def test_words_that_explain_a_line(self):
+        self.assertEqual(self.read("vim", "Usage: vim [arguments] [file ..]       edit specified file(s)\n   or: vim [arguments] -               read text from stdin\n\n"
+                                          "Arguments:\n   -R\t\t\tReadonly mode\n")[1], [])
+        self.assertEqual(self.read("perl", "Usage: perl [switches] [--] [programfile] [arguments]\n  -0[octal/hexadecimal] specify record separator (\\0, if no argument)\n"
+                                           "  -a                    autosplit mode with -n or -p\n")[1], [])
+
+    def test_options_joined_by_a_slash(self):
+        opts, _, spec = self.read("nmap", "Usage: nmap [Scan Type(s)] [Options] {target specification}\nSCAN TECHNIQUES:\n  -sS/sT/sA: TCP SYN/Connect()/ACK scans\n"
+                                          "  --min-hostgroup/max-hostgroup <size>: Parallel host scan group sizes\n  -f; --mtu <val>: fragment packets\n"
+                                          "  -g/--source-port <portnum>: Use given port number\n  -oN/-oX <file>: Output scan in normal or XML\n")
+        self.assertLessEqual({"-sS", "-sT", "-sA", "--min-hostgroup", "--max-hostgroup", "-f", "--mtu", "-oN", "-oX"}, set(opts))
+        self.assertIsNot(opts["-oN"], opts["-oX"])
+        self.assertIs(opts["-g"], opts["--source-port"])
+        self.assertEqual([bool(opts[n]["meta"]) for n in ("-sT", "--max-hostgroup", "-f", "--mtu", "-oX")], [False, True, False, True, True])
+
+
 class TypedSecretTests(unittest.TestCase):
     """A password typed under "More arguments"."""
     HELP = "Usage: get [OPTION]... URL\n\nOptions:\n  -p, --password=PASS     the password\n  -o, --output=FILE       where to\n  -v, --verbose           say more\n"

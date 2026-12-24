@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.3
+- Fixed: Command forms: nmap has all its scan types and output formats, ssh a field for -D, chown the group.
+- Fixed: Command forms: vim and perl no longer ask for words that only explain their usage.
+
 ## 1.21.2
 - Fixed: apps whose menu entry names a folder to start in did not open, and those in subfolders (Wine) were missing.
 - Fixed: Command forms: a password typed under "More arguments" is never stored or shown. A value that begins with a dash arrives.
