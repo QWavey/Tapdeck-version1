@@ -213,7 +213,7 @@ class Tapdeck(MainPages):
             res = startup.follow_on_top(on, owner, full)
             if getattr(self, "guard", None):
                 with self._guard_lock:
-                    startup.follow_guarded(self.guard, on, full, res[0], getattr(self, "_aside", False))
+                    startup.follow_guarded(self.guard, on or self.cover.locked, full, res[0], getattr(self, "_aside", False) and not self.cover.locked)
             return res
 
         def done(res):
@@ -1502,7 +1502,9 @@ class Tapdeck(MainPages):
     def _start_cover(self):
         from . import cover, guard, idle
         self._idle_watch = idle.IdleWatch(
-            lambda: self.s["saver_secs"], lambda: self.call_soon(self._idle_now),
+            # (on KDE with Wayland the desktop's own lock stays, see session.saver_settings: not both)
+            lambda: 0 if session.on("KDE") and os.environ.get("XDG_SESSION_TYPE") == "wayland" else self.s["saver_secs"],
+            lambda: self.call_soon(self._idle_now),
             # what Tapdeck saw itself; behind another app it can't know
             own=lambda: None if getattr(self, "_aside", False) or not self._focused else time.monotonic() - self._last_touch,
             blocked=lambda: self.cover.mode is not None
@@ -1785,8 +1787,10 @@ class Tapdeck(MainPages):
             dog.beat()
         self._windows_asked()                # (in case the focus was here already)
         gap = cover.awake_clock() - time.monotonic()
-        if gap - getattr(self, "_gap", gap) > 20 and self.s["saver_lock"] and not self.cover.locked and self.can_check_password():
-            self.cover.lock_now()            # the device slept (lid, the desktop's menu): the password question comes now
+        if gap - getattr(self, "_gap", gap) > 20 and self.s["saver_lock"] and not self.cover.locked and self.can_check_password() and \
+                (self.s["saver_secs"] or self.phone) and not session.on("KDE"):
+            # the device slept (lid, the desktop's menu): the password question comes now, where the desktop has none of its own
+            self.cover.lock_now()
         self._gap = gap
         self.root.after(1000 if not getattr(self, "_saver_on", False) else 5000, self._beat)      # (the watchdog waits 30 s)
 

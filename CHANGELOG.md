@@ -1,7 +1,11 @@
 # Changelog
 
+## 1.18.2
+- Fixed: the lock screen that comes after the device slept switches the display on, and never asks a second time where the desktop asks itself.
+- Fixed: XFCE: Alt+F2 and Alt+Tab stay off when Tapdeck restarts while it is locked.
+
 ## 1.18.1
-- Fixed: safer lock screen: the desktop's command window (Alt+F2) and Alt+Tab are off while it is locked, every try of a password counts, nothing that started before can open over it, no notices show on it, and it comes after the device slept (lid).
+- Fixed: safer lock screen: the desktop's command window (Alt+F2; on XFCE Alt+Tab, too) is off while it is locked, every try of a password counts, nothing that started before can open over it, no notices show on it, and it comes after the device slept (lid).
 - Added: hold a picture in Files and tap "Use as wallpaper" (with Cards, List, Folders or Dots).
 
 ## 1.18.0

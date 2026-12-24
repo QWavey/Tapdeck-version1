@@ -295,6 +295,8 @@ class Cover:
         self.show_lock()
 
     def show_lock(self):
+        if self.mode == "off" and not self.app.preview:       # (it came by itself, after the device slept: nobody would see it)
+            self.app.bg(lambda: self.app.screen.display_power(True))
         self._cancel()
         self.close_prompt(back=False)
         self._come_front()
