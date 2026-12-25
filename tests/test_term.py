@@ -41,6 +41,24 @@ class KeyTests(unittest.TestCase):
 
 
 @unittest.skipIf(term.pyte is None, "pyte not installed")
+class TapTests(unittest.TestCase):
+    def tap(self, phone=True, open_=False, marked=None, moved=False, alive=True, holding=False):
+        """Does the keyboard come?"""
+        from unittest import mock
+        from tapdeck.pages_term import TerminalPage
+        page = mock.Mock(_hold_job=None, _selecting=holding, _sel=marked, _moved=moved, _newest=None, _early=False, kb_on=open_)
+        page.app.phone = phone
+        page.session.return_value = mock.Mock(alive=alive)
+        TerminalPage._release(page, mock.Mock(x=100, y=300))
+        return page._toggle_kb.called
+
+    def test_a_tap_on_a_phone_brings_the_keyboard(self):
+        self.assertTrue(self.tap())
+        for other in ({"phone": False}, {"open_": True}, {"marked": ((1, 2), (1, 5))}, {"moved": True}, {"alive": False}, {"holding": True}):
+            self.assertFalse(self.tap(**other), other)
+
+
+@unittest.skipIf(term.pyte is None, "pyte not installed")
 class ScreenTests(unittest.TestCase):
     def test_colours_by_number(self):
         s = term._screen(30, 4)

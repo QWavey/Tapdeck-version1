@@ -198,6 +198,17 @@ class Recents:
         except OSError:
             return False
 
+    def shows_keys(self):
+        """Are the three buttons below other programs, too? That program draws them, so only when it is there"""
+        if self.sock is None or not self.app.three_keys():
+            return False
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+                s.connect(_place(THEIRS))                # (says nothing, wakes nobody)
+            return True
+        except OSError:
+            return False
+
     def soon(self):
         """Another page, or something opened over it: says so as soon as Tk has time, once"""
         if self._job is None and self.sock is not None:
@@ -208,7 +219,7 @@ class Recents:
         page = app.stack[-1][0] if app.stack else ""
         sess = self._in_front()
         cover = app.cover.open() if hasattr(app, "cover") else False
-        return {"page": page, "session": self._id(sess) if sess is not None and sess.alive else None, "nav": app.nav_style(), "cover": cover,
+        return {"page": page, "session": self._id(sess) if sess is not None and sess.alive else None, "nav": app.nav_style(), "three": app.three_keys(), "cover": cover,
                 "busy": app.overlay is not None or cover or not app.s["welcomed"]}
 
     def _tell(self, again=False):

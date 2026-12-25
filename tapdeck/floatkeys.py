@@ -189,7 +189,7 @@ class FloatKeys:
         kind = None
         if away and not app.cover.open() and not getattr(app, "_closing", False) and not (app.recents and app.recents.on):
             # (on top, Tapdeck takes a lost focus back by itself: no house for that moment)
-            kind = "button" if self.wanted() and self.available() else "home" if app.ptos or aside and self.house() else None
+            kind = "button" if self.wanted() and self.available() else "home" if (app.ptos or aside and self.house()) and not self._low() else None
             if app.ptos:
                 self._again()                              # (the window in front changes without a word to us)
                 if device.in_front().startswith("ptos"):
@@ -198,6 +198,11 @@ class FloatKeys:
             self._drop()
         elif self.win is None or not self.win.winfo_exists():
             self._button(kind)
+
+    def _low(self):
+        """So high are the three buttons (open apps, home, back) that PocketTerm OS shows below other programs"""
+        from .launcher_pages import KEYS_H
+        return KEYS_H + self.app.edge() // 4 if self.app.recents and self.app.recents.shows_keys() else 0
 
     _look = None
 
@@ -261,7 +266,7 @@ class FloatKeys:
 
     def move(self, y):
         w, h = self._screen()
-        self.y = max(self.app.free_top(), min(h - BUTTON, int(y)))
+        self.y = max(self.app.free_top(), min(h - BUTTON - self._low(), int(y)))
         self._place(BUTTON, BUTTON, w - BUTTON, self.y)
 
     def open(self):
@@ -287,7 +292,7 @@ class FloatKeys:
             key(text, lambda name=name: self.type(name), repeat=True)
         key("", self._home, now=False, icon="home")
         Keyboard(win, p, self.type, font=app.f_bold, small=app.f_small, key_h=app.key_h(42)).pack(fill="x")
-        if app.edge():
+        if app.edge() and not self._low():
             tk.Frame(win, bg=p["bar"], height=app.edge()).pack()
         self._put()
 
@@ -295,7 +300,7 @@ class FloatKeys:
         self.win.update_idletasks()
         w, h = self._screen()
         high = self.win.winfo_reqheight()
-        self._place(w, high, 0, self.app.free_top() if self.top else h - high)
+        self._place(w, high, 0, self.app.free_top() if self.top else h - high - self._low())
 
     def flip(self):
         """To the other edge: it covers where you type."""

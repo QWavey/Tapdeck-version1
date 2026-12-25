@@ -391,6 +391,25 @@ class PhoneCase(unittest.TestCase):
         self.assertFalse(old.winfo_exists())
         self.pump(.5)                                        # tearDown: no error out of the blue
 
+    def test_the_thread_that_moves_things_never_ends(self):
+        """Without it no page gets to its place any more"""
+        def goes():
+            g = smooth.Glide(self.root, [], 30)
+            self.wait(g.over.is_set)
+        veil = smooth.Picture(self.root, self.root.winfo_id(), (0, 0, 60, 60))
+        veil.on = [self.app.stage.winfo_id()]
+        veil.free()                                          # its dialog went in the middle of it
+        veil.free()
+        g = smooth.Glide(self.root, [], 60, veil=(veil, 0.0, 1.0))
+        self.wait(g.over.is_set)
+        goes()
+        broken = mock.Mock(mix=mock.Mock(side_effect=IndexError("something nobody thought of")))
+        with mock.patch.object(smooth.traceback, "print_exc") as said:
+            g = smooth.Glide(self.root, [], 60, veil=(broken, 0.0, 1.0))
+            self.wait(g.over.is_set)
+        self.assertTrue(said.called)
+        goes()
+
     def test_a_finger_on_a_notice(self):
         a, e = self.app, lambda x, y: mock.Mock(x_root=x, y_root=y)
         show = lambda: (type(a).notify(a, "Something", seconds=60), self.pump(.4), a._banner)[2]                  # noqa: E731

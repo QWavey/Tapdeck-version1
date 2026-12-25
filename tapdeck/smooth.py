@@ -6,6 +6,7 @@ import ctypes.util
 import os
 import threading
 import time
+import traceback
 
 AUTOMATIC = 0
 
@@ -262,9 +263,11 @@ class _Mover:
         try:
             if self.render is None:
                 self.render = _render(x, d)
-            picture.mix(x, d, self.render, a + (b - a) * e)
+            picture.mix(x, d, self.render, a + (b - a) * e, True)
         except (OSError, AttributeError):
             pass                                 # (without XRender nobody makes such a picture)
+        except Exception:                        # whatever it is: this thread must go on. Without it no page would ever get to its place again
+            traceback.print_exc()
 
 
 class Glide:
@@ -407,6 +410,7 @@ class Picture:
 
     def __init__(self, root, source, box):
         self.root, self.box, self.on, self.below, self.part, self.mixed = root, box, [], None, 0.0, False
+        self.busy = threading.Lock()             # two threads: nobody frees it while the other one still paints with it
         x, _, d = root._smooth
         if getattr(root, "_smooth_render", None) is None:
             root._smooth_render = _render(x, d)
@@ -434,8 +438,16 @@ class Picture:
 
     owner = None                                 # it goes with this one. (A dialog that follows another one takes the picture over)
 
-    def mix(self, x, d, render, part):
-        """part: how much of the other thing is seen, 0 to 1. (In the thread that moves things, too: then with its connection)"""
+    def mix(self, x, d, render, part, wait=False):
+        """part: how much of the other thing is seen, 0 to 1. (In the thread that moves things, too: then with its connection, and it waits until the server has done it.
+        Else the server may hear of the end of this picture, over Tk's connection, before it hears of what was still to be painted with it)"""
+        with self.busy:
+            if self.pixmaps:                     # (else it is gone already)
+                self._mix(x, d, render, part)
+                if wait:
+                    x.XSync(d, 0)
+
+    def _mix(self, x, d, render, part):
         self.part = part
         r, _, gc = render
         (was, now), (_, _, w, h) = self.pictures, self.box
@@ -460,15 +472,16 @@ class Picture:
             x.XFlush(d)
 
     def free(self):
-        if not self.pixmaps:
-            return
         x, _, d = self.root._smooth
-        for p in self.pictures:
-            self.root._smooth_render[0].XRenderFreePicture(d, p)
-        for p in self.pixmaps:                   # (a window keeps its ground as long as it needs it)
-            x.XFreePixmap(d, p)
-        self.pixmaps = []
-        x.XFlush(d)
+        with self.busy:
+            pixmaps, self.pixmaps = self.pixmaps, []
+            if not pixmaps:
+                return
+            for p in self.pictures:
+                self.root._smooth_render[0].XRenderFreePicture(d, p)
+            for p in pixmaps:                    # (a window keeps its ground as long as it needs it)
+                x.XFreePixmap(d, p)
+            x.XFlush(d)
 
 
 DARK = .55                                       # the page below a dialog

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.23.1
+- Fixed: phones: pages could stop moving altogether when a dialog closed at the wrong moment.
+- Added: phones: a tap on the terminal opens the keyboard.
+- Fixed: phones: with the three buttons at the lower edge, swiping up from there or in from the side does nothing any more.
+
 ## 1.23.0
 - Added: PocketTerm OS: what is open shows as cards with live pictures, also your terminals. Swipe up from the lower edge. Closing one asks first when something runs in it.
 - Added: PocketTerm OS: Auto-rotate, and a brightness that follows the light.

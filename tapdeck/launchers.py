@@ -1168,6 +1168,8 @@ class LauncherMixin:
     def flick(self, e):
         """A swipe up on the home page of a launcher theme: all apps (from the lower edge: what is running). Returns what
         to do, or None: no such page. (There a finger that moves down pulls the quick settings.)"""
+        if self.nav_style() == "buttons" and e.y_root - self.root.winfo_rooty() > self.root.winfo_height() - self.nav_h():
+            return None                          # the three buttons are for taps
         if self.stack and self.stack[-1][0] in ("system", "search", "folder") and self.bare(self.stack[-1][0]) and self.overlay is None and not self.cover.open() and \
                 e.y_root - self.root.winfo_rooty() > self.root.winfo_height() - 40:
             return self.home                     # from the line at the lower edge

@@ -117,7 +117,8 @@ class Tapdeck(MainPages):
                 root.tk.call("tk", "useinputmethods", "0")
                 root.bind_all("<KeyPress>", self._accents, add="+")
         Pressable.gestures = Gestures(root)
-        Pressable.gestures.rise = (lambda w: f"{w}.".startswith(f"{self.nav}.") or ".loweredge" in str(w), self._rise)
+        Pressable.gestures.rise = (lambda w: self.nav_style() != "buttons" and (f"{w}.".startswith(f"{self.nav}.") or ".loweredge" in str(w)), self._rise)
+        Pressable.gestures.edges = lambda: not self.three_keys()
         Pressable.gestures.flick = self.flick
         Pressable.gestures.lead = lambda *a: self.recents is not None and self.recents.lead(*a)
         Pressable.gestures.pull = self._pull_down, self._sb_release
@@ -702,6 +703,11 @@ class Tapdeck(MainPages):
         if not self.phone or not self.tall():
             return "bar"
         return want if want in ("bar", "line", "buttons") else "line" if self.launcher() else "bar"
+
+    def three_keys(self):
+        """Somebody has chosen the three buttons: then nobody wants the swipes that do the same (as on Android). On its side a phone shows our own five, but other programs have the three
+        there, too (PocketTerm OS: recents.py)"""
+        return self.phone and self.s["navigation"] == "buttons"
 
     def nav_h(self):
         from .launcher_pages import KEYS_H, LINE_H

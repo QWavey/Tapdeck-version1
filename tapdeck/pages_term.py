@@ -758,7 +758,8 @@ class TerminalPage:
         if getattr(self, "_selecting", False):
             self._selecting = False
             return                                  # keep the marking; Copy is shown
-        if not self._moved and getattr(self, "_sel", None):
+        marked = getattr(self, "_sel", None)
+        if not self._moved and marked:
             self._sel = None                        # a tap clears the marking
             self._show_mark()
         s = self.session()
@@ -770,6 +771,8 @@ class TerminalPage:
             return
         if not self._moved and s is not None and not s.alive and not self._early:
             self._ended_tap(e)
+        elif not self._moved and s is not None and s.alive and not marked and not self._early and self.app.phone and not self.kb_on:
+            self._toggle_kb()                       # a phone has no other keys: a tap means "I want to type here"
 
     def _ended_tap(self, e):
         h = self.canvas.winfo_height()

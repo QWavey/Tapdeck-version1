@@ -192,6 +192,7 @@ class Gestures:
         self.lead = lambda what, x, y: False       # who follows a finger that comes up from the bottom bar: lead("finger" | "move" | "up", x, y), True: it does
         self.leading = False
         self.middle = lambda: True   # swipes sideways also in the middle of the page?
+        self.edges = lambda: True    # does a swipe from the left or right edge mean something? (Not beside the three buttons. It is no tap then either)
         self.turn = None             # turn(way, rim): a swipe sideways, way 1 = to the right; rim: it came from the edge
         self.sideways, self.rim, self.t_down = False, 0, 0
         root.bind_all("<ButtonPress-1>", self._press, add="+")
@@ -312,7 +313,7 @@ class Gestures:
             way, rim = (1 if dx > 0 else -1), self.rim
             self.start = None
             if rim:                      # like pulling something out of the edge: as slowly as one likes, and back again if one changes one's mind
-                if way == rim and abs(dx) >= BACK:
+                if way == rim and abs(dx) >= BACK and self.edges():
                     self.root.after_idle(self.turn, way, True)
             elif abs(dx) > max(60, self.root.winfo_width() // 5) and abs(dx) > 1.5 * abs(dy) and e.time - self.t_down < 900:
                 self.root.after_idle(self.turn, way, False)

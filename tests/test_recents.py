@@ -103,6 +103,57 @@ class RecentsTests(unittest.TestCase):
         self.assertEqual((self.r.peeks, p.frame.winfo_exists()), ({}, 0))
         self.assertEqual([c["name"] for c in self.ask(do="end", ids=[two])["cards"]], ["One"])
 
+    def test_three_buttons_and_no_swipes(self):
+        app, g = self.app, ui.Pressable.gestures
+        told, turned, up = [], [], []
+        self.addCleanup(app.s.set, "navigation", app.s["navigation"])
+        self.addCleanup(setattr, g, "turn", g.turn)
+        self.addCleanup(setattr, g, "lead", g.lead)
+        self.addCleanup(setattr, g, "rise", g.rise)
+        g.turn, g.lead = (lambda way, rim: turned.append((way, rim))), (lambda *a: told.append(a[0]) or True)
+        g.rise = g.rise[0], lambda: up.append(1)
+
+        def under(x, y):
+            """What lies there of the page and the bar. (Not winfo_containing: on a screen with other tests another program's window may lie there)"""
+            found, todo = None, [w for w in (app.body.master, app.nav) if w.winfo_ismapped()]
+            for w in todo:
+                if w.winfo_ismapped() and 0 <= x - w.winfo_rootx() < w.winfo_width() and 0 <= y - w.winfo_rooty() < w.winfo_height():
+                    found = w
+                    todo += w.winfo_children()
+            return found
+
+        def finger(x0, y0, x1, y1):
+            w = under(app.root.winfo_rootx() + x0, app.root.winfo_rooty() + y0)
+            at = [types.SimpleNamespace(widget=w, x=0, y=0, num=1, time=1000 + 12 * i, x_root=app.root.winfo_rootx() + round(x0 + (x1 - x0) * i / 10),
+                                        y_root=app.root.winfo_rooty() + round(y0 + (y1 - y0) * i / 10)) for i in range(11)]
+            g._press(at[0])
+            for e in at[1:]:
+                g._motion(e)
+            g._release(at[-1])
+            self.pump(.05)
+        for launcher in ("tiles", "thumb"):
+            app.s.set("launcher", launcher)
+            for nav, rims, swipes in (("line", True, True), ("bar", True, True), ("buttons", False, False)):
+                with self.subTest(nav, launcher=launcher):
+                    app._set("navigation", nav)
+                    app.go("terminal")
+                    self.pump(.4)
+                    w, h = app.root.winfo_width(), app.root.winfo_height()
+                    self.assertEqual(self.r.state()["three"], nav == "buttons")
+                    for list_ in (told, turned, up):
+                        list_.clear()
+                    finger(3, h // 2, 200, h // 2 + 4)
+                    finger(w - 3, h // 2, w - 200, h // 2 + 4)
+                    self.assertEqual(turned, [(1, True), (-1, True)] if rims else [], "from the side edges")
+                    finger(w // 2, h - 12, w // 2, h - 260)
+                    self.assertEqual(bool(told or up), swipes, "from the lower edge")
+                    app.go("home", reset=True)
+                    self.pump(.4)
+                    before = app.stack[-1][0]
+                    told.clear(), up.clear()
+                    finger(w // 2, h - 12, w // 2, h - 260)
+                    self.assertEqual((bool(told or up), app.stack[-1][0]), (False, before) if nav == "buttons" else (bool(told or up), app.stack[-1][0]))
+
     @unittest.skipUnless(os.path.isdir("/proc/self"), "needs Linux")
     def test_what_runs_in_a_terminal_is_never_ended_without_a_question(self):
         app, made = self.app, []

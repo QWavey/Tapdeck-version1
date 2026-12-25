@@ -661,7 +661,7 @@ class LauncherTests(unittest.TestCase):
         self.home("thumb")
         a.close_overlay(animate=False)
         a.go("all", direction=0)
-        self.wait(lambda: len(a.current_page.rows) == len(a.apps))
+        self.wait(lambda: len(a.current_page.rows) == len(a.apps) and a.current_page.rows[-1][1].winfo_ismapped() and a.current_page.rows[-1][1].winfo_y() > 100)
         self.pump(0.1)
         rows, nav = a.current_page.rows, a.keynav
         letters = sorted({x.letter for x in a.apps})
