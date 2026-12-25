@@ -108,6 +108,8 @@ class TerminalPage:
         if not self.top.winfo_exists():
             return                               # asked for by _draw just before the page was left
         a, p = self.app, self.app.pal
+        if a.recents:
+            a.recents.soon()
         for w in self.top.winfo_children():
             w.destroy()
         self._alive, self._as_root = [s.alive for s in a.sessions], self._roots()

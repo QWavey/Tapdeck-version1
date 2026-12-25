@@ -24,7 +24,7 @@ class NumberPad:
         self.app, self.on_submit, self.validate, self.needed = app, on_submit, validate, needed
         self.start = start                 # where − and + begin while the field is empty (the program's default)
         p = app.pal
-        self.ov = ov = app._open_overlay()
+        self.ov, ov, come = app.leaf(.62)
         top = tk.Frame(ov, bg=p["bar"])
         top.pack(fill="x", padx=10, pady=(8, 0))
         Button(top, p, "Cancel", command=app.close_overlay, font=app.f_bold, height=46, width=110, bg=p["bar"]).pack(side="left")
@@ -67,7 +67,8 @@ class NumberPad:
             self.entry.bind(seq, lambda e, by=by: (self.step(by), "break")[1])
         self.entry.focus_set()
         self.entry.icursor("end")
-        arm(ov)
+        arm(self.ov)
+        come()
 
     @staticmethod
     def put(pad, r, c, key, rows=1):

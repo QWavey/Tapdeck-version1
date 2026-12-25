@@ -277,6 +277,8 @@ tapdeck/
   session.py    lock, log out, screenshot, connection test
   autostart.py  start at login
   screen.py     brightness, rotation, screen blanking
+  sense.py      PocketTerm OS: switches for auto-rotate and the brightness that follows the light
+  smooth.py     phones: pages and windows move as finished pictures
   monitor.py    CPU, memory, disk, network readings, processes
   pages_extra.py Monitor and Display pages
   pages_term.py the Terminal page; term.py: the terminal behind it
@@ -286,6 +288,7 @@ tapdeck/
   pages_diag.py Check keys & sound
   popup.py      floating Wi-Fi and Bluetooth windows
   switcher.py   list of open windows and tabs; windows.py: asks the desktop for them
+  recents.py    PocketTerm OS: the same as cards with live pictures (a program of the system shows them)
   cover.py      screen saver, lock screen, power button window
   idle.py       how long nobody touched the device
   pam.py        checks the login password

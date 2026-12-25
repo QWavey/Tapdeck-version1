@@ -4,7 +4,7 @@ a program that asks something can be answered as usual. Starting runs and keepin
 import time
 import tkinter as tk
 
-from . import runs
+from . import anim, runs
 from .pages_term import CHROME, TerminalPage
 from .settings import text_on
 from .ui import Button, Pressable, draw_icon, round_rect
@@ -23,7 +23,7 @@ class BarButton(Pressable):
 
     def draw(self, pressed):
         w, h = self.winfo_width(), self.winfo_height()
-        round_rect(self, 0, 0, w, h, 14, fill="#3a3d42" if pressed else "#17181b", outline="")
+        round_rect(self, 0, 0, w, h, 14, fill=anim.mix("#17181b", "#3a3d42", self.press_t), outline="")
         if self.icon == "stop":
             self.create_rectangle(18, h / 2 - 9, 36, h / 2 + 9, fill="#ff6b6b", outline="")
         else:

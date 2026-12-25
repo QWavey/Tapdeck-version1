@@ -4,7 +4,7 @@ import tkinter as tk
 import types
 
 from . import anim, launchers, sound
-from .settings import ACCENTS, THEMES
+from .settings import ACCENTS, LOOKS, THEMES
 from .ui import Button, Segmented, Swatches, SwitchRow, draw_icon
 
 STEPS = ("hello", "look", "sound", "keyboard", "startup", "done")
@@ -54,10 +54,14 @@ def run(app, i=0):
         Segmented(body, p, [(k, k.capitalize()) for k in THEMES], app.s["theme"], theme,
                   font=app.f_bold, height=52).pack(fill="x")
 
+        theirs = LOOKS[app.s["launcher"]]["acc"] if app.s["launcher"] in LOOKS else None      # (as in Look & feel: first the one that goes with the home page)
+
         def accent(v):
-            app._set("accent", v)
+            app.s.set("accent_own", v != "theme")
+            app._set("accent", "yellow" if v == "theme" else v)
             run(app, i)
-        Swatches(body, p, ACCENTS, app.s["accent"], accent, size=46, bg=p["tile"]).pack(anchor="w", pady=(10, 0))
+        Swatches(body, p, {**({"theme": theirs} if theirs else {}), **ACCENTS}, "theme" if theirs and not app.s.own_accent() else app.s["accent"], accent, size=46,
+                 bg=p["tile"]).pack(anchor="w", pady=(10, 0))
 
         def home(v):                      # (seen when the wizard closes)
             app._set("launcher", v)

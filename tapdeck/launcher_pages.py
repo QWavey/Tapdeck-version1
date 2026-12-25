@@ -9,7 +9,7 @@ from . import anim, catalog
 from . import files as files_mod
 from .launchers import Entry, Glass, Image, Launcher, draw_icon, photo, paint_wall, scale
 from .keynav import type_into
-from .ui import Pressable
+from .ui import Pressable, Row
 
 
 # ---------------------------------------------------------------- the lower edge
@@ -163,6 +163,7 @@ class Search(Launcher):
         super().__init__(app, kind, frame, page="search")
         if self.trial:
             return
+        app.no_wait()
         app.bg(lambda: files_mod.index_names(app.files_backend.home()), self._indexed)
 
     @classmethod
@@ -295,7 +296,14 @@ def page_there(app):
 
 def make_ready(app, which=(("system", System), ("search", Search))):
     """While nothing happens: the pictures of these pages, so that the first time is as quick as every other one"""
-    if not which or not app.smooth or not page_there(app) or not app.stack:
+    if not which:
+        app.make_page_ready()
+        return
+    if not app.smooth or not app.stack:
+        return
+    if not page_there(app):                      # (a phone that lies on its side: its pictures all the same)
+        pictures_ready(app)
+        app.root.after(600, app.make_page_ready)
         return
     if app.stack[-1][0] != "home" or app.overlay is not None or app.cover.open() or getattr(app, "_slide", None) or not app.s["welcomed"]:
         app.root.after(4000, make_ready, app, which)
@@ -308,7 +316,18 @@ def make_ready(app, which=(("system", System), ("search", Search))):
         page.ready(app, app.launcher(), beside)
     finally:
         beside.destroy()
+    if name == "search":
+        pictures_ready(app)
     app.root.after(600, make_ready, app, which[1:])
+
+
+def pictures_ready(app):
+    """The apps' pictures in the places where they are seen first: what was used last, the list of all apps, a page that opens"""
+    by = {a.id: a.icon for a in app.apps}
+    first = [by[i] for i in dict.fromkeys([*app.s["recent"], *app.s["favourites"], *by]) if i in by]
+    app.icons.ahead([("grey:" if app.launcher() == "dots" else "") + i for i in first[:8] if i], round(58 * .62))
+    app.icons.ahead([a.icon for a in app.apps][:24], Row.PICTURE)
+    app.icons.ahead(first[:12], 74)
 
 
 def fade(app):

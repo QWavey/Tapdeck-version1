@@ -10,7 +10,8 @@ import time
 import tkinter as tk
 
 from .bt import picture
-from . import anim, perf, sound
+from . import anim, perf, sense, smooth, sound, ui
+from .smooth import DARK
 from .ui import Pressable, Segmented, Slider, draw_icon, resting, round_rect
 
 ARROW = 54        # px on the right of a toggle that open its floating window
@@ -41,10 +42,22 @@ class QuickToggle(Pressable):
         self._arrow = Pressable.last_tap is self and self._x > self.winfo_width() - ARROW
 
     def set(self, on, sub, known=True):
-        changed = (on, sub, known, False) != (self.on, self.sub, self.known, self.busy)
+        changed, was = (on, sub, known, False) != (self.on, self.sub, self.known, self.busy), self.on_t
         self.on, self.sub, self.known, self.busy = on, sub, known, False
-        if changed:
+        if changed and was != float(on) and self.winfo_viewable():
+            def step(t):                         # the colour goes over softly
+                self.on_t = was + (on - was) * t
+                self.redraw()
+            if self._going:
+                self._going.cancel()
+            self._going = anim.Animation(self, 180, step)
+        elif changed:
+            if self._going:
+                self._going.cancel()
+            self.on_t = float(on)
             self.redraw()
+
+    on_t, _going = 0.0, None
 
     def set_busy(self, sub=None):
         self.busy = True
@@ -62,22 +75,23 @@ class QuickToggle(Pressable):
     def draw(self, pressed):
         p = self.pal
         w, h = self.winfo_width(), self.winfo_height()
-        base = p["acc"] if self.on else p["tile2"]
+        base, on = anim.mix(p["tile2"], p["acc"], self.on_t), self.on_t > .5
         if self.busy:
             base = anim.mix(base, p["bg"], 0.25 + 0.25 * math.sin(getattr(self, "_phase", 0) / 2.5))
-        fill = anim.mix(base, p["bg"], 0.25 * self.press_t)
-        fg = p["on_acc"] if self.on else p["fg"]
-        mut = p["on_acc"] if self.on else p["mut"]
+        fill = anim.mix(base, anim.mix(p["held"], p["acc_dn"], self.on_t), self.press_t)
+        fg = p["on_acc"] if on else p["fg"]
+        mut = p["on_acc"] if on else p["mut"]
         round_rect(self, 0, 0, w, h, self.round, fill=fill, outline="")
         x = 58 if w >= 230 else 46                # (a narrow phone)
         draw_icon(self, self.icon, x - 44 if x == 58 else 8, (h - 32) / 2, 32, fg)
-        room = w - x - ARROW
-        self.create_text(x, h * 0.34, text=self.label, anchor="w", fill=fg, font=self.font)
-        self.create_text(x, h * 0.68, text=clip_text(self, self.sub, self.small, room), anchor="w", fill=mut,
-                         font=self.small)
-        x = w - ARROW
-        self.create_line(x, h * 0.28, x, h * 0.72, fill=anim.mix(fill, fg, 0.3), width=1)
-        draw_icon(self, "chev", x + (ARROW - 20) / 2, (h - 20) / 2, 20, fg)
+        chev = w - (ARROW + 20) / 2 if w >= 230 or ui.ROUND <= 1 else w - 32
+        room = (w - ARROW if ui.ROUND <= 1 else chev - 4) - x
+        for y, text, colour, font in ((h * .34, self.label, fg, self.font), (h * .68, self.sub, mut, self.small)):
+            text, font = narrower(self, text, font, room)
+            self.create_text(x, y, text=text, anchor="w", fill=colour, font=font)
+        if ui.ROUND <= 1:                         # (the square look: a line says that the arrow is a place of its own)
+            self.create_line(w - ARROW, h * .28, w - ARROW, h * .72, fill=anim.mix(fill, fg, .3), width=1)
+        draw_icon(self, "chev", chev, (h - 20) / 2, 20, fg)
 
 
 class QuickTile(Pressable):
@@ -107,6 +121,18 @@ def clip_text(widget, text, font, room):
     while text and wide(text + "…") > room:
         text = text[:-1]
     return text + "…"
+
+
+def narrower(widget, text, font, room):
+    """(text, font) that fit into `room` px: letters up to a fifth smaller, and only then a shorter text"""
+    if not font or not isinstance(font, (tuple, list)):
+        return clip_text(widget, text, font, room), font
+    wide = lambda f: widget.tk.call("font", "measure", f, "-displayof", widget._w, text)  # noqa: E731
+    size, least = abs(font[1]), max(9, round(abs(font[1]) * .8))
+    while size > least and wide((font[0], -size, *font[2:])) > room:
+        size -= 1
+    font = (font[0], -size, *font[2:])
+    return clip_text(widget, text, font, room), font
 
 
 def two_lines_fit(widget, text, font, room):
@@ -174,8 +200,12 @@ class QuickPanel(tk.Frame):
         for i, t in enumerate((self.wifi, self.bt)):
             t.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
             row.columnconfigure(i, weight=1, uniform="q")
+        # only where the phone can say how it is held (PocketTerm OS). It has its place as soon as that is known: _show
+        self.turn = QuickToggle(row, p, "turn", "Auto-rotate", lambda: self._sense("turn"), lambda: self._leave(lambda: app.go("display")), font=app.f_bold, small=app.f_small,
+                                width=280, height=74 + more) if sense.there() else None
 
         self.bright = self._slider_row("sys", lambda v, f: self._bright(v, f), None)
+        self.auto = self._auto_sign(self.bright) if sense.there() else None
         self.bright.why_not = lambda: self.app.toast((self.known.get("screen") or {}).get("detail") or "Still looking how this screen can be dimmed")
         self.vol = self._slider_row("speaker", lambda v, f: self._volume(v, f), self._mute)
 
@@ -213,7 +243,7 @@ class QuickPanel(tk.Frame):
         if self.soft:
             for w in self.taps:
                 if isinstance(w, (QuickToggle, QuickTile)):
-                    w.round = 30 if app.launcher() == "dots" else 24
+                    w.round = 30 if app.launcher() == "dots" or isinstance(w, QuickToggle) else 24          # (30: a whole pill, no straight piece at its ends)
         self.news = tk.Frame(self.box, bg=bg)
         self.news.pack(fill="x")
 
@@ -222,10 +252,14 @@ class QuickPanel(tk.Frame):
         app, p = self.app, self.pal
         if not app.tall():
             return
-        for w in self.news.winfo_children():
-            w.destroy()
         from . import jobs
         self.jobs = jobs.running() if app.ptos else []
+        now = [j["title"] for j in self.jobs], getattr(app, "notice_log", [])[:3]
+        if now == self.news_of and not self.jobs:
+            return                               # (they are there, and drawn)
+        self.news_of = now
+        for w in self.news.winfo_children():
+            w.destroy()
         self.bars = [self._job(n) for n in range(min(3, len(self.jobs)))]
         for when, text in getattr(app, "notice_log", [])[:3]:
             c = Pressable(self.news, command=lambda: self._leave(app.show_notices), width=200, height=62, bg=p["tile"])
@@ -238,6 +272,8 @@ class QuickPanel(tk.Frame):
                 c.create_text(16, h * .7, text=when, anchor="w", fill=p["mut"], font=app.f_nav)
             c.draw = draw
             c.pack(fill="x", pady=(8, 0))
+
+    news_of = None
 
     def _job(self, n):
         """Something that works in the background, and how far it is"""
@@ -295,7 +331,7 @@ class QuickPanel(tk.Frame):
         r.pack(fill="x", pady=(8 + gap if icon == "sys" else 2 + gap, 0))
         b = Pressable(r, command=on_icon, width=44, height=44, bg=p["tile"])
         b.pal, b.icon, b.hot = p, icon, False
-        b.draw = lambda pr: draw_icon(b, b.icon, 6, 7, 30, p["ink"] if b.hot else p["mut"])
+        b.draw = lambda pr: draw_icon(b, b.icon, 6, 7, 30, anim.mix(p["ink"] if b.hot else p["mut"], p["fg"] if b.hot else p["ink"], b.press_t))
         b.pack(side="left")
         pct = tk.Label(r, text="", bg=p["tile"], fg=p["mut"], font=self.app.f_small, width=5, anchor="e")
         pct.pack(side="right")
@@ -305,6 +341,22 @@ class QuickPanel(tk.Frame):
         s.icon_btn, s.pct = b, pct
         s.enabled = False
         return s
+
+    def _auto_sign(self, slider):
+        """A small A beside the brightness: it follows the light"""
+        p, app = self.pal, self.app
+        b = Pressable(slider.master, command=lambda: self._sense("light"), width=50, height=48, bg=p["tile"])
+        b.pal, b.on = p, False
+
+        def draw(pressed):
+            r, (x, y) = 14, (b.winfo_width() / 2, b.winfo_height() / 2)
+            back = anim.mix(p["acc"] if b.on else p["tile"], p["held"], b.press_t)
+            round_rect(b, x - r, y - r, x + r, y + r, r, fill=back, outline="")
+            if not b.on:
+                b.create_oval(x - r + 1, y - r + 1, x + r - 1, y + r - 1, outline=p["mut"], width=2)
+            b.create_text(x, y, text="A", fill=p["on_acc"] if b.on else p["mut"], font=app.f_bold)
+        b.draw = draw
+        return b
 
     # ------------------------------------------------------------ moving
     def app_drag(self):
@@ -316,16 +368,39 @@ class QuickPanel(tk.Frame):
         return self.box.winfo_reqheight() + self.FOOT
 
     def _park(self):
-        """Out of sight above the window."""
-        self.place_configure(y=-6, height=2)
+        """Out of sight above the window. On a phone as high as it is, with its finished picture (smooth.py): else all of it had to be drawn anew at every pull, before
+        anything moved"""
+        if self.app.smooth:
+            self.h = self._height()
+            self.place_configure(y=-self.h - 10, height=self.h)
+        else:
+            self.place_configure(y=-6, height=2)
+
+    def draw_ahead(self):
+        """While nothing happens"""
+        if self.winfo_exists() and self.app.smooth and self.state == "hidden" and not self._up:
+            self.update_idletasks()
+            self._park()
+            smooth.painted(self.app.root, self)
 
     def _put(self, y):
         """y = how far the lower edge is above its place (0 = open, -h = closed)."""
         self.y = y
         if getattr(self.app, "smooth", False):   # it keeps its picture: the whole panel comes down, as on a phone, and nothing on it is drawn anew
             self.place_configure(y=y, height=self.h)
+            self._shadow()
         else:
             self.place_configure(y=0, height=max(1, self.h + y))
+
+    _shadow_at = 0.0
+
+    def _shadow(self):
+        """The page below gets as dark as the panel is open, also under a finger that pulls it back and forth"""
+        veil = getattr(self.shade, "veil", None) if self.shade is not None else None
+        now = time.monotonic()
+        if veil is not None and (now - self._shadow_at > .022 or self.y in (0, -self.h)):         # (a whole screen: not in every step)
+            self._shadow_at = now
+            veil.set(DARK * max(0.0, 1 + self.y / max(1, self.h)))
 
     def _cover_rest(self):
         """The page under the open panel: covered, so no half rows look out. A tap there closes."""
@@ -335,9 +410,13 @@ class QuickPanel(tk.Frame):
             if not self.app.smooth:
                 hint = tk.Label(self.shade, text="Tap here or swipe up to close", bg=p["bg"], fg=p["mut"], font=self.app.f_small)
                 hint.place(relx=0.5, rely=0.5, anchor="center")
-        if not self.shade.winfo_ismapped():
-            self.app.ground(self.shade, self.h)          # the page as it is now, darker
-        self.shade.place(x=0, y=self.h, relwidth=1, relheight=1, height=-self.h)
+        if self.app.smooth:                      # from the first moment: it gets darker with the way of the panel
+            if not self.shade.winfo_ismapped():
+                self.app.ground(self.shade)
+            self.shade.place(x=0, y=0, relwidth=1, relheight=1)
+            self._shadow()
+        else:
+            self.shade.place(x=0, y=self.h, relwidth=1, relheight=1, height=-self.h)
         tk.Misc.tkraise(self.shade)
         tk.Misc.tkraise(self)
 
@@ -350,13 +429,20 @@ class QuickPanel(tk.Frame):
 
     def _uncover(self):
         if self.shade is not None and self.shade.winfo_exists():
-            self.shade.place_forget()
+            if self.app.smooth:                  # (with its picture of the whole screen)
+                self.shade.destroy()
+                self.shade = None
+            else:
+                self.shade.place_forget()
 
     def begin(self):
         """Take over the screen (before the first pixel shows)."""
         app = self.app
         if self._an:
             self._an.cancel()
+        if self._up:                     # (pulled again before it was gone)
+            self._up.cancel()
+            self._gone_up()
         self._show_clock()
         self._show_news()
         self.after(1000, self._jobs_tick)
@@ -368,6 +454,8 @@ class QuickPanel(tk.Frame):
         app.overlay_cancel = None
         app.quick_ctl = {"follow": self.follow, "settle": self.settle, "close": self.close, "ov": self}
         self._put(-self.h)
+        if app.smooth:
+            self._cover_rest()
         tk.Misc.tkraise(self)
 
     def open(self):
@@ -398,7 +486,8 @@ class QuickPanel(tk.Frame):
         y0 = self.y
         if target < 0:
             self._release_grab()
-            self._uncover()
+            if not self.app.smooth:
+                self._uncover()
         self._an = anim.Animation(self, ms if y0 != target else 0, lambda t: self._put(round(y0 + (target - y0) * t)),
                                   done=self._opened if target == 0 else self._closed, ease=anim.ease_out)
 
@@ -458,7 +547,7 @@ class QuickPanel(tk.Frame):
 
     # finger drags the open panel up (Gestures calls these)
     def sheet_drag(self, dy):
-        if self.state != "moving":
+        if self.state != "moving" and not self.app.smooth:
             self._uncover()
         self.state = "moving"
         self._put(max(-self.h, min(0, dy)))
@@ -473,8 +562,29 @@ class QuickPanel(tk.Frame):
             self.close()
 
     def _leave(self, fn):
-        self.hide()
+        """To a page: the panel goes up at once, as a finished picture, and that page comes in as soon as it is ready. (Before, one saw nothing until it was)"""
+        app, shade = self.app, self.shade
+        veil = getattr(shade, "veil", None) if shade is not None and shade.winfo_exists() else None
+        if not app.smooth or not anim.ENABLED or veil is None or self.state != "open" or app.overlay is not self:
+            self.hide()
+            fn()
+            return
+        self._release_grab()
+        self.state, app.overlay, app.overlay_cancel = "hidden", None, None
+        app._keys_back()
+        self._up = smooth.Glide(app.root, [(self, 0, self.y, 0, -self.h)], 200, self._gone_up, gone=[self])
+        app.bright = smooth.Glide(app.root, [], 90, ease=lambda t: t, veil=(veil, veil.part, 0.0), gone=[shade])        # (until then the page would come in behind its picture)
         fn()
+
+    _up = None                                   # on its way up while another page comes in
+
+    def _gone_up(self):
+        """Tk hears of it"""
+        self._up = None
+        if self.state == "hidden" and self.winfo_exists():       # (another theme meanwhile: there is a new panel)
+            self._uncover()
+            self._park()
+            smooth.shown(self.app.root, self)
 
     # ------------------------------------------------------------ state
     def when_still(self, fn):
@@ -500,7 +610,7 @@ class QuickPanel(tk.Frame):
         self.info.configure(text="   ".join(bits))
 
     READERS = {"wifi": lambda a: a.net.status(), "bt": lambda a: a.bt.status(), "audio": lambda a: a.audio.status(),
-               "screen": lambda a: a.screen.status(a.s["bright_method"]),
+               "screen": lambda a: a.screen.status(a.s["bright_method"]), "sense": lambda a: sense.status() or {},
                "perf": lambda a: {"how": "ppd", "mode": "balanced"} if a.preview else perf.status()}
 
     def refresh(self, *keys):
@@ -547,6 +657,23 @@ class QuickPanel(tk.Frame):
         elif key == "screen":
             d = d or {}
             self._set_slider(self.bright, bool(d.get("mode")), d.get("value") or 0.0)
+        elif key == "sense" and self.turn is not None:
+            d = d or {}
+            self.turn.set(bool(d.get("turn")), "the picture turns with the phone" if d.get("turn") else "off, a small button offers it")
+            if bool(d.get("can_turn")) != bool(self.turn.winfo_manager()):
+                if not d.get("can_turn"):
+                    self.turn.grid_forget()
+                elif self.app.tall():
+                    self.turn.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(8, 0))
+                else:                                    # lying there is no room for one more row, but beside them
+                    self.turn.grid(row=0, column=2, sticky="nsew", padx=(8, 0))
+                self.turn.master.columnconfigure(2, weight=int(bool(d.get("can_turn")) and not self.app.tall()), uniform="q" if d.get("can_turn") and not self.app.tall() else "")
+            self.auto.on = bool(d.get("light"))
+            self.auto.redraw()
+            if bool(d.get("can_light")) != bool(self.auto.winfo_manager()):
+                self.auto.pack(side="right", before=self.bright.pct) if d.get("can_light") else self.auto.pack_forget()
+                if d.get("can_light"):                   # right beside the slider, the number stays at the edge
+                    self.bright.pct.pack_configure(before=self.auto)
         elif key == "perf":
             if d and d.get("how"):
                 self.perf.set_value(d.get("mode"))
@@ -688,6 +815,22 @@ class QuickPanel(tk.Frame):
             app.root.after(2500, lambda: self.winfo_exists() and self.refresh(key))
         app.bg(lambda: fn(target), done)
 
+    def _sense(self, what):
+        """Auto-rotate, or the brightness that follows the light"""
+        d = self.known.get("sense") or {}
+        on = d[what] = not d.get(what)
+        self._acts["sense"] += 1
+        self._show("sense")
+
+        def done(res):
+            self._acts["sense"] += 1
+            if not res[0]:
+                self._failed("sense", res[1], "This did not work")
+            elif what == "light" and on:                 # it gets as bright as it should be in a moment: the slider shows it
+                for ms in (900, 2500):
+                    self.app.root.after(ms, lambda: self.winfo_exists() and self.state == "open" and self.refresh("screen"))
+        self.app.bg(lambda: sense.switch(what, on), done)
+
     def _tap_wifi(self):
         self._switch(self.wifi, "wifi", "wifi", self.app.net.set_radio,
                      lambda on: f"nmcli radio wifi {'on' if on else 'off'}", "switch Wi-Fi")
@@ -732,6 +875,7 @@ def prepare(app):
     """Shortly after start: build the panel and read the state once, so the first pull is instant."""
     if app.overlay is None and not getattr(app, "_closing", False):
         panel(app).refresh()
+        app.root.after(600, app._quick.draw_ahead)
     elif not getattr(app, "_closing", False):
         app.root.after(4000, lambda: prepare(app))
 

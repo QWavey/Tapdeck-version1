@@ -208,6 +208,11 @@ class LauncherTests(unittest.TestCase):
         cell.event_generate("<ButtonRelease-1>", x=x, y=y, rootx=ox + dx, rooty=oy + dy, time=t + 1000)
         self.pump(0.4)
 
+    @unittest.skipUnless(launchers.Image, "needs Pillow")
+    def test_no_room_for_an_icon(self):
+        page = mock.Mock(masks={}, _mask=launchers.Launcher._mask)
+        self.assertEqual(launchers.Launcher.mask(page, (1, 1), -2).size, (1, 1))
+
     def test_move_icons(self):
         a = self.app
         self.addCleanup(lambda: (a.s.set("home_icons", []), a.s.set("home_off", []), a.s.set("favourites", [])))

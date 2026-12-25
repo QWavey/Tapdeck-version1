@@ -232,7 +232,7 @@ class Asker:
         """A question with Yes and No, or a message with OK. A long text scrolls, the buttons always stay.
         quiet: the text only says who asks."""
         app, p = self.app, self.app.pal
-        ov = app._open_overlay()
+        _, ov, come = app.leaf(.6)
         row = tk.Frame(ov, bg=p["bar"])
         row.pack(side="bottom", fill="x", padx=12, pady=(6, 12))
         close = Button(row, p, "No" if yes else "OK", command=app.close_overlay, kind="normal" if yes else "primary",
@@ -249,3 +249,4 @@ class Asker:
                  wraplength=app.wrap(600)).pack(fill="x", padx=4)
         if yes:
             app.keynav._set(close, sound=False)   # a stray Enter means No, as in the terminal: [y/N]
+        come()

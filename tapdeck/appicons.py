@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import tkinter as tk
 
 from .privileged import run_user
@@ -376,6 +377,24 @@ class Icons:
             return
         self.waiting.setdefault(key, []).append((widget, ready))
         self._later(20)
+
+    def ahead(self, names, size):
+        """While nothing happens: so they are there when a page shows them. Otherwise letters come in and turn into pictures one after another"""
+        for name in dict.fromkeys(n for n in names if n):
+            self.show(self.app.root, name, size, lambda pic: None)
+
+    def soon(self, name, size, seconds):
+        """The picture, also when it has to be read first (from the disk that takes a few milliseconds). None: it has none, or it takes longer"""
+        key = name, size
+        if not name or key in self.pics or self._busy:
+            return self.pics.get(key)
+        got, px = [], round(size * getattr(tk, "PTOS_SCALE", 1))
+        reader = threading.Thread(target=lambda: got.append(self.loader.load([(name, px)]).get((name, px))), daemon=True)
+        reader.start()
+        reader.join(seconds)
+        if got:
+            self.pics[key] = self._picture(got[0], size)
+        return self.pics.get(key)
 
     def _later(self, ms):
         if not self._job and not self._busy:

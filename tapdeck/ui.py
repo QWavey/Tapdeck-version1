@@ -12,6 +12,12 @@ RISE = 60       # px up from the bottom bar: a swipe
 RIM = 22        # px at the left and right edge where a swipe sideways means Back
 BACK = 48       # px it has to go for that
 
+def _bend(cx, cy, r, start, far):
+    """The points of an arc, for a line that goes on as a curve (Tk's own arcs have cut ends)"""
+    n = max(2, round(abs(far) / 10))
+    return tuple(z for i in range(n + 1) for a in (math.radians(start + far * i / n),) for z in (cx + r * math.cos(a), cy - r * math.sin(a)))
+
+
 # ---------------------------------------------------------------- icons
 # Primitives in a 40 x 40 box: ("l", x1,y1,x2,y2,...) polyline, ("c", cx,cy,r) circle,
 # ("a", cx,cy,r,start,extent) arc, ("r", x,y,w,h) rectangle, ("d", cx,cy,r) dot.
@@ -31,6 +37,7 @@ ICONS = {
     "headset": [("a", 20, 21, 14, 0, 180), ("r", 4, 21, 6, 11), ("r", 30, 21, 6, 11)],
     "earbuds": [("c", 12, 13, 6), ("l", 15, 18, 15, 33), ("c", 28, 13, 6), ("l", 25, 18, 25, 33)],
     "phone": [("r", 11, 4, 18, 32), ("l", 17, 31, 23, 31)],
+    "turn": [("r", 14.5, 11, 11, 18), ("a", 20, 20, 16, -4, 78), ("l", 29.5, 9, 23, 4, 29, -0.5), ("a", 20, 20, 16, 176, 78), ("l", 10.5, 31, 17, 36, 11, 40.5)],
     "laptop": [("r", 8, 8, 24, 17), ("l", 4, 31, 36, 31)],
     "mouse": [("a", 20, 16, 9, 0, 180), ("l", 11, 16, 11, 26), ("l", 29, 16, 29, 26), ("a", 20, 26, 9, 180, 180), ("l", 20, 12, 20, 18)],
     "gamepad": [("l", 12, 12, 28, 12, 34, 17, 36, 29, 31, 31, 26, 25, 14, 25, 9, 31, 4, 29, 6, 17, 12, 12),
@@ -79,11 +86,13 @@ ICONS = {
     "back": [("l", 25, 8, 13, 20, 25, 32)],
     "home": [("l", 5, 20, 20, 6, 35, 20), ("l", 10, 16, 10, 34, 30, 34, 30, 16)],
     "term": [("r", 4, 7, 32, 26), ("l", 10, 15, 16, 20, 10, 25), ("l", 19, 26, 29, 26)],
-    "moon": [("l", 24, 5, 15, 9, 11, 17, 12, 26, 18, 33, 27, 35, 34, 31, 27, 30, 21, 25, 19, 18, 20, 11, 24, 5)],
+    "moon": [("l", *_bend(25, 20, 14.7, 94, 219), *_bend(33.5, 16.5, 14.7, 274, -145))],
     "power": [("a", 20, 21, 13, 120, 300), ("l", 20, 5, 20, 20)],
     "palette": [("c", 20, 20, 15), ("d", 13, 15, 2.5), ("d", 20, 11, 2.5), ("d", 27, 15, 2.5), ("d", 15, 25, 2.5)],
     "setup": [("l", 6, 34, 22, 18), ("a", 27, 13, 8, 220, 280), ("l", 6, 34, 9, 36)],
-    "bell": [("l", 8, 28, 32, 28), ("l", 12, 28, 12, 18, 14.5, 12, 20, 9, 25.5, 12, 28, 18, 28, 28), ("d", 20, 33, 2)],
+    "bell": [("l", 8, 28, 32, 28), ("l", 12, 28, *_bend(20, 17, 8, 180, -180), 28, 28), ("d", 20, 33, 2)],
+    "bell_off": [("l", 8, 28, 32, 28), ("l", 12, 28, *_bend(20, 17, 8, 180, -180), 28, 28), ("d", 20, 33, 2), ("X", 6, 5, 35, 35)],
+    "vibrate": [("r", 14, 8, 12, 24), ("l", 8, 14, 8, 26), ("l", 32, 14, 32, 26), ("l", 3, 17, 3, 23), ("l", 37, 17, 37, 23)],
     "diag": [("l", 4, 21, 11, 21, 15, 10, 21, 31, 25, 17, 28, 21, 36, 21)],
     "info": [("c", 20, 20, 15), ("l", 20, 18, 20, 28), ("d", 20, 12, 2)],
     "kbd": [("r", 4, 11, 32, 19), ("l", 11, 25, 29, 25), ("d", 10, 17, 1.4), ("d", 16, 17, 1.4), ("d", 22, 17, 1.4), ("d", 28, 17, 1.4)],
@@ -132,19 +141,16 @@ def draw_icon(cv, key, x, y, size, color, width=None, dim=None):
             cv.create_rectangle(x + rx * s, y + ry * s, x + (rx + rw) * s, y + (ry + rh) * s, outline=color, width=w)
 
 
-ARC = 8           # corners of a quarter circle
 ROUND = 1.0      # how round everything is: more on phones and with a launcher theme (set by the app)
 
 
 def round_rect(cv, x1, y1, x2, y2, r, **kw):
     r = max(0, min(r * ROUND, (x2 - x1) / 2, (y2 - y1) / 2))
-    if ROUND > 1 and r > 3:              # real quarter circles
-        pts = []
-        for cx, cy, a in ((x2 - r, y1 + r, -90), (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90), (x1 + r, y1 + r, 180)):
-            for i in range(ARC + 1):
-                t = math.radians(a + 90 * i / ARC)
-                pts += (cx + r * math.cos(t), cy + r * math.sin(t))
-        return cv.create_polygon(pts, **kw)
+    if ROUND > 1 and r > 3:              # real quarter circles: a line and a curve in turn (each one is where it bends to, twice, and where it ends)
+        a, b, c, d, q = x1 + r, x2 - r, y1 + r, y2 - r, r * .4477
+        return cv.create_polygon(a, y1, a, y1, b, y1, b, y1, x2 - q, y1, x2, y1 + q, x2, c, x2, c, x2, d, x2, d, x2, y2 - q, x2 - q, y2,
+                                 b, y2, b, y2, a, y2, a, y2, x1 + q, y2, x1, y2 - q, x1, d, x1, d, x1, c, x1, c, x1, y1 + q, x1 + q, y1,
+                                 smooth="raw", splinesteps=max(8, min(40, round(r * getattr(tk, "PTOS_SCALE", 1) / 2.5))), **kw)
     pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
            x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
     return cv.create_polygon(pts, smooth=True, **kw)
@@ -183,6 +189,8 @@ class Gestures:
         self.pull = None             # (drag, release): what follows a finger that moves down there
         self.flicks = None
         self.pulling = False
+        self.lead = lambda what, x, y: False       # who follows a finger that comes up from the bottom bar: lead("finger" | "move" | "up", x, y), True: it does
+        self.leading = False
         self.middle = lambda: True   # swipes sideways also in the middle of the page?
         self.turn = None             # turn(way, rim): a swipe sideways, way 1 = to the right; rim: it came from the edge
         self.sideways, self.rim, self.t_down = False, 0, 0
@@ -224,7 +232,7 @@ class Gestures:
         self.captured = getattr(e.widget, "captures_drag", False)
         self.rising = bool(self.rise and self.rise[0](e.widget))
         self.flicks = self.flick(e) if self.flick else None
-        self.pulling = False
+        self.pulling = self.leading = False
         self.vel = 0.0
         self.t_last = self.t_down = e.time
         self.sideways = False
@@ -244,6 +252,12 @@ class Gestures:
         if self.start is None:
             return
         dy_total, dx = e.y_root - self.start[1], e.x_root - self.start[0]
+        if self.rising and not self.sideways and dy_total < -DRAG_SLOP and -dy_total > abs(dx) and self.lead("finger", *self.start):
+            self.leading, self.rising, self.dragging, self.flicks = True, False, True, None
+            Pressable.cancel_all()
+        if self.leading:
+            self.lead("move", e.x_root, e.y_root)
+            return
         if not self.dragging and self.turns and not self.sideways and (self.rim or e.time - self.t_down < 420) and abs(dx) > 2 * DRAG_SLOP and abs(dx) > 1.7 * abs(dy_total):
             self.sideways = True         # (later than that somebody holds a word to mark it.) No tap on what lies under the finger any more, and no scrolling
             Pressable.cancel_all()
@@ -289,6 +303,10 @@ class Gestures:
         self.t_last = e.time
 
     def _release(self, e):
+        if self.leading:
+            self.leading, self.start = False, None
+            self.lead("up", e.x_root, e.y_root)
+            return
         if self.sideways and self.start is not None:
             dx, dy = e.x_root - self.start[0], e.y_root - self.start[1]
             way, rim = (1 if dx > 0 else -1), self.rim
@@ -336,9 +354,25 @@ class Pressable(tk.Canvas):
         self.kb_focus = False
         self.bind("<ButtonPress-1>", self._down)
         self.bind("<ButtonRelease-1>", self._up)
-        self.bind("<Configure>", lambda e: self.redraw())
+        self._listen()
         Pressable._live.add(self)
-        self.bind("<Destroy>", lambda e: Pressable._live.discard(self), add="+")
+
+    def _listen(self):
+        """Their size and their end, and a finger that moves on them, heard once for all of them: Tk only says the name (and where). (An own binding for each makes an
+        object with nineteen values out of every event, a page has hundreds of them)"""
+        root = self._root()
+        if getattr(root, "_taps", None) is None:
+            taps = root._taps = {}
+
+            def gone(name):
+                Pressable._live.discard(taps.pop(name, None))
+            z = getattr(tk, "PTOS_SCALE", 1)
+            for what, do, says in (("<Configure>", lambda name: name in taps and taps[name]._sized(), "%W"), ("<Destroy>", gone, "%W"),
+                                   ("<B1-Motion>", lambda name, x, y: name in taps and taps[name]._moved(int(x) / z, int(y) / z), "%W %x %y")):
+                root.tk.call("bind", "Pressable", what, f"{root.register(do)} {says}")
+        root._taps[str(self)] = self
+        tags = self.bindtags()
+        self.bindtags((tags[0], "Pressable", *tags[1:]))
 
     @classmethod
     def cancel_all(cls):
@@ -382,6 +416,13 @@ class Pressable(tk.Canvas):
         self._animate_press(1.0, 70)
         if self.on_long:
             self._long_job = self._root().after(self.LONG_MS, self._fire_long)
+
+    def _moved(self, x, y):
+        """The finger has left it: no tap any more, and it is not lit any longer. (Not first when it is lifted, somewhere else by then)"""
+        if self.pressed and not (-DRAG_SLOP < x < self.winfo_width() + DRAG_SLOP and -DRAG_SLOP < y < self.winfo_height() + DRAG_SLOP):
+            self.pressed = False
+            self._cancel_long()
+            self._animate_press(0.0, 140)
 
     def _cancel_long(self):
         if self._long_job:
@@ -434,6 +475,10 @@ class Pressable(tk.Canvas):
             self.press_t = start + (target - start) * t
             self.redraw()
         self._pa = anim.Animation(self, ms, step)
+
+    def _sized(self):
+        from . import smooth
+        smooth.drawn_later(self) or self.redraw()
 
     def redraw(self):
         if not self.winfo_exists():
@@ -531,7 +576,7 @@ class Row(Pressable):
         w, h = self.winfo_width(), self.winfo_height()
         k = 1.0 if self.hot else self.press_t
         pressed = k > 0.5
-        fill = anim.mix(p["tile"], p["acc"], k)
+        fill = anim.mix(p["acc"], p["acc_dn"], self.press_t) if self.hot else anim.mix(p["tile"], p["acc"], k)
         fg = p["on_acc"] if pressed else p["fg"]
         mut = p["on_acc"] if pressed else p["mut"]
         round_rect(self, 0, 3, w, h - 3, 12, fill=fill, outline="")
@@ -576,13 +621,13 @@ class Button(Pressable):
     def draw(self, pressed):
         p = self.pal
         w, h = self.winfo_width(), self.winfo_height()
-        pressed = pressed or self.press_t > 0.5          # (lit for a moment after a short tap or Enter too)
+        k = self.press_t                                  # (it goes over softly, there and back. What is written on it changes in the middle)
         if self.kind == "primary":
-            fill, fg = (p["acc_dn"] if pressed else p["acc"]), p["on_acc"]
+            fill, fg = anim.mix(p["acc"], p["acc_dn"], k), p["on_acc"]
         elif self.kind == "danger":
-            fill, fg = ("#a83532" if pressed else "#d0433f"), "#ffffff"
+            fill, fg = anim.mix("#d0433f", "#a83532", k), "#ffffff"
         else:
-            fill, fg = (p["acc"] if pressed else p["tile2"]), (p["on_acc"] if pressed else p["fg"])
+            fill, fg = anim.mix(p["tile2"], p["acc"], k), p["on_acc"] if k > .5 else p["fg"]
         round_rect(self, 0, 0, w, h, 14, fill=fill, outline="")
         if self.icon and not self.text:
             isz = min(h * 0.55, w * 0.6)
@@ -610,16 +655,18 @@ class NavButton(Pressable):
     def draw(self, pressed):
         p = self.pal
         w, h = self.winfo_width(), self.winfo_height()
-        if pressed:
-            round_rect(self, 6, 6, w - 6, h - 6, 14, fill=p["tile2"], outline="")
-        col = p["ink"] if (self.active or pressed) else p["mut"]
+        k = self.press_t
+        if k > .02 and ROUND <= 1:
+            round_rect(self, 6, 6, w - 6, h - 6, 14, fill=anim.mix(self["bg"], p["tile2"], k), outline="")
+        col = p["ink"] if self.active or k > .5 else p["mut"]
         isz = min(44, h * 0.44)
         if ROUND > 1:                    # the round look: the chosen one lies on a pill
             isz = min(32, h * 0.36)
-            if self.active:
+            if self.active or k > .02:
                 wide = min(w - 8, 66)
-                self.create_line((w - wide + isz + 8) / 2, h * .14 + isz / 2, (w + wide - isz - 8) / 2, h * .14 + isz / 2, width=isz + 8, fill=p["acc"],
-                                 capstyle="round")
+                self.create_line((w - wide + isz + 8) / 2, h * .14 + isz / 2, (w + wide - isz - 8) / 2, h * .14 + isz / 2, width=isz + 8, capstyle="round",
+                                 fill=anim.mix(p["acc"], p["acc_dn"], k) if self.active else anim.mix(self["bg"], p["held"], k))
+            if self.active:
                 draw_icon(self, self.draw_as, (w - isz) / 2, h * 0.14, isz, p["on_acc"])
                 self.create_text(w / 2, h * 0.80, text=self.label, fill=p["fg"], font=self.font)
                 return
@@ -641,9 +688,58 @@ class Segmented(tk.Frame):
             self.columnconfigure(i, weight=1, uniform="seg")
             self.btns.append((val, b))
 
+    pill, kept = None, False                     # kept: the buttons keep their pictures, so that the accent can slide over them (smooth.py)
+
+    def _slide(self, old, new):
+        """The accent slides from the old choice to the new one"""
+        from . import smooth
+        if not self.kept:
+            self.kept = True
+            smooth.part(self)
+        if self.pill is not None and self.pill.winfo_exists():
+            self.pill.destroy()
+        a, b = old.winfo_x(), new.winfo_x()
+        w, h, high = new.winfo_width(), new.winfo_height(), int(new["height"])
+        pill = self.pill = Button(self, self.pal, "", kind="primary", font=new.font, height=high, width=60, bg=self["bg"])
+        pill.place(x=a, y=new.winfo_y(), width=w, height=h)
+        smooth.painted(self._root(), pill)
+
+        def there():
+            if Segmented.sliding is self:
+                Segmented.sliding = None
+            if pill.winfo_exists():
+                pill.destroy()
+        self.glide = smooth.Glide(self._root(), [(pill, a, new.winfo_y(), b, new.winfo_y())], 160, there)
+        Segmented.sliding = self
+
+    sliding = None                               # the one whose accent is on its way now
+
+    @classmethod
+    def lift(cls):
+        """The window is going to be made anew: its accent goes on as a picture of its own. What comes back lets it begin"""
+        from . import smooth
+        s, cls.sliding = cls.sliding, None
+        if s is None or not s.winfo_exists() or not s.winfo_viewable() or not s.pill.winfo_exists():
+            return lambda: None
+        root, far = s._root(), s.glide.moves[0][3] / s.glide.z
+        at = s.glide.cancel()[0][0]
+        smooth.known(root)
+        pic, x, y = smooth.Floating(root, s.pill), s.winfo_rootx(), s.pill.winfo_rooty()
+        s.pill.destroy()
+        root.update_idletasks()
+        smooth.known(root)
+
+        def go():
+            pic.show()
+            smooth.Glide(root, [(pic, x + at, y, x + far, y)], 160, pic.end, gone=[pic])
+        return go
+
     def set_value(self, v):
         """Show another choice (nothing is called)."""
-        self.value = v
+        before, self.value = self.value, v
+        was, now = (next((b for val, b in self.btns if val == x), None) for x in (before, v))
+        if was is not None and now is not None and was is not now and getattr(self._root(), "_smooth", None) and anim.ENABLED and self.winfo_viewable():
+            self._slide(was, now)
         for val, b in self.btns:
             kind = "primary" if val == v else "normal"
             if b.kind != kind:
@@ -683,11 +779,12 @@ class _Swatch(Pressable):
 
     def draw(self, pressed):
         w, h = self.winfo_width(), self.winfo_height()
-        ring = self.pal["fg"] if self.selected else ""
-        self.create_oval(3, 3, w - 3, h - 3, fill=self.color, outline=ring, width=3 if self.selected else 0)
+        ring, off = self.pal["fg"] if self.selected else "", 3 + 3 * self.press_t               # (smaller under the finger)
+        self.create_oval(off, off, w - off, h - off, fill=self.color, outline=ring, width=3 if self.selected else 0)
         if self.selected:
             from .settings import text_on
-            self.create_line(w * .3, h * .52, w * .45, h * .66, w * .72, h * .36, fill=text_on(self.color),
+            k = (w - 2 * off) / (w - 6)                          # (the tick with it)
+            self.create_line(*(v for x, y in ((.3, .52), (.45, .66), (.72, .36)) for v in (w * (.5 + (x - .5) * k), h * (.5 + (y - .5) * k))), fill=text_on(self.color),
                              width=4, capstyle="round", joinstyle="round")
 
 
@@ -699,6 +796,7 @@ class ScrollArea(tk.Frame):
         super().__init__(master, bg=bg, **kw)
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0, yscrollincrement=1)
         self.canvas.pack(fill="both", expand=True)
+        self.canvas.ground = True                    # (nothing is drawn on it: smooth.draw)
         self.inner = tk.Frame(self.canvas, bg=bg)
         self._win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
         self.inner.bind("<Configure>", self._sync)
@@ -714,7 +812,8 @@ class ScrollArea(tk.Frame):
         if want != self._kept and getattr(self._root(), "_smooth", None):      # on a phone: scrolling moves a finished picture (smooth.py)
             from . import smooth
             self._kept = want
-            (smooth.part if want else smooth.no_part)(self.canvas)
+            if not want or not smooth.later(self.canvas):
+                (smooth.part if want else smooth.no_part)(self.canvas)
 
     def scrollable(self):
         return self.inner.winfo_reqheight() > self.canvas.winfo_height() + 1
@@ -1152,9 +1251,26 @@ class Board:
         if held and held[-1][0] != self.at:
             self._move(*held[-1])
 
+    def along(self, a, b, dx=0):
+        """(widget, x, y, x, y): it moves together with something else, in that one's Glide, from `a` below its place to `b`. Then rest()"""
+        if getattr(self, "glide", None):
+            self.glide.cancel()
+            self.glide = None
+        self.held, high = None, self.high() + self.low
+        top, self.at = self.kb.master.winfo_height() - high, 0.0 if b or dx else 1.0
+        return self.kb, 0, top + a, dx, top + b
+
+    def rest(self):
+        """Tk hears where it is now"""
+        if self.kb.winfo_exists() and not getattr(self, "glide", None):
+            for more in (1, 0):
+                self.kb.place_configure(x=0, y=-round((self.high() + self.low) * self.at) - more)
+
     def _move(self, to, ms):
         if self.held is not None:
             self.held.append((to, ms))
+            return
+        if self.at == to and not self._an and not getattr(self, "glide", None):
             return
         if self._an:
             self._an.cancel()
@@ -1249,7 +1365,7 @@ class Expander(tk.Frame):
     def _draw_head(self, pressed):
         p, c = self.pal, self.head
         w, h = c.winfo_width(), c.winfo_height()
-        round_rect(c, 0, 4, w, h - 4, 12, fill=anim.mix(p["bg"], p["tile"], 0.6 + 0.4 * c.press_t),
+        round_rect(c, 0, 4, w, h - 4, 12, fill=anim.mix(anim.mix(p["bg"], p["tile"], .6), p["held"], c.press_t),
                    outline=p["line"], width=1)
         c.create_text(16, h / 2, text=self.title, anchor="w", fill=p["fg"], font=self.font)
         if self.sub:
@@ -1270,7 +1386,12 @@ class Expander(tk.Frame):
             if int(self.clip["height"]) != h:
                 self.clip.configure(height=h)
 
+    again = False                        # tapped once more while it was moving
+
     def toggle(self, animate=True):
+        if self._sliding and getattr(self._root(), "_smooth", None):
+            self.again = not self.again
+            return
         opening = not self.is_open
         self.is_open = opening
         if getattr(self, "_an", None):
@@ -1283,8 +1404,31 @@ class Expander(tk.Frame):
             self.clip.pack(fill="x")
             self.body.place(x=0, y=0, relwidth=1)
         self.body.update_idletasks()
-        start_h = int(self.clip["height"])
         a0, a1 = self.angle, (1.0 if opening else 0.0)
+        if animate and getattr(self._root(), "_smooth", None) and not self._sliding:
+            from . import smooth
+
+            def there():
+                self._sliding = False
+                if not self.clip.winfo_exists():
+                    return
+                if self.is_open:
+                    self._body_grew()
+                else:
+                    self.clip.pack_forget()
+                if self.again:
+                    self.again = False
+                    self.toggle()
+            self._sliding = True
+            if smooth.unfold(self, opening, there):
+
+                def turn(t):
+                    if self.head.winfo_exists():
+                        self.angle = a0 + (a1 - a0) * t
+                        self.head.redraw()
+                anim.Animation(self, 240, turn, ease=anim.ease_in_out)
+                return
+        start_h = int(self.clip["height"])
         self._sliding = True
 
         def step(t):

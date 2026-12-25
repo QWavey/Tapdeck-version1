@@ -3,6 +3,7 @@
 Opens with a swipe up from the bottom bar or with Shift+Enter, on GNOME from other apps as well (there the
 shell extension brings Tapdeck to the front and leaves a file that says why). windows.py knows the windows."""
 import os
+import threading
 import time
 import tkinter as tk
 
@@ -101,8 +102,27 @@ class Switcher:
         self.app, self.born = app, time.monotonic()
         self.keys = keys                 # opened from the keyboard: mark the first card
         self.closing = {}                # card id -> when its X was tapped
-        self.wins, self.note = None, ""
+        whole = getattr(app, "smooth", False)
+        self.wins, self.note = getattr(app, "_last_wins", None) if whole else None, ""       # what was open the last time, until the desktop has answered
+        self.asked = self._ask_soon() if whole else None
         self._open()
+
+    def _ask_soon(self):
+        """What is open is asked for while the sheet is still being made: so it comes up with its cards"""
+        got = []
+        t = threading.Thread(target=lambda: got.append(self.app.windows.listing()), daemon=True)
+        t.start()
+        return t, got
+
+    def _answer(self, seconds):
+        """The answer, when it comes in this time. True: there was one"""
+        (t, got), self.asked = self.asked, None
+        t.join(seconds)
+        if got and len(got[0]) == 2 and got[0][0] is not None:
+            self.wins, self.note = got[0]
+            self.app._last_wins = self.wins
+            return True
+        return False
 
     # ------------------------------------------------------------ the sheet
     def _open(self):
@@ -132,11 +152,13 @@ class Switcher:
         self.grid.pack(fill="x")
         self.hint = tk.Label(self.area.inner, bg=p["bg"], fg=p["mut"], font=app.f_small, justify="left", anchor="w",
                              wraplength=app.wrap(590))
+        there = self.asked is not None and self._answer(.12 if self.wins is None else .03)
         if self.wins is not None:
             self.render()                         # back from a question
         if app.layer_in(win, low=False, relx=0, rely=1.0, anchor="sw", relwidth=1, relheight=0.86):
             self._busy, self._read = False, time.monotonic()
-            app.root.after(260, lambda: self.alive() and self.fetch())
+            if not there:
+                app.root.after(260, lambda: self.alive() and self.fetch())
         elif getattr(app, "smooth", False):         # the whole sheet from below the screen, in one piece; what is running is asked for when it stands still
             win.place(relx=0, rely=1.87, anchor="sw", relwidth=1, relheight=0.86)
             app.root.update()
@@ -189,11 +211,15 @@ class Switcher:
             found, note = res if len(res) == 2 else (None, windows.NOT_KNOWN)     # (3: it failed)
             if found is None and self.wins:
                 return                            # one slow answer: what we know is better than nothing
-            self.wins, self.note = found or [], note
-            if self.spin is not None:
-                self.spin.destroy()
-                self.spin = None
-            self.render()
+            before = [w["id"] for w in self.wins or []], self.wins is None, self.spin is not None
+            self.wins, self.note = self.app._last_wins, note = found or [], note
+
+            def show():
+                if self.spin is not None:
+                    self.spin.destroy()
+                    self.spin = None
+                self.render()
+            (show if before == ([w["id"] for w in self.wins], False, False) else lambda: self.app.replace(self.area, show))()
         self.app.bg(self.app.windows.listing, done)
 
     def items(self):
@@ -360,7 +386,7 @@ def toggle(app, keys=False):
     now = getattr(app.overlay, "switcher", None)
     if now is not None:
         now.close()
-    else:
+    elif not (getattr(app, "recents", None) and app.recents.open(keys)):
         Switcher(app, keys)
 
 

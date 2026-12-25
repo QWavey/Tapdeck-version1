@@ -114,7 +114,7 @@ class ValueBox(Pressable):
     def draw(self, pressed):
         p, a, w, h, k = self.pal, self.app, self.winfo_width(), self.winfo_height(), self.press_t
         edge = {"needed": WARN, "set": p["acc"]}.get(self.state, p["line"])
-        round_rect(self, 2, 2, w - 2, h - 2, 16, fill=anim.mix(p["tile"], p["tile2"], k), outline=edge, width=2)
+        round_rect(self, 2, 2, w - 2, h - 2, 16, fill=anim.mix(p["tile"], p["held"], k), outline=edge, width=2)
         strong = self.state == "set"
         draw_icon(self, self.icon, 20, (h - 38) / 2, 38, p["ink"] if strong else p["mut"])
         room = w - 96 - (96 if self.switch is not None else 0)

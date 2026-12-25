@@ -63,7 +63,7 @@ class PackageRow(Pressable):
         p, w, h, a = self.pal, self.winfo_width(), self.winfo_height(), self.app
         from .anim import mix
         from .quick import clip_text
-        round_rect(self, 0, 2, w, h - 2, 12, fill=mix(p["tile"], p["tile2"], self.press_t), outline="")
+        round_rect(self, 0, 2, w, h - 2, 12, fill=mix(p["tile"], p["held"], self.press_t), outline="")
         self.create_text(12, h * 0.33, text=clip_text(self, self.name, a.f_bold, w - 24), anchor="w", fill=p["fg"], font=a.f_bold)
         measure = lambda t: self.tk.call("font", "measure", a.f_small, t)
         x, y = 12, h * 0.70

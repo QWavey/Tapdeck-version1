@@ -66,6 +66,10 @@ class MonitorPage:
         self.fan_lbl = None
         self.fan_rpm = None
         self._fan_job = None
+        if getattr(app, "_monitor_seen", None):
+            app.no_wait()
+        if getattr(app, "_fan_seen", None):
+            self._fan_show(app._fan_seen)
         app.bg(self._fan_status, self._fan_show)
         from . import cool
         if app.preview or cool.settings():       # (other desktops have nothing that pauses)
@@ -76,6 +80,8 @@ class MonitorPage:
         Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
                  sub="cores, clock, network, processes").pack(fill="x", pady=(8, 10))
         self.sampler = None
+        if getattr(app, "_monitor_seen", None):      # the last values, until there are new ones
+            self._values(app._monitor_seen)
         app.bg(lambda: (app.monitor.sampler(), app.monitor.throttled()), self._started)
 
     def alive(self):
@@ -101,9 +107,22 @@ class MonitorPage:
 
     def _fan_show(self, st):
         from . import fan
-        from .ui import Segmented
         if not self.alive() or not isinstance(st, dict) or not st.get("present"):
             return
+        app, p = self.app, self.app.pal
+        app._fan_seen = st
+        if self.fan_lbl is None:
+            app.replace(self.area, lambda: self._fan_card(st))
+        if self.fan_lbl is not None and self.fan_lbl.winfo_exists():
+            self.fan_lbl.configure(text=fan.describe(st))
+        self.fan_rpm = st.get("rpm")
+        if self._fan_job:                      # one timer, also when the card was drawn again meanwhile
+            app.root.after_cancel(self._fan_job)
+        self._fan_job = app.root.after(2000, self._fan_tick)
+
+    def _fan_card(self, st):
+        from . import fan
+        from .ui import Segmented
         app, p = self.app, self.app.pal
         if self.fan_lbl is None:
             card = ui.card(tk.Frame(self.fan_box, bg=p["tile"], padx=12, pady=8))
@@ -122,11 +141,7 @@ class MonitorPage:
                                 "Takes full effect after a restart.",
                      bg=p["tile"], fg=p["mut"], font=app.f_small, anchor="w", justify="left",
                      wraplength=app.wrap(560)).pack(fill="x", pady=(4, 0))
-        self.fan_lbl.configure(text=fan.describe(st))
-        self.fan_rpm = st.get("rpm")
-        if self._fan_job:                      # one timer, also when the card was drawn again meanwhile
-            app.root.after_cancel(self._fan_job)
-        self._fan_job = app.root.after(2000, self._fan_tick)
+            self.fan_lbl.configure(text=fan.describe(st))
 
     def _fan_tick(self):
         self._fan_job = None
@@ -188,6 +203,11 @@ class MonitorPage:
         if not isinstance(s, dict):          # one failed reading: try again next second
             self.app.root.after(self.INTERVAL, self._tick)
             return
+        self.app._monitor_seen = s
+        self._values(s)
+        self.app.root.after(self.INTERVAL, self._tick)
+
+    def _values(self, s):
         c = self.cards
         c["cpu"].update(f"{s['cpu']:.0f} %", f"{s['freq']:.0f} MHz" if s.get("freq") else "", s["cpu"] / 100,
                         _level(s["cpu"], 70, 90))
@@ -220,7 +240,6 @@ class MonitorPage:
                 self._adv_update(s)
             else:
                 self.adv["n"] = 4              # drawer closed: the processes are read again when it opens
-        self.app.root.after(self.INTERVAL, self._tick)
 
     # ---------------- advanced
     def _advanced(self, body):
@@ -310,6 +329,7 @@ BLANK_OPTS = [(60, "1 min"), (300, "5 min"), (600, "10 min"), (1800, "30 min")]
 
 class DisplayPage:
     REVERT_S = 12
+    touched = False
 
     def __init__(self, app):
         from .ui import Segmented, Slider, SwitchRow  # noqa: F401 (used in render)
@@ -319,7 +339,12 @@ class DisplayPage:
         self.token = object()
         app._page_token = self.token
         from .pages_conn import _loading
-        _loading(app, self.area.inner, "Reading display settings…")
+        seen = getattr(app, "_display_seen", None)       # as it was the last time, until it has been read again
+        if seen:
+            app.no_wait()
+            self._loaded(seen)
+        else:
+            _loading(app, self.area.inner, "Reading display settings…")
         scr = app.screen
         from . import hz
         app.bg(lambda: (scr.status(app.s["bright_method"]), scr.rotation(), scr.blanking(), None if app.preview else hz.status()), self._loaded)
@@ -330,9 +355,13 @@ class DisplayPage:
     def _loaded(self, res):
         if not self.alive() or not isinstance(res, tuple) or len(res) != 4:
             return
-        self.bri, self.rot, self.blank, self.hz = res
+        if self.touched:                                 # changed here before this was read: what the finger does counts, and its slider is not taken away
+            return
+        if res == getattr(self, "seen", None):
+            return
+        self.bri, self.rot, self.blank, self.hz = self.seen = self.app._display_seen = res
         self.can_lock = self.app.can_check_password()
-        self.render()
+        self.app.replace(self.area, self.render)
 
     def render(self):
         from .ui import Segmented, Slider, SwitchRow
@@ -354,6 +383,17 @@ class DisplayPage:
             tk.Label(f, text=self.bri["detail"] + "." if self.bri.get("login") else "Not adjustable: " + self.bri["detail"] + ("." if not startup.on_gnome() else
                              ". Tapdeck can dim it itself: switch on “Block the desktop's edge swipes” (System → Startup → Advanced), then log out and in once."), bg=p["bg"], fg=p["mut"], font=app.f_small,
                      anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4)
+        from . import sense
+        self.sense = sense.status() or {}                # (None on every computer but PocketTerm OS)
+        if self.sense.get("can_light") and self.bri["mode"] == "backlight":
+            SwitchRow(f, p, "Follow the light", "brighter in the sun, darker at night. When it is not right, pull the slider: it remembers that", self.sense["light"],
+                      lambda v: self._sense("light", v), font=app.f_bold, small=app.f_small).pack(fill="x", pady=(6, 0))
+        if self.sense and self.rot["how"] == "xrandr":
+            app._section(f, "Rotation")
+            if self.sense["can_turn"]:
+                SwitchRow(f, p, "Auto-rotate", "the picture turns with the phone. Off: a small button appears when you turn it", self.sense["turn"],
+                          lambda v: self._sense("turn", v), font=app.f_bold, small=app.f_small).pack(fill="x", pady=(0, 6))
+            self._ways(f)
         if self.hz:
             app._section(f, "Pictures per second")
             self.hz_seg = Segmented(f, p, [(r, f"{float(r):.0f} Hz") for r in self.hz["rates"]], self.hz["now"], self._hz, font=app.f_small, height=48)
@@ -406,10 +446,10 @@ class DisplayPage:
             tk.Label(body, text="If the slider does nothing, try Tapdeck or another one. "
                                 "Unavailable ones fall back to Automatic.", bg=p["bg"], fg=p["mut"], font=app.f_small,
                      anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4, pady=(4, 0))
-            app._section(body, "Rotation" + ("" if self.rot["how"] else " (not supported in this session)"))
-            if self.rot["how"]:
-                self.rot_seg = Segmented(body, p, ROT_LABELS, self.rot["value"], self._rotate, font=app.f_small, height=50)
-                self.rot_seg.pack(fill="x")
+            if not self.sense:
+                app._section(body, "Rotation" + ("" if self.rot["how"] else " (not supported in this session)"))
+            if self.rot["how"] and not self.sense:
+                self._ways(body)
                 tk.Label(body, text=f"Output {self.rot['output']} · the touchscreen is turned with it. A wrong choice "
                                     f"turns back by itself after {self.REVERT_S} s.", bg=p["bg"], fg=p["mut"],
                          font=app.f_small, anchor="w", justify="left", wraplength=app.wrap(580)).pack(fill="x", padx=4, pady=(4, 0))
@@ -421,8 +461,39 @@ class DisplayPage:
             tk.Frame(body, bg=p["bg"], height=10).pack()
         tk.Frame(f, bg=p["bg"], height=8).pack()
         self.adv = Expander(f, p, "Advanced", adv, font=app.f_bold, small=app.f_small,
-                            sub="brightness control, rotation, screen-off timer", open_=getattr(self, "_adv_open", False))
+                            sub="brightness control, " + ("" if self.sense else "rotation, ") + "screen-off timer", open_=getattr(self, "_adv_open", False))
         self.adv.pack(fill="x")
+
+    sense = {}
+
+    def _ways(self, where):
+        from .ui import Segmented
+        self.rot_seg = Segmented(where, self.app.pal, ROT_LABELS, self.rot["value"], self._rotate, font=self.app.f_small, height=50)
+        self.rot_seg.pack(fill="x")
+
+    def _sense(self, what, on):
+        """The switches of PocketTerm OS' own program"""
+        from . import sense
+        app = self.app
+
+        def done(res):
+            if isinstance(res, tuple) and not res[0]:
+                app.toast((res[1] or "This did not work").strip()[-100:])
+                self._again()
+            elif on:                                     # it is another brightness, or another way, in a moment
+                app.root.after(1600, self._read_again)
+        app.bg(lambda: sense.switch(what, on), done)
+
+    def _read_again(self):
+        """What the picture and the light are like by now"""
+        app = self.app
+
+        def known(res):
+            if self.alive() and isinstance(res, tuple) and len(res) == 2 and app.overlay is None and res != (self.bri, self.rot):
+                self.bri, self.rot = res
+                self._again()
+        if self.alive():
+            app.bg(lambda: (app.screen.status(app.s["bright_method"]), app.screen.rotation()), known)
 
     def _again(self):
         """Draw the page again, with the drawer as it is."""
@@ -432,7 +503,7 @@ class DisplayPage:
 
     def _hz(self, rate):
         from . import hz
-        app = self.app
+        app, self.touched = self.app, True
 
         def done(res):
             if not self.alive() or not self.hz_seg.winfo_exists():
@@ -446,6 +517,7 @@ class DisplayPage:
 
     def _method(self, m):
         app = self.app
+        self.touched = True
         app.s.set("bright_method", m)
         self._adv_open = True                 # stay in the drawer after the page redraws
         scr = app.screen
@@ -472,6 +544,7 @@ class DisplayPage:
 
     def _bright(self, v, final):
         import time
+        self.touched = True
         self.bri["value"] = v                    # the page may be drawn again before it is read anew
         now = time.monotonic()
         if not final and now - getattr(self, "_last", 0) < 0.12:
@@ -502,7 +575,7 @@ class DisplayPage:
         app.bg(lambda: app.screen.set_level(mode, v), done)
 
     def _blank(self, secs):
-        app = self.app
+        app, self.touched = self.app, True
 
         def done(res):
             if res[0]:
@@ -514,7 +587,7 @@ class DisplayPage:
         app.bg(lambda: app.screen.set_blanking(secs), done)
 
     def _rotate(self, value):
-        app = self.app
+        app, self.touched = self.app, True
         old = self.rot["value"]
         if getattr(self, "_turning", None):      # one at a time: a second tap would turn it back by itself
             self.rot_seg.set_value(self._turning)
@@ -563,28 +636,39 @@ class DisplayPage:
         self._keep = True
         if self.rot["how"] == "xrandr" and not self.app.preview:   # X11 forgets it at logout: set again at start (restore_rotation)
             self.app.s.set("rotation", self.rot["value"])
+            if self.sense:                               # there ptos-sense puts it back at the start, before anybody sees it
+                from . import sense
+                self.app.bg(sense.keep)
         self.app.toast("Rotation kept")
 
     def _revert(self):
         app, old = self.app, self._revert_old
         self._turning = old
 
+        def back():
+            """(did it work, message, how the picture stands now)"""
+            now = app.screen.rotation()["value"] if self.sense else self.rot["value"]
+            if now != self.rot["value"]:                 # Auto-rotate has turned it meanwhile, the way the phone is held: that is right then
+                return True, "", now
+            return (*app.screen.set_rotation(self.rot, old), old)
+
         def done(res):
             self._turning = None
             if res[0]:
-                self.rot["value"] = old
+                self.rot["value"] = res[2]
                 app.toast("Rotation turned back")
             else:
                 app.toast(str(res[1])[:100] or "Turning back failed")
             if self.alive():
                 self.render()
-        app.bg(lambda: app.screen.set_rotation(self.rot, old), done)
+        app.bg(back, done)
 
 
 def restore_rotation(app):
     """X11 forgets a rotation when the session ends: put the one that was kept back after start."""
+    from . import sense
     want = app.s["rotation"]
-    if app.preview or not want:
+    if app.preview or not want or sense.there():
         return
 
     def work():

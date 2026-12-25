@@ -160,7 +160,7 @@ class WifiPopup(_Popup, WifiPage):
         self.render()
         self.load(scan=True)
 
-    def _loaded(self, res):
+    def _loaded(self, res, quiet=False):
         if not (isinstance(res, tuple) and len(res) == 2 and isinstance(res[0], dict)):
             self.scanning = False
             if self.alive():
@@ -260,7 +260,7 @@ class BluetoothPopup(_Popup, BluetoothPage):
         self.render()
         self.load()
 
-    def _loaded(self, res, scan=False):
+    def _loaded(self, res, scan=False, quiet=False):
         if isinstance(res, tuple) and len(res) == 2 and isinstance(res[0], dict):
             self.app._last_devs = res[1]
             super()._loaded(res, scan)

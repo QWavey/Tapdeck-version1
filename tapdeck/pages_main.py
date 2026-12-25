@@ -2,6 +2,7 @@
 import os
 import shlex
 import sys
+import time
 import tkinter as tk
 
 # (the first page waits for everything that is imported here: the other pages import what they need themselves)
@@ -91,11 +92,15 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
                 build(x)
             if end < len(items):
                 self.root.after(15, more, end, end + self.BATCH_ROWS)
-            elif done:
-                done()
+            else:
+                body.unfinished = False
+                if done:
+                    done()
         for x in items[:first]:
             build(x)
+        body = self.body
         if first < len(items):
+            body.unfinished = True
             rest = lambda: more(first, max(until, first + self.BATCH_ROWS))
             self.after_slide.append(rest) if self.sliding_in else self.root.after(15, rest)
         elif done:
@@ -150,28 +155,43 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         c.place(x=0, y=0, relwidth=1, relheight=1)
         mid, size = h * .42, 124
         round_rect(c, w / 2 - size / 2, mid - size / 2, w / 2 + size / 2, mid + size / 2, size / 2 / _ui.ROUND, fill=p["tile"], outline="")
-        c.create_text(w / 2, mid, text=app.name[:1].upper(), fill=p["ink"], font=(self.f_body[0], -52, "bold"), tags="letter")
+        pic = self.icons.soon(app.icon, 74, .06)
+        if pic:
+            c.create_image(w / 2, mid, image=pic)
+        else:
+            c.create_text(w / 2, mid, text=app.name[:1].upper(), fill=p["ink"], font=(self.f_body[0], -52, "bold"), tags="letter")
         c.create_text(w / 2, mid + size / 2 + 34, text=app.name, fill=p["fg"], font=self.f_title, width=w - 60, justify="center")
-        keep = {}
+        keep = {"pic": pic}
 
         def ready(pic):
             keep["pic"] = pic
             c.delete("letter")
             c.create_image(w / 2, mid, image=pic)
         c.kept = keep
-        self.icons.show(c, app.icon, 74, ready)
+        if not pic:
+            self.icons.show(c, app.icon, 74, ready)
         c.bind("<ButtonRelease-1>", lambda e: self.opened())
         f.place(x=0, y=h, relwidth=1, relheight=1)
         tk.Misc.tkraise(f)
-        f.update_idletasks()
+        smooth.painted(self.root, f)
         smooth.Glide(self.root, [(f, 0, h, 0, 0)], 220, lambda: f.winfo_exists() and self._opening is f and f.place_configure(y=0))
         self.root.after(12000, lambda: self._opening is f and not self.is_away() and self.opened())     # no window came
 
     def opened(self):
         """That page goes again."""
         f, self._opening = self._opening, None
-        if f is not None and f.winfo_exists():
+        if f is not None and f.winfo_exists() and self.goes_down():
+            f.destroy()
+        elif f is not None and f.winfo_exists():
             smooth.Glide(self.root, [(f, 0, 0, 0, self.root.winfo_height())], 190, lambda: f.winfo_exists() and f.destroy(), smooth.away)
+
+    @staticmethod
+    def goes_down():
+        """Is the window of the program that has just ended on its way down (PocketTerm OS: foreign-windows)? One page after the other would be one too many"""
+        try:
+            return abs(time.time() - os.stat(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "ptos-goes-down")).st_mtime) < .5
+        except OSError:
+            return False
 
     def app_menu(self, app):
         fav = app.id in self.s["favourites"]
@@ -630,7 +650,7 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         ("bluetooth bt pair headphones keyboard", "Bluetooth", "power, devices", "bt", "go", ("bluetooth",)),
         ("update upgrade apt packages full-upgrade", "System update", "apt, no terminal", "update", "go", ("update",)),
         ("cpu temperature heat memory ram disk storage process kill", "System monitor", "live graphs", "chart", "go", ("monitor",)),
-        ("brightness screen display rotate rotation blank timeout", "Display", "brightness, rotation", "image", "go", ("display",)),
+        ("brightness screen display rotate rotation blank timeout auto light sensor", "Display", "brightness, rotation", "image", "go", ("display",)),
         ("volume sound audio mute quick", "Quick settings", "Wi-Fi, Bluetooth, brightness, volume", "chev", "quick", ()),
         ("files folder usb eject trash downloads", "Files", "browse, USB eject", "folder", "go", ("files",)),
         ("command forms form tool cli options arguments gui program", "Command forms", "any program as a touch form", "form", "go",
@@ -1249,15 +1269,23 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
             anim.ENABLED = value
         if rebuild:
             page, kw = self.stack[-1]
-            self.build()
-            self.go(page, push=False, direction=0, **kw)
-            self._draw_status()
+
+            def change():
+                tops = [a.canvas.canvasy(0) for a in self.areas(self.body)]
+                self.build()
+                self.go(page, push=False, direction=0, **kw)
+                self._draw_status()
+                self.scroll_to(tops)
+            self.anew(change)
 
     def _set_launcher(self, kind):
         self.s.set("launcher", kind)
-        self.build()                             # (rounder shapes)
-        self.go("home", reset=True, direction=0)          # (seen at once; Look & feel is one tap away)
-        self._draw_status()
+
+        def change():
+            self.build()                         # (rounder shapes)
+            self.go("home", reset=True, direction=0)          # (seen at once; Look & feel is one tap away)
+            self._draw_status()
+        self.anew(change)
         self.toast({"tiles": "Tapdeck's big tiles", "cards": "Swipe up: all apps · down: quick settings · hold an icon to move it",
                     "thumb": "Slide along the letters · up: all apps · down: quick settings", "glass": "Tap a folder · up: all apps · down: quick settings",
                     "dots": "Swipe up: all apps · down: quick settings · hold an icon to move it"}[kind])
@@ -1270,7 +1298,7 @@ class MainPages(FormMixin, MissingMixin, LauncherMixin):
         Segmented(f, p, [(k, k.capitalize()) for k in THEMES], self.s["theme"], lambda v: self._set("theme", v),
                   font=self.f_bold).pack(fill="x")
         self._section(f, "Accent colour")
-        theirs = LOOKS[self.s["launcher"]]["acc"] if self.s.look_bg() else None        # first the one that goes with the theme
+        theirs = LOOKS[self.s["launcher"]]["acc"] if self.s["launcher"] in LOOKS else None        # first the one that goes with the home page
 
         def pick(v):
             self.s.set("accent_own", v != "theme")

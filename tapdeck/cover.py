@@ -41,8 +41,9 @@ class BigChoice(Pressable):
         p, w, h = self.pal, self.winfo_width(), self.winfo_height()
         lit = "#d0433f" if self.danger else p["acc"]
         round_rect(self, 0, 0, w, h, 18, fill=anim.mix(p["tile2"], lit, self.press_t), outline="")
-        fg = anim.mix(p["fg"], "#ffffff" if self.danger else p["on_acc"], self.press_t)
-        icon = anim.mix("#ef5d58" if self.danger else p["ink"], "#ffffff" if self.danger else p["on_acc"], self.press_t)
+        over = self.press_t > .5
+        fg = ("#ffffff" if self.danger else p["on_acc"]) if over else p["fg"]
+        icon = fg if over else "#ef5d58" if self.danger else p["ink"]
         draw_icon(self, self.icon, (w - 48) / 2, h * 0.18, 48, icon)
         self.create_text(w / 2, h * 0.76, text=self.text, fill=fg, font=self.font)
 
@@ -117,6 +118,8 @@ class Cover:
     def _come_front(self):
         """Over an app that is in front, too."""
         app = self.app
+        if app.recents:
+            app.recents.cover()                  # (first: no card of an app may be seen any more)
         ov = app.overlay
         if ov is not None and (hasattr(ov, "hide") or hasattr(ov, "under")):
             # quick panel and floating windows hold the touch screen. (First: a text field gets the keyboard back
@@ -146,6 +149,8 @@ class Cover:
     def _go_back(self):
         """Nothing of ours is open any more: the app that was in front comes back, and Tapdeck is above
         other windows only if you want it to be."""
+        if self.app.recents:
+            self.app.recents.soon()
         if self.open():
             return
         if self.was_aside:
@@ -313,7 +318,9 @@ class Cover:
         if before is not None and not whole:
             before.destroy()
         self.win = f = self._frame(p["bar"], out=whole)
-        if app.free_top():
+        # a phone that lies on its side has very little height: the keyboard comes first, then it was cut off below, and with it the button "Unlock"
+        flat = self.root.winfo_height() < 470
+        if app.free_top() and not flat:
             tk.Frame(f, bg=p["bar"], height=app.free_top()).pack()
         mid = tk.Frame(f, bg=p["bar"])
         mid.pack(fill="both", expand=True, padx=16)
@@ -323,15 +330,16 @@ class Cover:
         if tall:
             head, low = tk.Frame(mid, bg=p["bar"]), tk.Frame(f, bg=p["bar"])
             head.place(relx=0.5, rely=0.45, anchor="center")
-        size = int(self.root.winfo_width() * 0.20) if tall else 52
+        size = int(self.root.winfo_width() * 0.20) if tall else 34 if flat else 52
         self.clock = tk.Label(head, text=time.strftime("%H:%M"), bg=p["bar"], fg=p["ink"], font=(app.f_title[0], -size, "bold"))
         self.clock.pack(pady=(6, 0))
-        tk.Label(head, text=time.strftime("%A, %d %B").replace(" 0", " "), bg=p["bar"], fg=p["mut"],
-                 font=app.f_title if tall else app.f_small).pack()
+        if not flat:
+            tk.Label(head, text=time.strftime("%A, %d %B").replace(" 0", " "), bg=p["bar"], fg=p["mut"],
+                     font=app.f_title if tall else app.f_small).pack()
         Button(f, p, "Screen off", command=lambda: self.show_saver(off=True), font=app.f_small, height=42, width=104,
-               bg=p["bar"]).place(relx=1.0, x=-max(12, app.edge()), y=max(10, app.edge()) + app.free_top(), anchor="ne")
+               bg=p["bar"]).place(relx=1.0, x=-max(12, app.edge()) - (30 if flat else 0), y=max(10, app.edge()) + (0 if flat else app.free_top()), anchor="ne")
         who = tk.Frame(low, bg=p["bar"])
-        who.pack(pady=(8, 2))
+        who.pack(pady=(0 if flat else 8, 2))
         ic = tk.Canvas(who, width=30, height=30, bg=p["bar"], highlightthickness=0)
         draw_icon(ic, "lock", 1, 0, 28, p["ink"])
         ic.pack(side="left", padx=(0, 8))
@@ -345,9 +353,11 @@ class Cover:
         self.entry.pack(fill="x", ipady=6)
         self.msg = tk.Label(low, text="Your login password", bg=p["bar"], fg=p["mut"], font=app.f_small)
         self.msg.pack(pady=(10 if tall else 2, 0))
-        kb = Keyboard(f, p, self._key, font=app.f_bold, small=app.f_small, key_h=app.key_h(42), enter_label="Unlock")
+        kb = Keyboard(f, p, self._key, font=app.f_bold, small=app.f_small, key_h=42 if flat else app.key_h(42), enter_label="Unlock")
         kb.pack(side="bottom", fill="x", pady=(0, app.edge()))
-        if tall:
+        if flat:
+            kb.pack(before=mid)
+        elif tall:
             kb.pack(before=mid)
             low.pack(side="bottom", fill="x", padx=16, pady=(0, 24), after=kb)
         self.entry.bind("<KeyPress>", lambda e: self._after("idle", 60000, self.show_saver))

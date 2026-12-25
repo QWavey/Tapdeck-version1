@@ -51,6 +51,14 @@ def _loading(app, parent, text):
     return f
 
 
+def _anew(page, change):
+    """What a page shows changes, in one go"""
+    if getattr(page, "area", None) is None:
+        change()
+    else:
+        page.app.replace(page.area, change)
+
+
 def _section_with_action(app, parent, title, label, cmd, icon="refresh"):
     p = app.pal
     row = tk.Frame(parent, bg=p["bg"])
@@ -68,22 +76,28 @@ class WifiPage:
 
     def __init__(self, app):
         self.app = app
-        self.st = None
-        self.nets = None
+        self.st = getattr(app, "_wifi_seen", None) or (getattr(app, "quick_state", None) or {}).get("wifi") or None      # what was there the last time, until it has been read again
+        self.nets = getattr(app, "_last_nets", None)
         self.scanning = False
         self.iface = getattr(app, "_wifi_iface", None)
         app.header("Wi-Fi")
         self.area = app.scroll()
         self.token = object()
         app._page_token = self.token
-        _loading(app, self.area.inner, "Reading Wi-Fi status…")
-        self.load(scan=True)
+        if self.st is None:
+            _loading(app, self.area.inner, "Reading Wi-Fi status…")
+        else:
+            app.no_wait()
+            self.render()
+        self.looking = True                      # first the list that NetworkManager has already, then a real scan (that takes seconds)
+        self.load(scan="list", quiet=True)
 
     def alive(self):
         return self.app._page_token is self.token and self.area.winfo_exists()
 
-    def load(self, scan=False):
-        """scan: True = look for networks now, "list" = only read the list NetworkManager has already."""
+    def load(self, scan=False, quiet=False):
+        """scan: True = look for networks now, "list" = only read the list NetworkManager has already.
+        quiet: nobody has changed anything, so what is on the page already is not drawn again. (After a switch it is, always: it may show what did not work)"""
         net = self.app.net
 
         def work():
@@ -106,17 +120,46 @@ class WifiPage:
                 res = self.st, res[1] if self.nets is None else None
             elif len(res) == 2:
                 self._shown_no = no
-            self._loaded(res)
+            self._loaded(res, quiet)
         self.app.bg(work, done)
 
-    def _loaded(self, res):
+    def _loaded(self, res, quiet=False):
         st, nets = res
-        self.st = st
+        before = self._state()
+        self.st = self.app._wifi_seen = st
         if nets is not None:
-            self.nets = nets
+            self.nets = self.app._last_nets = nets
         self.scanning = False
+        again, self.looking = self.looking is True, False
+        if again and st.get("radio") and st.get("nm"):
+            self.looking = "scan"
         if self.alive():
-            self.render()
+            if not quiet or self._state() != before or not self._list_there():
+                _anew(self, self.render)
+            elif self._shown() != self.shown:
+                _anew(self, self._fill)
+            else:
+                self._say_looking()
+            if self.looking == "scan":
+                self.load(scan=True, quiet=True)
+
+    shown = None
+
+    def _shown(self):
+        """What the list says"""
+        return self.scanning, self.settling and not self.nets, [(n["ssid"], n["in_use"], n["known"], n["security"], n["signal"]) for n in self.nets] if self.nets is not None else None
+
+    looking = False                              # a page that has just been opened looks for networks by itself
+
+    def _state(self):
+        """What the page above and below the list depends on. Is it the same as before, then only the list is made anew: a drawer that is open stays open"""
+        st = self.st
+        return st and (st.get("radio"), st.get("nm"), str(st.get("hotspot")), str(st.get("ethernet")), self.settling, [
+            [w.get(k) for k in ("name", "mode", "connection", "state", "ip")] for w in st.get("wifi", ())])
+
+    def _list_there(self):
+        box = getattr(self, "list_box", None)
+        return box is not None and bool(box.winfo_exists())
 
     _look_again = None
 
@@ -210,22 +253,10 @@ class WifiPage:
             tk.Label(f, text="Turn monitor mode off to see and join networks.", bg=p["bg"], fg=p["mut"],
                      font=app.f_body, anchor="w").pack(fill="x", pady=10, padx=4)
         elif st["radio"]:
-            _section_with_action(app, f, "Networks", "Scan", self._rescan)
-            if self.scanning or self.nets is None or (self.settling and not self.nets):
-                _loading(app, f, "Scanning…")
-            elif not self.nets:
-                tk.Label(f, text="No networks found.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=10)
-            else:
-                for n in self.nets:
-                    bits = []
-                    if n["in_use"]:
-                        bits.append("Connected")
-                    elif n["known"]:
-                        bits.append("Saved")
-                    bits.append(n["security"] or "Open")
-                    Row(f, p, n["ssid"], " · ".join(bits), icon=wifi_icon(n), font=app.f_bold, small=app.f_small,
-                        hot=n["in_use"], right_text=f"{n['signal']}%",
-                        command=lambda n=n: self._net_tap(n), height=62, width=500).pack(fill="x")
+            self.scan_btn = _section_with_action(app, f, "Networks", "Scan", self._rescan)
+            self.list_box = tk.Frame(f, bg=p["bg"])
+            self.list_box.pack(fill="x")
+            self._fill()
             Row(f, p, "Other network…", "join a hidden network by name", icon="search", font=app.f_bold,
                 small=app.f_small, command=self._hidden, height=58, width=500).pack(fill="x")
         for e in st["ethernet"]:
@@ -236,6 +267,35 @@ class WifiPage:
         Expander(f, p, "Advanced", self._advanced, font=app.f_bold, small=app.f_small,
                  sub="MAC, IP, DNS, hotspot, details").pack(fill="x", pady=(4, 10))
 
+    def _say_looking(self):
+        text = "Looking…" if self.looking and self.nets is not None else "Scan"
+        if self.scan_btn.text != text:
+            self.scan_btn.text = text
+            self.scan_btn.redraw()
+
+    def _fill(self):
+        """The networks"""
+        app, p, f = self.app, self.app.pal, self.list_box
+        for w in f.winfo_children():
+            w.destroy()
+        self.shown = self._shown()
+        self._say_looking()
+        if self.scanning or self.nets is None or (self.settling and not self.nets):
+            _loading(app, f, "Scanning…")
+        elif not self.nets:
+            tk.Label(f, text="No networks found.", bg=p["bg"], fg=p["mut"], font=app.f_body).pack(pady=10)
+        else:
+            for n in self.nets:
+                bits = []
+                if n["in_use"]:
+                    bits.append("Connected")
+                elif n["known"]:
+                    bits.append("Saved")
+                bits.append(n["security"] or "Open")
+                Row(f, p, n["ssid"], " · ".join(bits), icon=wifi_icon(n), font=app.f_bold, small=app.f_small,
+                    hot=n["in_use"], right_text=f"{n['signal']}%",
+                    command=lambda n=n: self._net_tap(n), height=62, width=500).pack(fill="x")
+
     # ---------------- actions
     def _pick_iface(self, name):
         self.iface = name
@@ -243,8 +303,8 @@ class WifiPage:
 
     def _rescan(self):
         self.scanning = True
-        self.render()
-        self.load(scan=True)
+        _anew(self, self.render)
+        self.load(scan=True, quiet=True)
 
     def _after_action(self, ok, msg, scan=True):
         if msg:
@@ -695,22 +755,29 @@ class WifiPage:
 
 # ====================================================================== Bluetooth
 class BluetoothPage:
+    st = devs = None
+    scanning = False
+
     def __init__(self, app):
         self.app = app
-        self.st = None
-        self.devs = None
+        self.st, self.devs = getattr(app, "_bt_seen", None) or (None, None)      # as it was the last time, until the new state has been read
         self.scanning = False
         app.header("Bluetooth")
         self.area = app.scroll()
         self.token = object()
         app._page_token = self.token
-        _loading(app, self.area.inner, "Reading Bluetooth status…")
-        self.load()
+        if self.st is None:
+            _loading(app, self.area.inner, "Reading Bluetooth status…")
+        else:
+            app.no_wait()
+            self.render()
+        self.load(quiet=True)
 
     def alive(self):
         return self.app._page_token is self.token and self.area.winfo_exists()
 
-    def load(self, scan=False):
+    def load(self, scan=False, quiet=False):
+        """quiet: see WifiPage.load"""
         bt = self.app.bt
 
         def work():
@@ -720,14 +787,16 @@ class BluetoothPage:
                 st = bt.status()                 # it may have been switched off during those 8 seconds
                 return st, devs if st.get("powered") else []
             return st, bt.devices() if st.get("powered") else []
-        self.app.bg(work, lambda res: self._loaded(res, scan))
+        self.app.bg(work, lambda res: self._loaded(res, scan, quiet))
 
-    def _loaded(self, res, scan=False):
+    def _loaded(self, res, scan=False, quiet=False):
+        before = self.st, self.devs, self.scanning
         self.st, self.devs = res
+        self.app._bt_seen = self.st, self.devs
         if scan or not self.st.get("powered"):
             self.scanning = False                # another load that ends during a scan does not end the scan
-        if self.alive():
-            self.render()
+        if self.alive() and (not quiet or (self.st, self.devs, self.scanning) != before):       # (the same as before: a drawer that is open stays open)
+            _anew(self, self.render)
 
     def render(self):
         app, p = self.app, self.app.pal

@@ -84,7 +84,7 @@ ACCENTS = {
     "yellow": "#f2c200",
     "orange": "#ff7a1a",
     "red": "#f0524f",
-    "pink": "#e2397a",
+    "pink": "#e43d7d",
     "blue": "#3d7eff",
     "teal": "#1fb5a8",
     "green": "#2fbf71",
@@ -94,7 +94,7 @@ ACCENTS = {
 THEMES = {
     "dark":     {"bg": "#17181b", "bar": "#101113", "tile": "#25272b", "tile2": "#2e3035", "fg": "#ebe8e2", "mut": "#8f9399", "line": "#33363b"},
     "graphite": {"bg": "#0f1012", "bar": "#08090a", "tile": "#1b1c1f", "tile2": "#24262a", "fg": "#e4e2dd", "mut": "#868a90", "line": "#2a2c30"},
-    "light":    {"bg": "#e9e7e2", "bar": "#dcd9d2", "tile": "#f7f6f3", "tile2": "#ffffff", "fg": "#1c1d1f", "mut": "#5f6268", "line": "#c9c6be"},
+    "light":    {"bg": "#e9e7e2", "bar": "#dcd9d2", "tile": "#f7f6f3", "tile2": "#ffffff", "fg": "#1c1d1f", "mut": "#5b5e64", "line": "#c9c6be"},
     "contrast": {"bg": "#000000", "bar": "#000000", "tile": "#1a1a1a", "tile2": "#2a2a2a", "fg": "#ffffff", "mut": "#d0d0d0", "line": "#ffffff"},
 }
 
@@ -109,12 +109,14 @@ LOOKS = {
 TEXT_SCALE = {"S": 0.88, "M": 1.0, "L": 1.18}
 
 
+def mix(a, b, part):
+    a, b = (tuple(bytes.fromhex(c.lstrip("#"))) for c in (a, b))
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * part) for x, y in zip(a, b))
+
+
 def text_on(color):
     """Black or white text, whichever reads better on `color`."""
-    c = color.lstrip("#")
-    r, g, b = (int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
-    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-    return "#141414" if lum > 0.55 else "#ffffff"
+    return "#141414" if contrast("#141414", color) >= contrast("#ffffff", color) else "#ffffff"
 
 
 def brightness(color):
@@ -223,13 +225,18 @@ class Settings:
 
     def palette(self):
         p = dict(THEMES[self.data["theme"]])
-        p["acc"] = ACCENTS[self.data["accent"]]
+        p["acc"] = ACCENTS[self.data["accent"]] if self.own_accent() or self.data["launcher"] not in LOOKS else LOOKS[self.data["launcher"]]["acc"]
         if self.look_bg():
-            p.update({k: v for k, v in LOOKS[self.data["launcher"]].items() if k != "acc" or not self.own_accent()})
+            p.update({k: v for k, v in LOOKS[self.data["launcher"]].items() if k != "acc"})
         p["on_acc"] = text_on(p["acc"])
-        p["acc_dn"] = shade(p["acc"], 0.8)
-        # the accent as the colour of text and thin icons: dark enough to read on a light theme
+        # under the finger: darker, but only as far as what stands on it can still be read, else brighter
+        p["acc_dn"] = next((c for c in (shade(p["acc"], k) for k in (0.8, 0.9)) if contrast(c, p["on_acc"]) >= 4.5), mix(p["acc"], "#ffffff", .22))
+        # a row or a tile under the finger that keeps its colours: seen in every theme (tile2 alone is white on white in the light one)
+        p["held"] = next((c for c in (mix(p["tile2"], p["acc"], k / 20) for k in range(4, 11)) if contrast(c, p["tile"]) > 1.12), mix(p["tile2"], p["acc"], .5))
+        # the accent as the colour of text and thin icons: it can be read on the page and on what lies on it, in every theme
         p["ink"] = p["acc"]
-        while contrast(p["ink"], p["bar"]) < 3.1 and brightness(p["bg"]) > 0.5:
-            p["ink"] = shade(p["ink"], 0.94)
+        for part in range(1, 30):
+            if min(contrast(p["ink"], p[k]) for k in ("bg", "tile")) >= 4.5:
+                break
+            p["ink"] = mix(p["acc"], "#000000" if brightness(p["bg"]) > .5 else "#ffffff", part / 30)
         return p

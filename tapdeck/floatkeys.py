@@ -10,7 +10,7 @@ import ctypes
 import os
 import tkinter as tk
 
-from . import device
+from . import device, smooth, ui
 from .ui import DRAG_SLOP, Key, Keyboard, Pressable, draw_icon, round_rect
 
 SYMS = {"\b": 0xff08, "\t": 0xff09, "\n": 0xff0d, "Escape": 0xff1b, "Left": 0xff51, "Up": 0xff52, "Right": 0xff53,
@@ -187,7 +187,7 @@ class FloatKeys:
         aside = getattr(app, "_aside", False)
         away = aside or not getattr(app, "_focused", True)
         kind = None
-        if away and not app.cover.open() and not getattr(app, "_closing", False):
+        if away and not app.cover.open() and not getattr(app, "_closing", False) and not (app.recents and app.recents.on):
             # (on top, Tapdeck takes a lost focus back by itself: no house for that moment)
             kind = "button" if self.wanted() and self.available() else "home" if app.ptos or aside and self.house() else None
             if app.ptos:
@@ -251,7 +251,13 @@ class FloatKeys:
     def _button(self, kind="button"):
         win = self._window(kind)
         (_Tab(win, self, "home", self._home) if kind == "home" else _Tab(win, self, "kbd", self.open)).pack()
+        root = self.app.root
+        if getattr(root, "_smooth", None):       # (on a phone) round like its picture, it lies over other people's programs
+            win.geometry(f"{BUTTON}x{BUTTON}")
+            win.update_idletasks()
+            smooth.rounded(root, win, 14 * ui.ROUND, windows=smooth.outer(root, win), size=(BUTTON, BUTTON))
         self.move(self.y if self.y is not None else self._screen()[1] * 0.6)
+        smooth.painted(root, win) if getattr(root, "_smooth", None) else None          # (at once, not when the X server asks: it was a black box for a moment)
 
     def move(self, y):
         w, h = self._screen()

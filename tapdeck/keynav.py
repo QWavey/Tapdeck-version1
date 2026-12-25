@@ -31,6 +31,7 @@ class KeyNav:
         self.focus = None
         self.last = None                         # where the mark was on this page: it may be drawn anew
         self._held, self._up = (None, 0.0), None
+        app.root.bind_all("<ButtonPress>", lambda e: setattr(self, "used", False), add="+")
         for key in self.PRESS:
             app.root.bind(f"<KeyRelease-{key}>", lambda e: setattr(self, "_up", e.time), add="+")
         r = app.root
@@ -46,8 +47,15 @@ class KeyNav:
             except tk.TclError:
                 pass   # keysym not known on this platform (ISO_Left_Tab is X11-only)
 
+    used = False                                 # one of these keys has been pressed since the last tap
+
+    def wanted(self):
+        """A mark that nobody asked for (after Back): on a phone it only helps somebody with a keyboard"""
+        return self.used or not self.app.phone
+
     def _guard(self, fn):
         def handler(e):
+            self.used = True
             if isinstance(e.widget, (tk.Entry, tk.Text)):
                 return None          # let text fields handle their own keys
             if getattr(self.app, "terminal_key", None) and self.app.terminal_key(e):
@@ -83,11 +91,12 @@ class KeyNav:
         rx, ry, rw, rh = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height()
         # the closed quick panel is only 2 px high, but what is in it still counts as shown
         parked = getattr(self.app, "_quick", None)
+        below = [k.clip for k in getattr(self.app, "kept", ())]
 
         def walk(w, area):
             """area: None outside a scroll area, else whether that is shown."""
             for c in list(w.children.values()):
-                if c is parked or c is self.app.nav and not c.winfo_ismapped():
+                if c is parked or c in below or c is self.app.nav and not c.winfo_ismapped():
                     continue
                 if (isinstance(c, Pressable) and c.command or isinstance(c, Slider) and c.enabled) and area is not False and c.winfo_ismapped():
                     # (a switch stands at the right end of its row: the row counts, or Down jumps over it)

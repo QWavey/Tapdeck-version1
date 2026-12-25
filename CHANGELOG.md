@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.23.0
+- Added: PocketTerm OS: what is open shows as cards with live pictures, also your terminals. Swipe up from the lower edge. Closing one asks first when something runs in it.
+- Added: PocketTerm OS: Auto-rotate, and a brightness that follows the light.
+- Improved: Wi-Fi, Bluetooth, Display and System monitor show at once what they knew the last time, then the new state.
+- Improved: Look & feel stays where you were on the page after you pick another theme, colour or text size.
+- Improved: text on a coloured button is black or white, whichever reads better, and coloured text can be read in every theme.
+- Improved: a finger that slides off a button lets go of it at once.
+- Improved: phones: a page comes in complete, Back brings back the finished page, and Home goes up with your finger.
+- Improved: phones: drawers, dialogs, notices and a new theme move and fade softly. A notice can be swiped away.
+- Improved: phones: less work while the screen is off, and the lock page has room for the keyboard when the phone lies on its side.
+- Fixed: rotation: touchscreens that do not have "touch" in their name turn with the picture, and touchpads do not.
+
 ## 1.22.4
 - Fixed: the terminal's menu did nothing when a tab ended while it was open.
 - Fixed: a key pressed right after a new home page was chosen, and phones: quick settings after turning the phone.

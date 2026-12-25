@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 
+from . import sense
 from .audio import Latest
 from .guard import XBlank
 from .privileged import run_user
@@ -330,16 +331,30 @@ def rotation():
 
 
 def _touch_devices():
+    """The numbers of the touchscreens. Most say "touch" in their name, but not all: the OnePlus 8 Pro's is called "s6sy761". So whatever a finger touches directly counts, too"""
     if not shutil.which("xinput"):
         return []
-    rc, out = run_user(["xinput", "list", "--name-only"])
-    return [l.strip() for l in out.splitlines() if rc == 0 and re.search(r"touch", l, re.I)]
+    rc, out = run_user(["xinput", "list", "--long"])
+    found, dev = [], None
+    for line in out.splitlines() if rc == 0 else ():
+        head = re.search(r"([^\s\u239c\u23a1\u23a3\u21b3].*?)\s+id=(\d+)\s+\[(\w+)\s+(\w+)", line)
+        if head:
+            dev = head[2] if head[3] in ("slave", "floating") and head[4] != "keyboard" else None
+            if dev and re.search(r"touch(?!pad)", head[1], re.I):
+                found.append(dev)
+        elif dev and "Touch mode: direct" in line and dev not in found:
+            found.append(dev)
+    return found
 
 
 def set_rotation(info, value):
     if value not in ROTATIONS:
         return False, "unknown rotation"
     if info["how"] == "xrandr":
+        if sense.there():
+            ok, out = sense.turn(value)       # PocketTerm OS: nothing gets black meanwhile, and the touchscreen turns with it
+            if ok:
+                return True, ""
         rc, out = run_user(["xrandr", "--output", info["output"], "--rotate", value])
         if rc != 0:
             return False, out

@@ -150,7 +150,7 @@ class CheckRow(Pressable):
         from .missing import size_text
         from .quick import clip_text
         p, w, h = self.pal, self.winfo_width(), self.winfo_height()
-        round_rect(self, 0, 3, w, h - 3, 12, fill=anim.mix(p["tile"], p["tile2"], self.press_t), outline="")
+        round_rect(self, 0, 3, w, h - 3, 12, fill=anim.mix(p["tile"], p["held"], self.press_t), outline="")
         y = (h - 28) / 2
         round_rect(self, 14, y, 42, y + 28, 8, fill=p["acc"] if self.on else p["tile2"], outline="" if self.on else p["mut"])
         if self.on:

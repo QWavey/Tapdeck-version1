@@ -83,7 +83,7 @@ class Field(Pressable):
     def draw(self, pressed):
         p, a = self.pal, self.app
         w, h, k = self.winfo_width(), self.winfo_height(), self.press_t
-        round_rect(self, 0, 2, w, h - 2, 12, fill=anim.mix(p["tile"], p["tile2"], k),
+        round_rect(self, 0, 2, w, h - 2, 12, fill=anim.mix(p["tile"], p["held"], k),
                    outline=p["acc"] if k > 0.5 else "", width=1)
         right = 86 if self.switch else 190
         head, line = _font(a.f_bold).metrics("linespace"), _font(a.f_small).metrics("linespace")
@@ -105,7 +105,8 @@ class Field(Pressable):
 
 def pick(app, title, items, sub=""):
     """A list to choose from over the page: items = [(label, text below, fn)]."""
-    p, ov = app.pal, app._open_overlay()
+    p = app.pal
+    whole, ov, come = app.leaf(.86, True)
     top = tk.Frame(ov, bg=p["bar"])
     top.pack(fill="x", padx=12, pady=(10, 4))
     Button(top, p, "Cancel", command=app.close_overlay, font=app.f_bold, height=48, width=110, bg=p["bar"]).pack(side="right")
@@ -119,7 +120,8 @@ def pick(app, title, items, sub=""):
         Row(area.inner, p, cut(label, app.f_bold, app.wrap(540)), cut(below, app.f_small, app.wrap(540)) if below else "", icon=None,
             font=app.f_bold, small=app.f_small, height=62 if below else 54, width=600, chevron=False, bg=p["bar"],
             command=lambda fn=fn: (app.close_overlay(), fn())).pack(fill="x")
-    arm(ov)
+    arm(whole)
+    come()
 
 
 def naming(o):
@@ -818,7 +820,7 @@ class FormPage:
         if not self.st["info"]["text"].strip():
             app.toast("It printed nothing")
             return
-        ov = app._open_overlay()
+        _, ov, come = app.leaf(.86, True)
         top = tk.Frame(ov, bg=p["bar"])
         top.pack(fill="x", padx=12, pady=(10, 4))
         Button(top, p, "Close", command=app.close_overlay, font=app.f_bold, height=48, width=110, bg=p["bar"]).pack(side="right")
@@ -826,6 +828,7 @@ class FormPage:
         area = ScrollArea(ov, bg=p["bar"])
         area.pack(fill="both", expand=True, padx=10, pady=(0, 8))
         self.help_text(area.inner, lines=700)
+        come()
 
     def save(self):
         app = self.app
@@ -1054,7 +1057,7 @@ class BigEntry(Pressable):
 
     def draw(self, pressed):
         p, a, w, h, k = self.pal, self.app, self.winfo_width(), self.winfo_height(), self.press_t
-        round_rect(self, 0, 0, w, h, 16, fill=anim.mix(p["tile"], p["tile2"], k), outline=p["acc"] if k > 0.5 else "", width=2)
+        round_rect(self, 0, 0, w, h, 16, fill=anim.mix(p["tile"], p["held"], k), outline=p["acc"] if k > 0.5 else "", width=2)
         draw_icon(self, self.icon, 18, (h - 36) / 2, 36, p["ink"])
         self.create_text(70, h * 0.36, text=self.label, anchor="w", fill=p["fg"], font=a.f_tile)
         self.create_text(70, h * 0.68, text=cut(self.sub, a.f_small, w - 84), anchor="w", fill=p["mut"], font=a.f_small)

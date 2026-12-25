@@ -15,6 +15,7 @@ import tkinter.font as tkfont
 
 from . import anim
 from . import ui as _ui
+from .settings import brightness
 from .ui import Pressable, draw_icon, round_rect
 
 try:
@@ -110,34 +111,46 @@ def paint_wall(kind, w, h, path=""):
 
 
 class Glass(Pressable):
-    """A rounded surface over the wallpaper. paint(canvas, w, h, lit) draws what stands on it."""
-    lit_whole = True                             # under the finger all of it has the accent colour
+    """A rounded surface over the wallpaper. paint(canvas, w, h, lit) draws what stands on it. disc: a round spot on it (x, y, size, colour, part), in the same picture.
+    Under the finger it goes over softly, in a few steps (now: 0 at rest, 1 pressed): one that is only a place on the wallpaper gets the accent colour, a pane with things
+    on it gets a little brighter. Everything round is made in one picture with what is below it: a second picture on top would cover the first one with its square"""
+    lit_whole = True                             # False: only what paint() draws changes (an icon's own disc)
+    now = 0.0
 
-    def __init__(self, page, x, y, w, h, paint, command=None, r=28, fill=("#ffffff", .16), title=None, on_long=None):
+    def __init__(self, page, x, y, w, h, paint, command=None, r=28, fill=("#ffffff", .16), title=None, on_long=None, disc=None):
         self.page, self.pal, self.title = page, dict(page.app.pal, fg=page.white), title      # (the keyboard's ring is white here)
-        self.box, self.r, self.fill, self.paint = (x, y, w, h), r, fill, paint
+        self.box, self.r, self.fill, self.paint, self.disc = (x, y, w, h), r, fill, paint, disc
+        self.steps = 4 if w * h < 24000 else 2   # (a big picture takes longer to make)
         self._pics = page.store()
         super().__init__(page.frame, command=command, width=w, height=h, bg=page.mean, on_long=on_long)
         self.place(x=x, y=y, width=w, height=h)
 
-    def surface(self, lit):
-        if lit not in self._pics:
-            col, part = self.fill
-            if lit and self.command and self.lit_whole:
-                col, part = self.pal["acc"], max(part, .55)
-            self._pics[lit] = self.page.surface(self.box, self.r, col, part)
-        return self._pics[lit]
+    def look(self):
+        """(colour, how much of it) of the surface now"""
+        (col, part), t = self.fill, self.now if self.command and self.lit_whole else 0
+        if not t:
+            return col, part
+        if not part:
+            return self.pal["acc"], .55 * t
+        if col == "#ffffff" and part < .5:
+            return col, part + .14 * t
+        return anim.mix(col, "#000000" if brightness(col) > .5 else "#ffffff", .16 * t), part
+
+    def surface(self):
+        look = self.look()
+        if look not in self._pics:
+            self._pics[look] = self.page.surface(self.box, self.r, *look, disc=self.disc)
+        return self._pics[look]
 
     def draw(self, pressed):
         w, h = self.winfo_width(), self.winfo_height()
-        lit = self.press_t > .5
-        pic = self.surface(lit)
+        self.now = round(self.press_t * self.steps) / self.steps
+        pic = self.surface()
         if pic:
             self.create_image(0, 0, image=pic, anchor="nw")
-        elif self.fill[1]:
-            col = self.pal["acc"] if lit and self.command else anim.mix(self.page.mean, self.fill[0], self.fill[1])
-            round_rect(self, 0, 0, w, h, self.r, fill=col, outline="")
-        self.paint(self, w, h, lit)
+        elif self.look()[1]:
+            round_rect(self, 0, 0, w, h, self.r, fill=anim.mix(self.page.mean, *self.look()), outline="")
+        self.paint(self, w, h, self.now > .5)
 
 
 class Entry:
@@ -276,11 +289,11 @@ class Launcher:
         elif self.tall and not a.nav.winfo_ismapped():
             self.bg.create_line(self.w / 2 - 66, self.h - 10, self.w / 2 + 66, self.h - 10, fill=self.soft, width=5, capstyle="round")
 
-    def surface(self, box, r, colour, part):
-        """The wallpaper there under a layer of `colour`, with round corners. None without Pillow."""
+    def surface(self, box, r, colour, part, disc=None):
+        """The wallpaper there under a layer of `colour`, with round corners. disc: see Glass. None without Pillow."""
         if not Image:
             return None
-        pieces, key = self.app.grounds.pieces if self.ground else None, (self.ground, box, r, colour, part)
+        pieces, key = self.app.grounds.pieces if self.ground else None, (self.ground, box, r, colour, part, disc)
         if pieces is not None and key in pieces:
             return pieces[key]
         z = scale()
@@ -293,6 +306,11 @@ class Launcher:
         if part:
             over = Image.blend(under, Image.new("RGB", size, colour), part)
             under.paste(over, (0, 0), self.mask(size, min(r, w / 2, h / 2) * z))
+        if disc:
+            dx, dy, k, ink, much = disc
+            at, k = (round(dx * z), round(dy * z)), round(k * z)
+            spot = under.crop((*at, at[0] + k, at[1] + k))
+            under.paste(Image.blend(spot, Image.new("RGB", spot.size, ink), much), at, self.mask((k, k), k / 2))
         pic = photo(self.app, under)
         if pieces is not None:
             if len(pieces) > 150:
@@ -317,6 +335,7 @@ class Launcher:
     masks = {}                                   # (always the same few sizes)
 
     def mask(self, size, r):
+        r = max(0, r)                            # (just after the phone was turned there may be no room at all for an icon)
         if (size, r) not in self.masks:
             if len(self.masks) > 60:
                 self.masks.clear()
@@ -369,20 +388,23 @@ class Launcher:
         left = (w - size) / 2
         keep = self.store()
 
+        at = round(x + left) - round(x)
+
         def paint(c, cw, _h, lit):
-            key = "lit" if lit else "plain"
-            colour = app.pal["acc"] if lit else bg
+            t = c.now
+            to = app.pal["acc"] if bg != app.pal["acc"] else anim.mix(bg, "#ffffff", .3)
+            colour, off = anim.mix(bg, to, t), round(size * .05 * t)                       # under the finger: the accent, and a little smaller
             if Image:
-                if key not in keep:
-                    keep[key] = self.badge((x + left, y, size, size), r, colour)
-                c.create_image(left, 0, image=keep[key], anchor="nw")
+                if t not in keep:
+                    keep[t] = self.badge((round(x) + at + off, y + off, size - 2 * off, size - 2 * off), r * (1 - 2 * off / size), colour)
+                c.create_image(at + off, off, image=keep[t], anchor="nw")
             else:
-                round_rect(c, left, 0, left + size, size, r, fill=colour, outline="")
+                round_rect(c, at + off, off, at + size - off, size - off, r, fill=colour, outline="")
             pic = keep.get("app")
             if pic:
                 c.create_image(w / 2, size / 2, image=pic)
             elif entry.item:
-                c.create_text(w / 2, size / 2, text=entry.label[:1].upper(), fill=fg, font=self.font(size * .46, "bold"))
+                c.create_text(w / 2, size / 2, text=entry.label[:1].upper(), fill=app.pal["on_acc"] if lit else fg, font=self.font(size * .46, "bold"))
             else:
                 k = size * .54
                 draw_icon(c, entry.icon, (w - k) / 2, (size - k) / 2, k, app.pal["on_acc"] if lit else fg)
@@ -392,6 +414,7 @@ class Launcher:
                               fill=self.white, font=text)
         cell = Glass(self, round(x), round(y), round(w), round(h), paint, entry.command, fill=("#ffffff", 0), title=entry.label,
                      on_long=entry.held if entry.item else None)
+        cell.lit_whole = False
         if entry.item:
             def ready(pic):
                 keep["app"] = pic
@@ -433,8 +456,8 @@ class Launcher:
         if self.kind != "thumb" or self.folder is not None or self.page or self.at is None:
             return False
         self.at = None
-        self._names()
         self.show_rail()
+        self._names_soon()
         return True
 
     def lift(self, cell, entry):
@@ -645,6 +668,23 @@ class Launcher:
     def dock_h(self):
         return 50 + 24 + 30 + self.app.edge() // 2
 
+    _job = None
+
+    def _names_soon(self):
+        """The names of the letter that is under the thumb now: a quick slide over the letters does not show all of them"""
+        a = self.app
+        if not getattr(a, "smooth", False) or not anim.ENABLED:
+            self._names()
+            return
+
+        def do():
+            self._job = None
+            if self.frame.winfo_exists():
+                a.replace(self.frame, self._names, 110, (0, 0, round(self.area_[0] + self.area_[2]), round(self.area_[1] + self.area_[3])), lambda: self.rows)
+        if self._job:
+            a.root.after_cancel(self._job)
+        self._job = a.root.after(12, do)
+
     def _names(self):
         for r in self.rows:
             r.destroy()
@@ -694,21 +734,16 @@ class Launcher:
         f, s = self.font((20 if sub else 23) if self.tall else 20), self.font(13)
 
         def paint(c, cw, ch, lit):
-            if Image:
-                key = "lit" if lit else "plain"
-                if key not in keep:
-                    keep[key] = self.surface((round(x), round(y + (h - k) / 2), k, k), k / 2, self.app.pal["acc"] if lit else "#ffffff", 1 if lit else .16)
-                c.create_image(0, (ch - k) / 2, image=keep[key], anchor="nw")
             if keep.get("app"):
                 c.create_image(k / 2, ch / 2, image=keep["app"])
             elif e.item:
                 c.create_text(k / 2, ch / 2, text=e.label[:1].upper(), fill=self.white, font=self.font(18, "bold"))
             else:
-                draw_icon(c, e.icon, k / 2 - 11, ch / 2 - 11, 22, self.app.pal["on_acc"] if lit else self.white)
-            c.create_text(k + 16, ch / 2 - (9 if sub else 0), text=clip_text(c, e.label, f, cw - k - 18), anchor="w", fill=self.app.pal["acc"] if lit else self.white, font=f)
+                draw_icon(c, e.icon, k / 2 - 11, ch / 2 - 11, 22, self.white)
+            c.create_text(k + 16, ch / 2 - (9 if sub else 0), text=clip_text(c, e.label, f, cw - k - 18), anchor="w", fill=self.white, font=f)
             if sub:
                 c.create_text(k + 16, ch / 2 + 13, text=clip_text(c, sub, s, cw - k - 18), anchor="w", fill=self.soft, font=s)
-        g = Glass(self, round(x), round(y), round(w), round(h), paint, e.command, fill=("#ffffff", 0), title=e.label, on_long=e.held if e.item else None)
+        g = Glass(self, round(x), round(y), round(w), round(h), paint, e.command, fill=("#ffffff", 0), title=e.label, on_long=e.held if e.item else None, disc=(0, (h - k) / 2, k, "#ffffff", .16))
         if e.item:
             self.app.icons.show(g, e.icon, 26, lambda pic: (keep.update(app=pic), g.redraw()))
         return g
@@ -745,8 +780,8 @@ class Launcher:
                 self.at = l
                 if Pressable.tap_hook:
                     Pressable.tap_hook("nav")
-                self._names()
                 show()
+                self._names_soon()
         rail.bind("<ButtonPress-1>", lambda e: slide(e, True))
         rail.bind("<B1-Motion>", slide)
         self.show_rail = show
@@ -801,15 +836,17 @@ class Launcher:
         left = (cell - size) / 2
         first = items[:4]
 
+        at, whole = round(x + left) - round(x), round(size)
+
         def paint(c, w, h, lit):
-            key = "lit" if lit else "plain"
+            t = c.now
+            look, off = (anim.mix("#ffffff", a.pal["acc"], t), .18 + .32 * t), round(size * .03 * t)
             if Image:
-                if key not in keep:
-                    box = (round(x + left), round(y), round(size), round(size))
-                    keep[key] = self.surface(box, r, a.pal["acc"] if lit else "#ffffff", .5 if lit else .18)
-                c.create_image(left, 0, image=keep[key], anchor="nw")
+                if ("box", t) not in keep:
+                    keep["box", t] = self.surface((round(x) + at + off, round(y) + off, whole - 2 * off, whole - 2 * off), r * (1 - 2 * off / size), *look)
+                c.create_image(at + off, off, image=keep["box", t], anchor="nw")
             else:
-                round_rect(c, left, 0, left + size, size, r, fill=anim.mix(self.mean, "#ffffff", .2), outline="")
+                round_rect(c, at + off, off, at + whole - off, whole - off, r, fill=anim.mix(self.mean, *look), outline="")
             for i, e in enumerate(first):
                 px, py = left + pad + i % 2 * (k + gap), pad + i // 2 * (k + gap)
                 pic = keep.get(i)
@@ -827,6 +864,7 @@ class Launcher:
             c.create_text(w / 2, size + 5, text=clip_text(c, name, a.f_small, w - 4), anchor="n", fill=self.white, font=a.f_small)
         go = (lambda: a.go("all")) if last else (lambda: a.go("folder", name=name)) if len(items) > 1 or name == "Tapdeck" else items[0].command
         g = Glass(self, round(x), round(y), round(cell), round(size + line + 8), paint, go, fill=("#ffffff", 0), title=name)
+        g.lit_whole = False
         for i, e in enumerate(first):
             if e.item:
                 a.icons.show(g, e.icon, round(k), lambda pic, i=i: (keep.update({i: pic}), g.redraw()))
@@ -1005,7 +1043,7 @@ class AppCell(Pressable):
         if self.pic:
             self.create_image(w / 2, 2 + k / 2, image=self.pic)
         else:
-            self.create_text(w / 2, 2 + k / 2, text=self.title[:1].upper(), fill=p["ink"], font=(self.app.f_body[0], -25, "bold"))
+            self.create_text(w / 2, 2 + k / 2, text=self.title[:1].upper(), fill=p["on_acc"] if self.press_t > .5 else p["ink"], font=(self.app.f_body[0], -25, "bold"))
         self.create_text(w / 2, k + 7, text=two_lines_fit(self, self.title, self.app.f_small, w - 4), anchor="n", justify="center",
                          fill=p["fg"], font=self.app.f_small)
 
@@ -1076,7 +1114,7 @@ class HomePicture(Pressable):
 
     def draw(self, pressed):
         p, w, h = self.pal, self.winfo_width(), self.winfo_height()
-        round_rect(self, 0, 0, w, h, 18, fill=p["acc"] if self.on else anim.mix(p["tile"], p["acc"], .4 * self.press_t), outline="")
+        round_rect(self, 0, 0, w, h, 18, fill=anim.mix(p["acc"], p["acc_dn"], self.press_t) if self.on else anim.mix(p["tile"], p["acc"], .4 * self.press_t), outline="")
         if self.pic:
             self.create_image(w / 2, 8, image=self.pic, anchor="n")
         self.create_text(w / 2, h - 19, text=self.title, fill=p["on_acc"] if self.on else p["fg"], font=self.app.f_bold)

@@ -697,6 +697,69 @@ class WindowTests(unittest.TestCase):
         self.wait(lambda: notes[-1] == "No networks found.")
         app.close_overlay()
 
+    def opened(self, name):
+        """The page, for the second time: what was there the last time is shown at once, then the state is read again"""
+        app = self.app
+        app.net.scan = lambda *a, **k: []
+        for _ in range(2):
+            app.go(name, direction=0)
+            page = app.current_page
+            self.wait(lambda: page.st is not None and not getattr(page, "looking", False) and not page.scanning)
+            self.pump(0.3)
+        return page
+
+    def test_a_switch_that_did_not_work_goes_back(self):
+        page = self.opened("wifi")
+        for what in (page.mon_row, page.radio_row):
+            old = what
+            what.switch.set(not what.switch.value)
+            page._after_action(False, "Not allowed")
+            self.wait(lambda: not old.winfo_exists())          # drawn again, with what is true
+        self.assertFalse(page.mon_row.switch.value)
+        page = self.opened("bluetooth")
+        first = page.area.inner.winfo_children()[0]
+        page._act(lambda on: (False, "no", False), (False,), "Off")
+        self.wait(lambda: not first.winfo_exists())
+
+    def test_the_page_looks_until_it_is_connected(self):
+        page = self.opened("wifi")
+        page.st["wifi"][0].update(connection="Home", state="connecting (getting IP configuration)")
+        now = page.st
+        self.app.net.status = lambda: now
+        page.render()
+        for _ in range(3):
+            job = page._look_again
+            self.assertTrue(job)
+            self.root.after_cancel(job)
+            page._again()
+            self.wait(lambda: page._look_again)
+        self.root.after_cancel(page._look_again)
+
+    def test_an_error_is_not_kept(self):
+        app = self.app
+        app.quick_state = {"wifi": {}, "bt": {}}                # (what the quick panel keeps of an error)
+        app._wifi_seen = None
+        app.go("wifi", direction=0)
+        self.wait(lambda: app.current_page.st)
+        page = self.opened("bluetooth")
+        with self.assertRaises(ValueError):
+            page._loaded((False, "broken", False))
+        self.opened("bluetooth")
+
+    def test_a_finger_on_the_brightness_is_not_interrupted(self):
+        app = self.app
+        app.go("display", direction=0)
+        page = app.current_page
+        self.wait(lambda: getattr(page, "seen", None))
+        app.go("display", direction=0)
+        page = app.current_page                                  # as it was the last time, at once
+        there = page.area.inner.winfo_children()[0]
+        page._bright(0.4, False)
+        page._loaded(({**page.bri, "value": 0.41}, page.rot, page.blank, page.hz))
+        self.pump(0.4)
+        self.assertTrue(there.winfo_exists())
+        self.assertEqual(page.bri["value"], 0.4)
+
     def test_pairing_question(self):
         from tapdeck.popup import BluetoothPopup
         app = self.app

@@ -48,7 +48,7 @@ class ResultRow(Pressable):
     def draw(self, pressed):
         p, a, w, h, x = self.pal, self.app, self.winfo_width(), self.winfo_height(), self.item
         col = COLOUR.get(x["state"], COLOUR["stopped"])
-        round_rect(self, 0, 3, w, h - 3, 12, fill=anim.mix(p["tile"], p["tile2"], self.press_t), outline="")
+        round_rect(self, 0, 3, w, h - 3, 12, fill=anim.mix(p["tile"], p["held"], self.press_t), outline="")
         round_rect(self, 8, 12, 15, h - 12, 4, fill=col, outline="")
         state = {"done": "done", "stopped": "stopped"}.get(x["state"], f"failed ({runs.fail_text(x.get('code'))})")
         self.create_text(28, h * 0.34, text=cut(x["title"], a.f_bold, a.wrap(330)), anchor="w", font=a.f_bold, fill=p["fg"])
